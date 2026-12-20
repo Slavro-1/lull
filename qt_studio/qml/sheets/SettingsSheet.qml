@@ -69,7 +69,7 @@ Item {
             originX: card.x
             originY: card.y
             glassRadius: 28
-            shadowPad: 24
+            shadowPad: 56
             tintColor: Qt.rgba(0.058, 0.072, 0.104, 0.72)
             borderColor: Qt.rgba(1.0, 0.97, 0.91, 0.22)
             refractStrength: 3.8

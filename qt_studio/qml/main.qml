@@ -324,7 +324,7 @@ Window {
             originX: whisperBox.x
             originY: whisperBox.y
             glassRadius: 19
-            shadowPad: 14
+            shadowPad: 36
             tintColor: Qt.rgba(0.063, 0.078, 0.110, 0.44)
             refractStrength: 3.5
             shadowStrength: 0.65
@@ -404,7 +404,7 @@ Window {
             originX: mediaPill.x
             originY: mediaPill.y
             glassRadius: 16
-            shadowPad: 16
+            shadowPad: 38
             tintColor: Qt.rgba(0.063, 0.078, 0.110, 0.56)
             refractStrength: 3.6
             shadowStrength: 0.78
@@ -461,7 +461,7 @@ Window {
             originX: welcomePill.x
             originY: welcomePill.y
             glassRadius: 20
-            shadowPad: 18
+            shadowPad: 44
             tintColor: Qt.rgba(0.063, 0.078, 0.110, 0.62)
             refractStrength: 4.0
             reducedTransparency: win.reducedTrans
@@ -559,7 +559,7 @@ Window {
             originX: dockShell.x
             originY: dockShell.y
             glassRadius: height * 0.5
-            shadowPad: 20
+            shadowPad: 46
             tintColor: Qt.rgba(0.063, 0.078, 0.110, 0.48)
             borderColor: Qt.rgba(1.0, 0.97, 0.91, 0.28)
             refractStrength: 4.8
@@ -748,7 +748,7 @@ Window {
             originX: toastPill.x
             originY: toastPill.y
             glassRadius: 18
-            shadowPad: 14
+            shadowPad: 36
             tintColor: Qt.rgba(0.063, 0.078, 0.110, 0.68)
             borderColor: Qt.rgba(0.965, 0.808, 0.569, 0.42)
             refractStrength: 3.2
@@ -784,7 +784,7 @@ Window {
             originX: metricsPanel.x
             originY: metricsPanel.y
             glassRadius: 20
-            shadowPad: 18
+            shadowPad: 44
             tintColor: Qt.rgba(0.063, 0.078, 0.110, 0.68)
             refractStrength: 3.8
             reducedTransparency: win.reducedTrans

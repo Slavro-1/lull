@@ -13,7 +13,7 @@ Item {
     property real originX: 0
     property real originY: 0
     property real glassRadius: 24
-    property real shadowPad: 18
+    property real shadowPad: 44
     property color tintColor: Qt.rgba(0.063, 0.078, 0.110, 0.56)
     property color borderColor: Qt.rgba(1.0, 0.97, 0.91, 0.24)
     property real refractStrength: 4.5

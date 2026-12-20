@@ -44,12 +44,18 @@ void main() {
     float aa = max(fwidth(d), 1.0);
     float coverage = clamp(0.5 - d / aa, 0.0, 1.0);
 
-    // Soft ambient occlusion + crisp contact shadow underneath lip
-    float h = max(0.0, sdRoundedBox(rel - vec2(0.0, 7.0), halfSize, r));
-    float shadow = u_Shadow * (
-        0.30 * exp2(-(h * h) / 260.0) +
-        0.18 * exp2(-max(d, 0.0) / 4.0)
-    );
+    // Soft diffused ambient drop shadow + crisp contact lip — strictly bounded inside u_Pad
+    // so shadows NEVER clip to a rectangular edge even over pure white paper.
+    float yShift = min(6.0, u_Pad * 0.14);
+    float h = max(0.0, sdRoundedBox(rel - vec2(0.0, yShift), halfSize, r));
+    float maxSpan = max(8.0, u_Pad - yShift - 3.0);
+    float sigma = max(5.5, maxSpan * 0.30);
+    float ambient = 0.24 * exp(-0.5 * (h * h) / (sigma * sigma));
+    float contact = 0.15 * exp(-max(d, 0.0) / 3.6);
+    float edgeDist = min(min(localPx.x, u_Size.x - localPx.x),
+                         min(localPx.y, u_Size.y - localPx.y));
+    float edgeFade = smoothstep(0.0, max(6.0, u_Pad * 0.28), edgeDist);
+    float shadow = u_Shadow * (ambient + contact) * edgeFade;
 
     if (coverage <= 0.001) {
         if (shadow < 0.002) discard;

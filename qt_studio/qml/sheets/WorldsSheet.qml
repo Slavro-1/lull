@@ -82,7 +82,7 @@ Item {
         originX: sheet.x
         originY: sheet.y
         glassRadius: 26
-        shadowPad: 22
+        shadowPad: 52
         tintColor: Qt.rgba(0.063, 0.078, 0.110, 0.62)
         borderColor: Qt.rgba(1.0, 0.97, 0.91, 0.24)
         refractStrength: 5.0

@@ -49,7 +49,7 @@ Item {
             originX: box.x
             originY: box.y
             glassRadius: 26
-            shadowPad: 22
+            shadowPad: 54
             tintColor: Qt.rgba(0.058, 0.072, 0.104, 0.76)
             borderColor: Qt.rgba(1.0, 0.97, 0.91, 0.24)
             refractStrength: 3.6
