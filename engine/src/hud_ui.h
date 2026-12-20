@@ -150,12 +150,27 @@ typedef struct FunStudioControls {
     double          focus_total_sec;
     double          focus_remaining_sec;
 
-    /* Integrated Auto-Idle, Classic Settings & Honest Wallpaper Status */
+    /* Integrated Auto-Idle, Rotation, Diagnostics, Onboarding & Desktop Citizenship */
     bool            idle_enabled;
     float           idle_minutes;
     bool            pending_idle_save;
-    bool            pending_open_classic_settings;
+    bool            pending_open_classic_settings; /* legacy flag kept for struct compat; unused */
     char            wallpaper_status_line[128];
+
+    /* Tier 1 UX: Rotation, Tray-Optional Controls, Safe Reset, Diagnostics & Tour */
+    char            order[32];                /* "random", "sequential", "day_arc" */
+    double          rotation_remaining_sec;   /* seconds until next auto-rotation (0 if off) */
+    int             playlist_world_count;     /* number of worlds matching active playlist */
+    bool            ambient_active;           /* live state of headless background ambient daemon */
+    bool            onboarding_completed;     /* persisted in studio.toml */
+    bool            pending_start_saver;      /* one-shot: launch lull --saver */
+    bool            pending_ambient_toggle;   /* one-shot: toggle background lull --ambient */
+    bool            pending_copy_diagnostics; /* one-shot: run lull diagnostics --copy --save */
+    bool            pending_reset_all_prefs;  /* one-shot: reset all Studio prefs & world params */
+    bool            pending_rotate_now;       /* one-shot: advance to next world in playlist now */
+    bool            pending_open_tour;        /* one-shot: replay interactive welcome tour */
+    bool            pending_onboarding_save;  /* one-shot: persist onboarding_completed change */
+    char            status_notice[160];       /* System-tab inline feedback (diagnostics/reset/etc.) */
 } FunStudioControls;
 
 typedef struct FunHUD FunHUD;
@@ -171,9 +186,12 @@ void fun_hud_set_palette_open(FunHUD *hud, bool open);
 bool fun_hud_is_palette_open(const FunHUD *hud);
 void fun_hud_set_help_open(FunHUD *hud, bool open);
 bool fun_hud_is_help_open(const FunHUD *hud);
+void fun_hud_set_tour_open(FunHUD *hud, bool open);
+bool fun_hud_is_tour_open(const FunHUD *hud);
 bool fun_hud_handle_tab(FunHUD *hud, bool shift);
 void fun_hud_set_inspector_tab(FunHUD *hud, int tab); /* 0 = Scene, 1 = Look, 2 = System */
 void fun_hud_show_toast(FunHUD *hud, const FunWorldMeta *meta);
+void fun_hud_show_notice(FunHUD *hud, const char *title, const char *subtitle);
 void fun_hud_mark_dirty(FunHUD *hud);
 bool fun_hud_needs_glass_blur(const FunHUD *hud, const FunStudioControls *ctrl,
                               const FunLiveState *sys, const FunWorldGPU *gpu);

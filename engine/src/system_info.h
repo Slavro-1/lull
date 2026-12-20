@@ -65,11 +65,12 @@ typedef struct FunLiveState {
     char  media_art_path[256];
     uint64_t media_art_mtime;
 
-    /* Auto-idle live status (populated via live_state.json) */
+    /* Auto-idle & background daemon live status (populated via live_state.json) */
     bool  idle_enabled;
     int   idle_minutes;
     bool  idle_charging_only;
-    int   idle_paused_min;
+    int   idle_paused_min;     /* 0 = active, >0 = remaining minutes, -1 = snoozed until resumed */
+    bool  ambient_active;      /* true when background headless lull --ambient daemon is running */
     char  idle_warning[128];
 
     /* Live Planetary Geospace & Orbital Telemetry (NOAA SWPC + ISS + Meteor showers) */

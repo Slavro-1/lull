@@ -33,6 +33,18 @@ typedef struct AppArgs {
     bool with_palette;
     bool with_placard;
     bool with_lab;
+    bool with_tour;
+    bool no_tour;
+    bool onboarding_completed;
+    bool has_onboarding_completed;
+    bool has_order;
+    bool has_window_geom;
+    int  window_x;
+    int  window_y;
+    int  window_w;
+    int  window_h;
+    bool window_maximized;
+    bool window_fullscreen;
     bool show_clock;
     bool clock_set;
     bool show_media;

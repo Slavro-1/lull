@@ -1,8 +1,10 @@
+#define _GNU_SOURCE
 #include "audio.h"
 
 #include <pulse/error.h>
 #include <pulse/simple.h>
 #include <pthread.h>
+#include <stdatomic.h>
 #include <math.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -19,6 +21,7 @@ struct FunAudioEngine {
     pthread_mutex_t lock;
     pthread_cond_t changed;
     pthread_t capture, synth;
+    atomic_uint refs;
     bool capturing, synthesizing, stop, enabled, chime, external_duck, click_pending;
     bool capture_enabled, capture_connected;
     FunSoundPreset preset, layer2_preset;
@@ -29,6 +32,14 @@ struct FunAudioEngine {
     float history[HISTORY];
     unsigned head, available;
 };
+
+static void release_audio(FunAudioEngine *e)
+{
+    if (atomic_fetch_sub(&e->refs, 1) != 1) return;
+    pthread_cond_destroy(&e->changed);
+    pthread_mutex_destroy(&e->lock);
+    free(e);
+}
 
 static float unit(float x) { return fmaxf(0, fminf(1, x)); }
 
@@ -68,6 +79,7 @@ static pa_simple *stream(bool record)
             }
             if (pclose(p) != 0) monitor = NULL;
         }
+        if (!monitor) return NULL;
     }
     pa_sample_spec ss = {PA_SAMPLE_FLOAT32LE, RATE, record ? 1 : 2};
     pa_buffer_attr attr = {UINT32_MAX, record ? UINT32_MAX : BLOCK * 2 * 4 * 3,
@@ -253,6 +265,7 @@ static void *capture_main(void *arg)
         }
     }
     if (p) pa_simple_free(p);
+    release_audio(e);
     return NULL;
 }
 
@@ -712,7 +725,7 @@ typedef struct {
     unsigned ap1_i, ap2_i;
 } Mixer;
 
-static float allpass(float *buf, unsigned len, unsigned idx, float x, float g)
+static float allpass(float *buf, unsigned idx, float x, float g)
 {
     float d = buf[idx];
     float v = x + g * d;
@@ -760,10 +773,10 @@ static void render_layer(Mixer *m, FunSoundPreset preset, float volume, bool bel
         ring(&m->click_tone, pair);
 
         /* Subtle binaural room diffusion */
-        float dl = allpass(m->ap1_l, AP1_L, m->ap1_i % AP1_L, pair[0] + 0.14f * pair[1], 0.42f);
-        float dr = allpass(m->ap1_r, AP1_R, m->ap1_i % AP1_R, pair[1] + 0.14f * pair[0], 0.42f);
-        dl = allpass(m->ap2_l, AP2_L, m->ap2_i % AP2_L, dl, 0.34f);
-        dr = allpass(m->ap2_r, AP2_R, m->ap2_i % AP2_R, dr, 0.34f);
+        float dl = allpass(m->ap1_l, m->ap1_i % AP1_L, pair[0] + 0.14f * pair[1], 0.42f);
+        float dr = allpass(m->ap1_r, m->ap1_i % AP1_R, pair[1] + 0.14f * pair[0], 0.42f);
+        dl = allpass(m->ap2_l, m->ap2_i % AP2_L, dl, 0.34f);
+        dr = allpass(m->ap2_r, m->ap2_i % AP2_R, dr, 0.34f);
         m->ap1_i++;
         m->ap2_i++;
         pair[0] = pair[0] * 0.78f + dl * 0.24f;
@@ -777,11 +790,18 @@ static void render_layer(Mixer *m, FunSoundPreset preset, float volume, bool bel
     m->frames += BLOCK;
 }
 
+typedef struct {
+    FunSoundPreset preset, bed;
+    float volume, bed_volume;
+} PlaybackMix;
+
 static void *synth_main(void *arg)
 {
+    enum { FADE_IN = RATE * 60 / 1000, FADE_OUT = RATE * 120 / 1000,
+           ZERO_TAIL = RATE * 10 / 1000 };
     FunAudioEngine *e = arg;
     Mixer *m = calloc(2, sizeof *m);
-    if (!m) return NULL;
+    if (!m) { release_audio(e); return NULL; }
     Mixer *bed = m + 1;
     Analyzer synth_analyzer = {0};
     analyzer_init(&synth_analyzer);
@@ -791,10 +811,15 @@ static void *synth_main(void *arg)
             for (unsigned ch = 0; ch < 2; ++ch)
                 m[layer].voice[id].noise[ch].seed = 0x6ab014d9u * (2 * id + ch + 47 * layer);
     pa_simple *p = NULL;
+    PlaybackMix mix = {0};
+    float envelope = 0.0f, fade_start = 0.0f;
+    unsigned fade_frame = 0, zero_frames = 0;
+    bool fading_out = false;
     for (;;) {
         pthread_mutex_lock(&e->lock);
-        if (e->stop) { pthread_mutex_unlock(&e->lock); break; }
-        if (!audible(e) && !(p && m->gain > .0001f)) {
+        bool stop = e->stop;
+        bool requested = !stop && audible(e);
+        if (!p && !requested) {
             e->available = 0;
             e->duck_gain = duck_gain = 1;
             e->chime = false;
@@ -802,49 +827,63 @@ static void *synth_main(void *arg)
                 memset(&e->snapshot, 0, sizeof e->snapshot);
                 e->snapshot.source = FUN_AUDIO_SRC_OFF;
             }
-            if (p) {
-                pthread_mutex_unlock(&e->lock);
-                pa_simple_free(p);
-                p = NULL;
-                m->gain = 0;
-                memset(m->bell, 0, sizeof m->bell);
-                memset(&synth_analyzer.state, 0, sizeof synth_analyzer.state);
-                memset(synth_analyzer.previous, 0, sizeof synth_analyzer.previous);
-                synth_analyzer.onset_floor = 0;
-                continue;
-            }
-            pthread_cond_wait(&e->changed, &e->lock);
+            if (!stop) pthread_cond_wait(&e->changed, &e->lock);
             pthread_mutex_unlock(&e->lock);
+            if (stop) break;
             continue;
         }
-        FunSoundPreset preset = e->preset;
-        float volume = e->enabled ? e->volume : 0;
-        FunSoundPreset layer2 = e->layer2_volume > .005f ? e->layer2_preset : FUN_SOUND_NONE;
-        float layer2_volume = e->layer2_volume;
+        if (requested) {
+            FunSoundPreset layer2 = e->layer2_volume > .005f ? e->layer2_preset : FUN_SOUND_NONE;
+            mix = (PlaybackMix){e->preset, layer2, e->volume, e->layer2_volume};
+        }
         float w_precip = e->weather_precip;
         float w_wind = e->weather_wind;
         bool duck = e->external_duck || e->snapshot.external_playing;
-        bool bell = e->chime;
-        bool click_on = e->click_pending;
+        bool bell = requested && e->chime;
+        bool click_on = requested && e->click_pending;
         float click_hz = e->click_hz;
         if (p) { e->chime = false; e->click_pending = false; }
         pthread_mutex_unlock(&e->lock);
         if (!p) {
             p = stream(false);
             if (!p) retry(e);
+            envelope = fade_start = 0.0f;
+            fade_frame = zero_frames = 0;
+            fading_out = false;
             continue;
         }
+        if (fading_out == requested) {
+            fading_out = !requested;
+            fade_start = envelope;
+            fade_frame = zero_frames = 0;
+            if (fading_out && m->gain == 0.0f && bed->gain == 0.0f) fade_frame = FADE_OUT;
+        }
+
         float buffer[2 * BLOCK] = {0};
-        render_layer(m, preset, volume, bell, click_on, click_hz, w_precip, w_wind, buffer);
-        if (layer2 != FUN_SOUND_NONE || bed->target != FUN_SOUND_NONE || bed->fade < (unsigned)(2.5f * RATE))
-            render_layer(bed, layer2, volume * layer2_volume, false, false, 0, w_precip, w_wind, buffer);
+        if (!fading_out || fade_frame < FADE_OUT) {
+            render_layer(m, mix.preset, mix.volume, bell, click_on, click_hz, w_precip, w_wind, buffer);
+            if (mix.bed != FUN_SOUND_NONE || bed->target != FUN_SOUND_NONE || bed->gain > .0001f ||
+                bed->fade < (unsigned)(2.5f * RATE)) {
+                float gain = mix.bed == FUN_SOUND_NONE ? 0.0f : mix.volume * mix.bed_volume;
+                render_layer(bed, mix.bed, gain, false, false, 0, w_precip, w_wind, buffer);
+            }
+        }
         float duck_target = duck ? 0 : 1;
         float duck_rate = 1 - expf(-1.0f / (RATE * (duck ? .28f : 1.60f)));
         float mono[BLOCK];
         for (int i = 0; i < BLOCK; ++i) {
             duck_gain += (duck_target - duck_gain) * duck_rate;
-            buffer[2 * i] = tanhf(buffer[2 * i] * duck_gain);
-            buffer[2 * i + 1] = tanhf(buffer[2 * i + 1] * duck_gain);
+            unsigned frames = fading_out ? FADE_OUT : FADE_IN;
+            if (fade_frame < frames) {
+                float t = (float)++fade_frame / (float)frames;
+                t = t * t * (3.0f - 2.0f * t);
+                envelope = fading_out ? fade_start * (1.0f - t) : fade_start + (1.0f - fade_start) * t;
+            } else if (fading_out) {
+                envelope = 0.0f;
+                ++zero_frames;
+            }
+            buffer[2 * i] = tanhf(buffer[2 * i] * duck_gain * envelope);
+            buffer[2 * i + 1] = tanhf(buffer[2 * i + 1] * duck_gain * envelope);
             mono[i] = .5f * (buffer[2 * i] + buffer[2 * i + 1]);
         }
         int err;
@@ -854,8 +893,18 @@ static void *synth_main(void *arg)
             pthread_mutex_lock(&e->lock);
             e->available = 0;
             pthread_mutex_unlock(&e->lock);
-            retry(e);
-        } else {
+            if (!stop) retry(e);
+        } else if (fading_out && zero_frames >= ZERO_TAIL) {
+            pa_simple_drain(p, &err);
+            pa_simple_free(p);
+            p = NULL;
+            m->gain = bed->gain = 0.0f;
+            memset(m->bell, 0, sizeof m->bell);
+            memset(&m->click_tone, 0, sizeof m->click_tone);
+            memset(&synth_analyzer.state, 0, sizeof synth_analyzer.state);
+            memset(synth_analyzer.previous, 0, sizeof synth_analyzer.previous);
+            synth_analyzer.onset_floor = 0;
+        } else if (!stop) {
             pthread_mutex_lock(&e->lock);
             e->duck_gain = duck_gain;
             for (int i = 0; i < BLOCK; i++)
@@ -870,6 +919,7 @@ static void *synth_main(void *arg)
     }
     if (p) pa_simple_free(p);
     free(m);
+    release_audio(e);
     return NULL;
 }
 
@@ -884,12 +934,21 @@ FunAudioEngine *fun_audio_create(bool capture, bool synth)
         return NULL;
     }
     e->duck_gain = 1;
+    atomic_init(&e->refs, 1);
     if (capture) {
-        if (pthread_create(&e->capture, NULL, capture_main, e)) goto fail;
+        atomic_fetch_add(&e->refs, 1);
+        if (pthread_create(&e->capture, NULL, capture_main, e)) {
+            release_audio(e);
+            goto fail;
+        }
         e->capturing = true;
     }
     if (synth) {
-        if (pthread_create(&e->synth, NULL, synth_main, e)) goto fail;
+        atomic_fetch_add(&e->refs, 1);
+        if (pthread_create(&e->synth, NULL, synth_main, e)) {
+            release_audio(e);
+            goto fail;
+        }
         e->synthesizing = true;
     }
     return e;
@@ -905,11 +964,20 @@ void fun_audio_destroy(FunAudioEngine *e)
     e->stop = true;
     pthread_cond_broadcast(&e->changed);
     pthread_mutex_unlock(&e->lock);
-    if (e->capturing) pthread_join(e->capture, NULL);
-    if (e->synthesizing) pthread_join(e->synth, NULL);
-    pthread_cond_destroy(&e->changed);
-    pthread_mutex_destroy(&e->lock);
-    free(e);
+    /* PulseAudio's simple I/O can block during server failure. Each worker
+       owns a reference until it returns, even if the caller stops waiting. */
+    struct timespec deadline;
+    clock_gettime(CLOCK_MONOTONIC, &deadline);
+    deadline.tv_nsec += 195000000;
+    if (deadline.tv_nsec >= 1000000000) {
+        ++deadline.tv_sec;
+        deadline.tv_nsec -= 1000000000;
+    }
+    if (e->synthesizing && pthread_clockjoin_np(e->synth, NULL, CLOCK_MONOTONIC, &deadline))
+        pthread_detach(e->synth);
+    if (e->capturing && pthread_clockjoin_np(e->capture, NULL, CLOCK_MONOTONIC, &deadline))
+        pthread_detach(e->capture);
+    release_audio(e);
 }
 
 void fun_audio_get_snapshot(FunAudioEngine *e, FunAudioSnapshot *out)

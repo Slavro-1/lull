@@ -4,6 +4,7 @@
 #include <X11/Xatom.h>
 #include <X11/Xutil.h>
 #include <X11/extensions/shape.h>
+#include <X11/extensions/dpms.h>
 #include <math.h>
 #include <signal.h>
 #include <stdbool.h>
@@ -114,6 +115,62 @@ static Window xid(const SDL_Window *win, Display **d) {
         return None;
     if (d) *d = wm.info.x11.display;
     return wm.info.x11.window;
+}
+
+void x11_activate_window(SDL_Window *win) {
+    Display *d;
+    Window w = xid(win, &d);
+    if (!w) return;
+    XWindowAttributes attrs;
+    if (!XGetWindowAttributes(d, w, &attrs)) return;
+    XEvent ev = {0};
+    ev.xclient.type = ClientMessage;
+    ev.xclient.window = w;
+    ev.xclient.message_type = XInternAtom(d, "_NET_ACTIVE_WINDOW", False);
+    ev.xclient.format = 32;
+    ev.xclient.data.l[0] = 1;
+    ev.xclient.data.l[1] = CurrentTime;
+    XSendEvent(d, attrs.root, False, SubstructureRedirectMask | SubstructureNotifyMask, &ev);
+    XMapRaised(d, w);
+    XFlush(d);
+}
+
+/* The WM can destroy a client while its XID is still in the stacking list. */
+static Display *query_display;
+static XErrorHandler previous_error_handler;
+static bool query_failed;
+
+static int handle_query_error(Display *d, XErrorEvent *error) {
+    if (d == query_display) {
+        query_failed = true;
+        return 0;
+    }
+    return previous_error_handler ? previous_error_handler(d, error) : 0;
+}
+
+static void begin_window_query(Display *d) {
+    XSync(d, False);
+    query_display = d;
+    query_failed = false;
+    previous_error_handler = XSetErrorHandler(handle_query_error);
+}
+
+static bool end_window_query(Display *d) {
+    XSync(d, False);
+    XSetErrorHandler(previous_error_handler);
+    query_display = NULL;
+    return !query_failed;
+}
+
+bool x11_dpms_is_off(SDL_Window *win) {
+    Display *d;
+    int event_base, error_base;
+    CARD16 level;
+    BOOL enabled;
+    if (!xid(win, &d) || !DPMSQueryExtension(d, &event_base, &error_base)) return false;
+    begin_window_query(d);
+    bool off = DPMSInfo(d, &level, &enabled) && enabled && level != DPMSModeOn;
+    return end_window_query(d) && off;
 }
 
 void x11_detect_wm_name(SDL_Window *win, char *out, size_t cap) {
@@ -228,7 +285,7 @@ static bool bounds(Display *d, Window w, SDL_Rect *r) {
     Window child;
     if (!XGetWindowAttributes(d, w, &attrs) || attrs.map_state != IsViewable ||
         attrs.class != InputOutput ||
-        !XTranslateCoordinates(d, w, DefaultRootWindow(d), 0, 0, &r->x, &r->y, &child))
+        !XTranslateCoordinates(d, w, attrs.root, 0, 0, &r->x, &r->y, &child))
         return false;
     r->w = attrs.width;
     r->h = attrs.height;
@@ -283,38 +340,89 @@ static bool covers(SDL_Rect target, SDL_Rect rect) {
         (int64_t)overlap.w * overlap.h * 100 >= (int64_t)target.w * target.h * 95;
 }
 
-static const char *cover_reason(Display *d, Window w, uint32_t desktop,
-                                SDL_Rect full, SDL_Rect work) {
+static bool window_can_cover(Display *d, Window w, uint32_t desktop, bool wallpaper) {
     unsigned long n;
     unsigned long *types = property(d, w, "_NET_WM_WINDOW_TYPE", XA_ATOM, &n);
     const char *skip[] = {"_NET_WM_WINDOW_TYPE_DESKTOP", "_NET_WM_WINDOW_TYPE_DOCK",
         "_NET_WM_WINDOW_TYPE_NOTIFICATION", "_NET_WM_WINDOW_TYPE_SPLASH",
-        "_NET_WM_WINDOW_TYPE_UTILITY", "_NET_WM_WINDOW_TYPE_TOOLTIP"};
+        "_NET_WM_WINDOW_TYPE_TOOLTIP", "_NET_WM_WINDOW_TYPE_UTILITY"};
+    size_t count = sizeof skip / sizeof *skip - !wallpaper;
     bool ignore = false;
-    for (size_t i = 0; i < sizeof skip / sizeof *skip; ++i)
+    for (size_t i = 0; n && i < count; ++i)
         if (contains(types, n, XInternAtom(d, skip[i], False))) ignore = true;
     XFree(types);
-    if (ignore) return NULL;
-    uint32_t desk = cardinal(d, w, "_NET_WM_DESKTOP", UINT32_MAX);
-    if (desk != UINT32_MAX && desk != desktop) return NULL;
-    if (cardinal(d, w, "_NET_WM_WINDOW_OPACITY", UINT32_MAX) < 0xF5000000U) return NULL;
+    if (ignore) return false;
+    uint32_t desk = cardinal(d, w, "_NET_WM_DESKTOP", desktop);
+    if (desk != UINT32_MAX && desk != desktop) return false;
+    uint32_t min_opacity = wallpaper ? 0xF5000000U : 0xF0000000U;
+    return cardinal(d, w, "_NET_WM_WINDOW_OPACITY", UINT32_MAX) >= min_opacity;
+}
+
+static bool frame_bounds(Display *d, Window w, SDL_Rect *rect) {
+    if (!bounds(d, w, rect)) return false;
+    unsigned long n;
+    unsigned long *e = property(d, w, "_NET_FRAME_EXTENTS", XA_CARDINAL, &n);
+    if (n == 4 && e[0] <= 65535 && e[1] <= 65535 && e[2] <= 65535 && e[3] <= 65535) {
+        rect->x -= (int)e[0];
+        rect->y -= (int)e[2];
+        rect->w += (int)(e[0] + e[1]);
+        rect->h += (int)(e[2] + e[3]);
+    } else {
+        Window frame = frame_window(d, w);
+        if (frame && frame != w) bounds(d, frame, rect);
+    }
+    XFree(e);
+    return true;
+}
+
+bool x11_window_fully_occluded(SDL_Window *win) {
+    Display *d;
+    Window self = xid(win, &d);
+    SDL_Rect target;
+    XWindowAttributes attrs;
+    if (!self) return false;
+    begin_window_query(d);
+    if (!XGetWindowAttributes(d, self, &attrs) || !bounds(d, self, &target)) {
+        end_window_query(d);
+        return false;
+    }
+
+    uint32_t current = cardinal(d, attrs.root, "_NET_CURRENT_DESKTOP", 0);
+    uint32_t desktop = cardinal(d, self, "_NET_WM_DESKTOP", current);
+    if (desktop == UINT32_MAX) desktop = current;
+    unsigned long n;
+    Window *list = property(d, attrs.root, "_NET_CLIENT_LIST_STACKING", XA_WINDOW, &n);
+    bool occluded = false;
+    for (unsigned long i = 0; i < n; ++i) {
+        if (list[i] != self) continue;
+        for (++i; i < n; ++i) {
+            SDL_Rect rect;
+            if (window_can_cover(d, list[i], desktop, false) && frame_bounds(d, list[i], &rect) &&
+                rect.x <= target.x && rect.y <= target.y &&
+                rect.x + rect.w >= target.x + target.w && rect.y + rect.h >= target.y + target.h) {
+                occluded = true;
+                break;
+            }
+        }
+        break;
+    }
+    XFree(list);
+    return end_window_query(d) && occluded;
+}
+
+static const char *cover_reason(Display *d, Window w, uint32_t desktop,
+                                SDL_Rect full, SDL_Rect work) {
+    if (!window_can_cover(d, w, desktop, true)) return NULL;
+    unsigned long n;
     unsigned long *state = property(d, w, "_NET_WM_STATE", XA_ATOM, &n);
 #define HAS_STATE(key) contains(state, n, XInternAtom(d, "_NET_WM_STATE_" key, False))
-    ignore = HAS_STATE("HIDDEN") || HAS_STATE("SHADED") || HAS_STATE("BELOW");
+    bool ignore = HAS_STATE("HIDDEN") || HAS_STATE("SHADED") || HAS_STATE("BELOW");
     bool fullscreen = HAS_STATE("FULLSCREEN");
     bool maximized = HAS_STATE("MAXIMIZED_HORZ") && HAS_STATE("MAXIMIZED_VERT");
 #undef HAS_STATE
     XFree(state);
     SDL_Rect rect;
-    if (ignore || !bounds(d, w, &rect)) return NULL;
-    unsigned long *e = property(d, w, "_NET_FRAME_EXTENTS", XA_CARDINAL, &n);
-    if (n == 4 && e[0] <= 65535 && e[1] <= 65535 && e[2] <= 65535 && e[3] <= 65535) {
-        rect.x -= (int)e[0];
-        rect.y -= (int)e[2];
-        rect.w += (int)(e[0] + e[1]);
-        rect.h += (int)(e[2] + e[3]);
-    }
-    XFree(e);
+    if (ignore || !frame_bounds(d, w, &rect)) return NULL;
     if (fullscreen) return covers(full, rect) ? "fullscreen_window" : NULL;
     if (maximized && covers(work, rect)) return "maximized_window";
     return covers(full, rect) ? "opaque_window" : NULL;
@@ -327,11 +435,17 @@ bool x11_output_occluded(SDL_Window *win, const SDL_Window *const *own, int coun
     Display *d;
     Window self = xid(win, &d);
     SDL_Rect full;
-    if (!self || !bounds(d, self, &full)) return false;
+    if (!self) return false;
+    begin_window_query(d);
+    if (!bounds(d, self, &full)) {
+        end_window_query(d);
+        return false;
+    }
     Window root = DefaultRootWindow(d);
     if (cardinal(d, root, "_NET_SHOWING_DESKTOP", 0) != 0) {
         snprintf(result.reason, sizeof result.reason, "showing_desktop");
         if (info) *info = result;
+        end_window_query(d);
         return false;
     }
     uint32_t desktop = cardinal(d, root, "_NET_CURRENT_DESKTOP", 0);
@@ -359,6 +473,7 @@ bool x11_output_occluded(SDL_Window *win, const SDL_Window *const *own, int coun
         result.occluded = true;
     }
     XFree(list);
+    if (!end_window_query(d)) result = (FunX11Occlusion){.reason = "visible"};
     if (info) *info = result;
     return result.occluded;
 }
@@ -388,7 +503,7 @@ void x11_subscribe_root_events(SDL_Window *win) {
 }
 
 bool x11_poll_root_stack_changed(SDL_Window *win) {
-    if (!observer) return false;
+    if (!observer || !xid(win, NULL)) return false;
     bool changed = false;
     while (XPending(observer)) {
         XEvent ev;

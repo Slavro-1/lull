@@ -363,6 +363,7 @@ static bool parse_state(const char *p, FunLiveState *s)
             if (!strcmp(key,"media_can_prev")) s->media_can_prev = b;
             if (!strcmp(key,"media_can_next")) s->media_can_next = b;
             if (!strcmp(key,"idle_enabled")) s->idle_enabled = b;
+            if (!strcmp(key,"ambient_active")) s->ambient_active = b;
             if (!strcmp(key,"idle_charging_only")) s->idle_charging_only = b;
             if (!strcmp(key,"cosmos_valid")) s->cosmos_valid = b;
         } else {
@@ -382,7 +383,7 @@ static bool parse_state(const char *p, FunLiveState *s)
             else if (!strcmp(key,"gpu_temp_c") && fabs(n) <= 200.0) s->gpu_temp_c = (float)n;
             else if (!strcmp(key,"gpu_power_w") && n >= 0.0 && n <= 1000.0) s->gpu_power_w = (float)n;
             else if (!strcmp(key,"idle_minutes") && n >= 0.0 && n <= 100000.0) s->idle_minutes = (int)n;
-            else if (!strcmp(key,"idle_paused_min") && n >= 0.0 && n <= 100000.0) s->idle_paused_min = (int)n;
+            else if (!strcmp(key,"idle_paused_min") && n >= -1.0 && n == trunc(n) && n <= 100000.0) s->idle_paused_min = (int)n;
             else if (!strcmp(key,"cosmos_updated_at") && n >= 0.0 && n < 4e12) s->cosmos_updated_at = (int64_t)n;
             else if (!strcmp(key,"kp_index")) s->kp_index = (float)fmin(9.0, fmax(0.0, n));
             else if (!strcmp(key,"kp_norm")) s->kp_norm = (float)fmin(1.0, fmax(0.0, n));
@@ -517,9 +518,9 @@ void fun_sys_media_command(const char *action, const char *preferred_player)
 
 void fun_sys_idle_caffeine(int pause_minutes)
 {
-    if (pause_minutes > 0) {
-        char mbuf[16];
-        snprintf(mbuf, sizeof mbuf, "%d", pause_minutes);
+    if (pause_minutes != 0) {
+        char mbuf[16] = "forever";
+        if (pause_minutes > 0) snprintf(mbuf, sizeof mbuf, "%d", pause_minutes);
         char *argv[] = { "lull-idle", "--pause", mbuf, NULL };
         spawn_detached(argv);
     } else {

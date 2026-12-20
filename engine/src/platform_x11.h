@@ -16,6 +16,9 @@ typedef struct FunX11Occlusion {
 } FunX11Occlusion;
 
 void x11_detect_wm_name(SDL_Window *win, char *out, size_t cap);
+void x11_activate_window(SDL_Window *win);
+bool x11_dpms_is_off(SDL_Window *win);
+bool x11_window_fully_occluded(SDL_Window *win);
 bool x11_output_occluded(SDL_Window *self_win, const SDL_Window *const *all_self_wins,
                          int self_count, FunX11Occlusion *info);
 void x11_subscribe_root_events(SDL_Window *win);

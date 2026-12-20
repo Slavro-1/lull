@@ -1,3 +1,4 @@
+#define _GNU_SOURCE
 #include "stage_internal.h"
 #include "config_io.h"
 #include "headless.h"
@@ -5,6 +6,7 @@
 #include "platform_x11.h"
 #include "platform_wayland.h"
 #include <EGL/egl.h>
+#include <cairo.h>
 #include <X11/Xlib.h>
 #include <X11/Xatom.h>
 #include <X11/extensions/shape.h>
@@ -16,11 +18,15 @@
 #include <math.h>
 #include <poll.h>
 #include <signal.h>
+#include <spawn.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <sys/file.h>
+#include <sys/socket.h>
+#include <sys/un.h>
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
@@ -121,9 +127,8 @@ static void resolve_default_dirs(AppArgs *a, const char *argv0) {
     snprintf(a->worlds_dir, sizeof(a->worlds_dir), "%s/worlds", repo_dir);
 }
 
-static bool parse_args(int argc, char **argv, AppArgs *a) {
+static void default_args(AppArgs *a) {
     memset(a, 0, sizeof(*a));
-    resolve_default_dirs(a, argv[0]);
     snprintf(a->order, sizeof(a->order), "random");
     a->show_clock = true;
     a->show_media = true;
@@ -165,7 +170,15 @@ static bool parse_args(int argc, char **argv, AppArgs *a) {
     a->export_fps = 60;
     a->export_seconds = 15.0f;
     a->export_time = 6.0f;
+}
 
+static bool valid_order(const char *order) {
+    return !strcmp(order, "random") || !strcmp(order, "sequential") || !strcmp(order, "day_arc");
+}
+
+static bool parse_args(int argc, char **argv, AppArgs *a) {
+    default_args(a);
+    resolve_default_dirs(a, argv[0]);
     bool help = false, version = false;
     for (int i = 1; i < argc; ++i) {
         const char *arg = argv[i];
@@ -189,6 +202,13 @@ static bool parse_args(int argc, char **argv, AppArgs *a) {
             a->ambient_mode = true;
         } else if (strcmp(arg, "--studio") == 0 || strcmp(arg, "--gallery") == 0) {
             a->studio_open = true;
+            if (strcmp(arg, "--gallery") == 0) a->with_gallery = true;
+        } else if (strcmp(arg, "--tour") == 0) {
+            a->with_tour = true;
+            a->no_tour = false;
+        } else if (strcmp(arg, "--no-tour") == 0) {
+            a->no_tour = true;
+            a->with_tour = false;
         } else if (strcmp(arg, "--windowed") == 0) {
             a->windowed = true;
         } else if (strcmp(arg, "--list") == 0) {
@@ -299,7 +319,13 @@ static bool parse_args(int argc, char **argv, AppArgs *a) {
         } else if (strcmp(arg, "--minutes") == 0 && has_value) {
             a->minutes = (float)atof(argv[++i]); a->has_minutes = true;
         } else if (strcmp(arg, "--order") == 0 && has_value) {
-            snprintf(a->order, sizeof(a->order), "%s", argv[++i]);
+            const char *order = argv[++i];
+            if (!valid_order(order)) {
+                fprintf(stderr, "lull-stage: invalid --order: %s\n", order);
+                return false;
+            }
+            snprintf(a->order, sizeof(a->order), "%s", order);
+            a->has_order = true;
         } else if (strcmp(arg, "--focus") == 0 && has_value) {
             a->focus_minutes = atoi(argv[++i]);
         } else if (strcmp(arg, "--sun") == 0 && has_value) {
@@ -346,6 +372,8 @@ static bool parse_args(int argc, char **argv, AppArgs *a) {
              "  --world ID, --scene ID        Select a world\n"
              "  --windowed | --saver | --wallpaper\n"
              "  --studio, --gallery          Open Lull Studio\n"
+             "  --tour | --no-tour           Open or suppress the welcome tour\n"
+             "  --order random|sequential|day_arc\n"
              "  --ambient [--preset NAME] [--layer2 NAME] [--sound | --no-sound]\n"
              "  --pacing silent|whisper|ultra  Set the frame pacing mode");
     }
@@ -385,23 +413,40 @@ static bool world_in_playlist(const FunWorldMeta *m, const char *playlist, int h
     return true;
 }
 
-static int pick_next_world(const FunWorldCatalog *cat, int cur_idx, bool day_arc, const char *playlist,
-                           bool random_order, int hour) {
-    if (!cat || cat->count <= 1) return cur_idx;
-    const char *pl = day_arc ? "day_arc" : (playlist && *playlist ? playlist : "all");
-    if (strcmp(pl, "all") != 0) {
-        int candidates[FUN_MAX_WORLDS], n = 0;
-        for (int i = 0; i < cat->count; ++i) {
-            if (i != cur_idx && world_in_playlist(&cat->items[i], pl, hour)) candidates[n++] = i;
-        }
-        if (n > 0) return random_order ? candidates[rand() % n] : candidates[0];
+static const char *active_playlist(const FunStudioControls *ctrl) {
+    return ctrl->day_arc ? "day_arc" : ctrl->playlist;
+}
+
+static int playlist_count(const FunWorldCatalog *cat, const FunStudioControls *ctrl, int hour) {
+    int count = 0;
+    const char *playlist = active_playlist(ctrl);
+    for (int i = 0; i < cat->count; ++i)
+        if (world_in_playlist(&cat->items[i], playlist, hour)) ++count;
+    return count;
+}
+
+static int pick_next_world(const FunWorldCatalog *cat, int cur_idx,
+                           const FunStudioControls *ctrl, int hour) {
+    const char *playlist = active_playlist(ctrl);
+    int candidates[FUN_MAX_WORLDS], day_candidates[FUN_MAX_WORLDS];
+    int count = 0, day_count = 0;
+    for (int step = 1; step <= cat->count; ++step) {
+        int i = (cur_idx + step) % cat->count;
+        if (i == cur_idx || !world_in_playlist(&cat->items[i], playlist, hour)) continue;
+        candidates[count++] = i;
+        if (world_in_playlist(&cat->items[i], "day_arc", hour)) day_candidates[day_count++] = i;
     }
-    if (random_order) {
-        int nxt = cur_idx;
-        while (nxt == cur_idx) nxt = rand() % cat->count;
-        return nxt;
-    }
-    return (cur_idx + 1) % cat->count;
+    if (strcmp(ctrl->order, "day_arc") == 0 && day_count) return day_candidates[0];
+    if (!count) return cur_idx;
+    return strcmp(ctrl->order, "random") == 0 ? candidates[rand() % count] : candidates[0];
+}
+
+static bool set_rotation_minutes(FunStudioControls *ctrl, const char *value) {
+    char *end;
+    float minutes = strtof(value, &end);
+    if (end == value || *end || !isfinite(minutes) || minutes < 0.0f || minutes > 1440.0f) return false;
+    ctrl->rotate_minutes = minutes;
+    return true;
 }
 
 /* Per-world saved slider persistence (~/.config/lull/world_params.toml) */
@@ -746,6 +791,17 @@ static void merge_studio_toml(AppArgs *a) {
     if (!a->has_multi_monitor) snprintf(a->multi_monitor, sizeof a->multi_monitor, "%s", cfg.multi_monitor);
     if (!a->has_pacing) snprintf(a->pacing, sizeof a->pacing, "%s", cfg.pacing);
     if (!a->has_minutes) a->minutes = cfg.minutes;
+    if (!a->has_order) snprintf(a->order, sizeof a->order, "%s", cfg.order);
+    if (!a->has_favorites) snprintf(a->favorites, sizeof a->favorites, "%s", cfg.favorites);
+    a->onboarding_completed = cfg.onboarding_completed;
+    a->has_onboarding_completed = cfg.has_onboarding_completed;
+    a->has_window_geom = cfg.has_window_geom;
+    a->window_x = cfg.window_x;
+    a->window_y = cfg.window_y;
+    a->window_w = cfg.window_w;
+    a->window_h = cfg.window_h;
+    a->window_maximized = cfg.window_maximized;
+    a->window_fullscreen = cfg.window_fullscreen;
     if (!a->has_amber_mode) snprintf(a->amber_mode, sizeof a->amber_mode, "%s", cfg.amber_mode);
     if (!a->has_vinyl_mood) a->vinyl_mood = cfg.vinyl_mood;
     if (!a->has_touch_canvas) a->touch_canvas = cfg.touch_canvas;
@@ -791,7 +847,7 @@ static bool switch_world_tx(FunPipeline *pipe, FunWorldGPU *gpu, const FunWorldC
                             FunStudioControls *ctrl, FunAudioEngine *audio_eng,
                             FunHUD *hud, int history[16], int *history_len, bool push_history,
                             double *world_elapsed, double *world_start, double now,
-                            bool show_toast, bool trigger_click) {
+                            bool show_toast, bool trigger_click, bool crossfade) {
     if (!pipe || !gpu || !cat || !cur_idx || next_idx < 0 || next_idx >= cat->count) return false;
     if (next_idx == *cur_idx) return true;
 
@@ -811,7 +867,8 @@ static bool switch_world_tx(FunPipeline *pipe, FunWorldGPU *gpu, const FunWorldC
         else { memmove(history, history + 1, 15 * sizeof(int)); history[15] = *cur_idx; }
         ctrl->history_depth = *history_len;
     }
-    fun_pipeline_begin_crossfade(pipe);
+    if (crossfade) fun_pipeline_begin_crossfade(pipe);
+    else pipe->crossfade = 0.0f;
     fun_pipeline_clear_sim(pipe);
     fun_world_gpu_destroy(gpu);
     *gpu = next_gpu;
@@ -824,7 +881,8 @@ static bool switch_world_tx(FunPipeline *pipe, FunWorldGPU *gpu, const FunWorldC
     if (ctrl->sound_auto) ctrl->sound_preset = cat->items[*cur_idx].sound_preset;
     if (audio_eng) {
         if (trigger_click && ctrl->ui_clicks) fun_audio_trigger_click(audio_eng, 520.0f);
-        fun_audio_set_soundscape(audio_eng, ctrl->sound_preset, ctrl->sound_volume, ctrl->sound_enabled);
+        fun_audio_set_soundscape(audio_eng, ctrl->sound_preset, ctrl->sound_volume,
+                                 ctrl->sound_enabled && (!hud || !fun_hud_is_tour_open(hud)));
     }
     if (show_toast && hud && !ctrl->zen_mode) {
         fun_hud_show_toast(hud, &cat->items[*cur_idx]);
@@ -1150,11 +1208,16 @@ static int run_wayland_wallpaper(AppArgs args) {
     ctrl.sun_override = args.sun_override;
     ctrl.sun_override_val = args.sun_val;
     ctrl.pacing_mode = init_pacing;
-    ctrl.rotate_minutes = args.minutes;
+    ctrl.rotate_minutes = isfinite(args.minutes) ? fminf(1440.0f, fmaxf(0.0f, args.minutes)) : 0.0f;
     ctrl.display_hz = 60;
     ctrl.effective_hz = 30;
     snprintf(ctrl.playlist, sizeof ctrl.playlist, "%s", args.playlist[0] ? args.playlist : "all");
-    ctrl.day_arc = (strcmp(ctrl.playlist, "day_arc") == 0);
+    ctrl.day_arc = args.day_arc;
+    snprintf(ctrl.order, sizeof ctrl.order, "%s", args.order);
+    if (!args.world_id[0]) {
+        int next = pick_next_world(&cat, -1, &ctrl, sys.hour);
+        if (next >= 0) cur_idx = next;
+    }
 
     FunWorldGPU gpu;
     memset(&gpu, 0, sizeof gpu);
@@ -1228,10 +1291,34 @@ static int run_wayland_wallpaper(AppArgs args) {
                     if (load_studio_toml(&rel)) {
                         ctrl.amber_mode = parse_amber_mode_str(rel.amber_mode);
                         snprintf(ctrl.playlist, sizeof ctrl.playlist, "%s", rel.playlist[0] ? rel.playlist : "all");
-                        ctrl.day_arc = (strcmp(ctrl.playlist, "day_arc") == 0);
+                        ctrl.day_arc = rel.day_arc;
+                        snprintf(ctrl.order, sizeof ctrl.order, "%s", rel.order);
+                        if (isfinite(rel.minutes) && rel.minutes >= 0.0f && rel.minutes <= 1440.0f &&
+                            rel.minutes != ctrl.rotate_minutes) {
+                            ctrl.rotate_minutes = rel.minutes;
+                            world_start = now;
+                        }
+                        for (int i = 0; i < cat.count; ++i) cat.items[i].favorite = false;
+                        apply_favorites_csv(&cat, rel.favorites);
                     }
+                } else if (sscanf(cmd, "order %63s", a1) == 1) {
+                    if (!valid_order(a1)) {
+                        fun_ipc_reply(cfd, "{\"ok\":false,\"error\":\"invalid order\"}");
+                        continue;
+                    }
+                    snprintf(ctrl.order, sizeof ctrl.order, "%.*s", (int)sizeof ctrl.order - 1, a1);
+                } else if (sscanf(cmd, "rotate %63s", a1) == 1 ||
+                           sscanf(cmd, "minutes %63s", a1) == 1) {
+                    if (!strcmp(a1, "now")) {
+                        next_wi = pick_next_world(&cat, cur_idx, &ctrl, sys.hour);
+                        world_switch = (next_wi != cur_idx);
+                    } else if (!set_rotation_minutes(&ctrl, a1)) {
+                        fun_ipc_reply(cfd, "{\"ok\":false,\"error\":\"invalid rotation interval\"}");
+                        continue;
+                    }
+                    world_start = now;
                 } else if (strcmp(cmd, "next") == 0 && cat.count > 1) {
-                    next_wi = pick_next_world(&cat, cur_idx, ctrl.day_arc, ctrl.playlist, strcmp(args.order, "random") == 0, sys.hour);
+                    next_wi = pick_next_world(&cat, cur_idx, &ctrl, sys.hour);
                     world_switch = (next_wi != cur_idx);
                 } else if (strcmp(cmd, "prev") == 0 && cat.count > 1) {
                     next_wi = (cur_idx + cat.count - 1) % cat.count;
@@ -1249,8 +1336,11 @@ static int run_wayland_wallpaper(AppArgs args) {
                     else if (strcmp(a1, "ultra") == 0) ctrl.pacing_mode = FUN_PACING_ULTRA;
                     else if (strcmp(a1, "whisper") == 0) ctrl.pacing_mode = FUN_PACING_WHISPER;
                     else { fun_ipc_reply(cfd, "{\"ok\":false,\"error\":\"unknown pacing\"}"); continue; }
+                } else if (!strcmp(cmd, "favorites") || !strncmp(cmd, "favorites ", 10)) {
+                    for (int i = 0; i < cat.count; ++i) cat.items[i].favorite = false;
+                    if (cmd[9] == ' ') apply_favorites_csv(&cat, cmd + 10);
                 } else if (sscanf(cmd, "playlist %63s", a1) == 1) {
-                    snprintf(ctrl.playlist, sizeof ctrl.playlist, "%s", a1);
+                    snprintf(ctrl.playlist, sizeof ctrl.playlist, "%.*s", (int)sizeof ctrl.playlist - 1, a1);
                     ctrl.day_arc = (strcmp(ctrl.playlist, "day_arc") == 0);
                 } else {
                     fun_ipc_reply(cfd, "{\"ok\":false,\"error\":\"unknown command\"}");
@@ -1261,7 +1351,7 @@ static int run_wayland_wallpaper(AppArgs args) {
                     fun_wayland_wallpaper_make_current(wl, -1);
                     bool switched = switch_world_tx(&pipe, &gpu, &cat, &cur_idx, next_wi, args.shaders_dir,
                                                     &ctrl, NULL, NULL, NULL, NULL, false,
-                                                    &world_elapsed, &world_start, now, false, false);
+                                                    &world_elapsed, &world_start, now, false, false, !comp_occluded);
                     if (!switched) {
                         char err_esc[256], err_resp[384];
                         json_escape(gpu.last_error[0] ? gpu.last_error : "world load failed", err_esc, sizeof err_esc);
@@ -1291,17 +1381,22 @@ static int run_wayland_wallpaper(AppArgs args) {
                 json_escape(pr, pr_esc, sizeof pr_esc);
                 const char *pc_s = ctrl.pacing_mode == FUN_PACING_SILENT ? "silent"
                                  : ctrl.pacing_mode == FUN_PACING_ULTRA ? "ultra" : "whisper";
+                char world_esc[128], title_esc[192], playlist_esc[64];
+                json_escape(cat.items[cur_idx].id, world_esc, sizeof world_esc);
+                json_escape(cat.items[cur_idx].name, title_esc, sizeof title_esc);
+                json_escape(ctrl.playlist[0] ? ctrl.playlist : "all", playlist_esc, sizeof playlist_esc);
                 char resp[1536];
                 snprintf(resp, sizeof resp,
                          "{\"ok\":true,\"mode\":\"wallpaper\",\"backend\":\"wayland_wlr_layer_shell\","
                          "\"wm\":\"%s\",\"layer_role\":\"zwlr_layer_shell_v1:background\","
                          "\"occlusion_mode\":\"%s\",\"paused\":%s,\"pause_reason\":\"%s\",\"outputs\":%d,"
                          "\"world\":\"%s\",\"world_title\":\"%s\",\"amber\":\"%s\",\"pacing\":\"%s\","
-                         "\"playlist\":\"%s\",\"fps\":%.1f,\"target_fps\":%d,\"gpu_ms\":%.2f}",
+                         "\"playlist\":\"%s\",\"order\":\"%s\",\"rotate_minutes\":%.9g,"
+                         "\"fps\":%.1f,\"target_fps\":%d,\"gpu_ms\":%.2f}",
                          wm_esc, occ_esc, paused_now ? "true" : "false", pr_esc, live_outs,
-                         cat.items[cur_idx].id, cat.items[cur_idx].name,
+                         world_esc, title_esc,
                          amber_mode_to_str(ctrl.amber_mode), pc_s,
-                         ctrl.playlist[0] ? ctrl.playlist : "all",
+                         playlist_esc, ctrl.order, (double)ctrl.rotate_minutes,
                          paused_now ? 0.0 : fps_smooth, ctrl.effective_hz, pipe.last_gpu_ms);
                 fun_ipc_reply(cfd, resp);
             }
@@ -1311,11 +1406,12 @@ static int run_wayland_wallpaper(AppArgs args) {
         /* Auto-cycle worlds on interval */
         if (cat.count > 1 && ctrl.rotate_minutes > 0.0f &&
             (now - world_start) >= (double)ctrl.rotate_minutes * 60.0) {
-            int nxt = pick_next_world(&cat, cur_idx, ctrl.day_arc, ctrl.playlist, strcmp(args.order, "random") == 0, sys.hour);
+            int nxt = pick_next_world(&cat, cur_idx, &ctrl, sys.hour);
+            world_start = now;
             fun_wayland_wallpaper_make_current(wl, -1);
             if (switch_world_tx(&pipe, &gpu, &cat, &cur_idx, nxt, args.shaders_dir,
                                 &ctrl, NULL, NULL, NULL, NULL, false,
-                                &world_elapsed, &world_start, now, false, false)) {
+                                &world_elapsed, &world_start, now, false, false, !comp_occluded)) {
                 if (comp_occluded) pipe.crossfade = 0.0f;
             }
         }
@@ -1436,201 +1532,17 @@ static int run_wayland_wallpaper(AppArgs args) {
     return backend_failed ? 1 : 0;
 }
 
-static int run_interactive(AppArgs args) {
-    if (args.wallpaper_mode && is_wayland_session()) {
-        return run_wayland_wallpaper(args);
-    }
-    merge_studio_toml(&args);
+static FunMultiMonMode multi_monitor_mode(const char *mode) {
+    if (!strcmp(mode, "pair")) return FUN_MULTIMON_PAIR;
+    if (!strcmp(mode, "independent")) return FUN_MULTIMON_INDEPENDENT;
+    if (!strcmp(mode, "primary_only") || !strcmp(mode, "primary")) return FUN_MULTIMON_PRIMARY;
+    return FUN_MULTIMON_MIRROR;
+}
 
-    FunWorldCatalog cat;
-    bool inc_hidden = (args.world_id[0] == '_');
-    fun_world_scan(&cat, args.worlds_dir, inc_hidden);
-    if (cat.count == 0) {
-        /* Fallback: allow _calibration if no curated worlds exist yet */
-        fun_world_scan(&cat, args.worlds_dir, true);
-    }
-    if (cat.count == 0) {
-        fprintf(stderr, "lull-stage: no worlds found in %s\n", args.worlds_dir);
-        return 1;
-    }
-
-    /* Set the window identity before SDL2 initializes either video backend. */
-    SDL_setenv("SDL_VIDEO_X11_WMCLASS", "lull-stage", 1);
-    SDL_setenv("SDL_VIDEO_WAYLAND_WMCLASS", "lull-stage", 1);
-    /* Never let SDL2 kill KWin's desktop compositor (critical for Live Wallpaper & Plasma panel blur!) */
-    SDL_SetHint(SDL_HINT_VIDEO_X11_NET_WM_BYPASS_COMPOSITOR, "0");
-    /* Critical for saver & wallpaper: prevent SDL2's X11 event pump from calling XResetScreenSaver()
-       which resets Xorg's idle timer (xprintidle) with zero user input and triggers false dismissal! */
-    if (args.saver_mode || args.wallpaper_mode) {
-        SDL_SetHint(SDL_HINT_VIDEO_ALLOW_SCREENSAVER, "1");
-    }
-    if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS) != 0) {
-        fprintf(stderr, "lull-stage: SDL_Init failed: %s\n", SDL_GetError());
-        return 1;
-    }
-    if (args.saver_mode || args.wallpaper_mode) {
-        SDL_EnableScreenSaver();
-    }
-
-    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 4);
-    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 6);
-    SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
-    SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
-    SDL_GL_SetAttribute(SDL_GL_RED_SIZE, 8);
-    SDL_GL_SetAttribute(SDL_GL_GREEN_SIZE, 8);
-    SDL_GL_SetAttribute(SDL_GL_BLUE_SIZE, 8);
-    SDL_GL_SetAttribute(SDL_GL_ALPHA_SIZE, 8);
-
-    Uint32 wflags = SDL_WINDOW_OPENGL | SDL_WINDOW_ALLOW_HIGHDPI;
-    if (args.wallpaper_mode) {
-        wflags |= SDL_WINDOW_BORDERLESS | SDL_WINDOW_HIDDEN;
-    } else {
-        wflags |= SDL_WINDOW_RESIZABLE;
-        if (!args.windowed) wflags |= SDL_WINDOW_FULLSCREEN_DESKTOP;
-        if (args.saver_mode) wflags |= SDL_WINDOW_ALWAYS_ON_TOP | SDL_WINDOW_BORDERLESS;
-    }
-
-    /* Pick the highest-resolution connected display as primary so FBOs always render at native 1080p+
-       instead of upscaling a 1440x810 scaled laptop screen onto a 1920x1080 external monitor! */
-    SDL_Rect primary_bounds;
-    int primary_disp = find_primary_display(&primary_bounds);
-
-    /* Seamless Desktop Curtain: grab a 1-frame desktop snapshot before window covers screen */
-    uint8_t *curtain_rgba = NULL;
-    int curtain_w = 0, curtain_h = 0;
-    if (!args.windowed && !args.wallpaper_mode) {
-        curtain_rgba = capture_x11_curtain(primary_bounds.x, primary_bounds.y, primary_bounds.w, primary_bounds.h);
-        if (curtain_rgba) { curtain_w = primary_bounds.w; curtain_h = primary_bounds.h; }
-    }
-
-    SDL_Window *win = SDL_CreateWindow("Lull — Living Canvas",
-                                       args.wallpaper_mode ? primary_bounds.x : (int)SDL_WINDOWPOS_CENTERED_DISPLAY(primary_disp),
-                                       args.wallpaper_mode ? primary_bounds.y : (int)SDL_WINDOWPOS_CENTERED_DISPLAY(primary_disp),
-                                       args.wallpaper_mode ? primary_bounds.w : 1280,
-                                       args.wallpaper_mode ? primary_bounds.h : 720,
-                                       wflags);
-    if (!win) {
-        free(curtain_rgba);
-        fprintf(stderr, "lull-stage: SDL_CreateWindow failed: %s\n", SDL_GetError());
-        SDL_Quit();
-        return 1;
-    }
-    if (args.wallpaper_mode) {
-        attach_x11_wallpaper_layer(win, primary_bounds.x, primary_bounds.y, primary_bounds.w, primary_bounds.h);
-        SDL_ShowWindow(win);
-        finalize_x11_wallpaper_layer(win, primary_bounds.x, primary_bounds.y, primary_bounds.w, primary_bounds.h);
-        x11_subscribe_root_events(win);
-    } else if (args.windowed) {
-        SDL_SetWindowMinimumSize(win, 640, 400);
-    }
-
-    SDL_GLContext glctx = SDL_GL_CreateContext(win);
-    if (!glctx) {
-        fprintf(stderr, "lull-stage: SDL_GL_CreateContext(GL 4.6) failed: %s\n", SDL_GetError());
-        SDL_DestroyWindow(win);
-        SDL_Quit();
-        return 1;
-    }
-    SDL_GL_MakeCurrent(win, glctx);
-    /* Use nanosecond monotonic pacing instead of blocking SwapInterval(1), which on X11/KWin
-       multi-monitor setups locks FPS to 60 Hz or half-rate across dual swaps. */
-    SDL_GL_SetSwapInterval(0);
-
-    if (!fun_gl_load((FunGLProcFn)SDL_GL_GetProcAddress)) {
-        SDL_GL_DeleteContext(glctx);
-        SDL_DestroyWindow(win);
-        SDL_Quit();
-        return 1;
-    }
-
-    int dw = 1920, dh = 1080;
-    SDL_GL_GetDrawableSize(win, &dw, &dh);
-
-    FunPipeline pipe;
-    if (!fun_pipeline_init(&pipe, dw, dh, args.shaders_dir)) {
-        free(curtain_rgba);
-        SDL_GL_DeleteContext(glctx);
-        SDL_DestroyWindow(win);
-        SDL_Quit();
-        return 1;
-    }
-    if (curtain_rgba) {
-        fun_pipeline_seed_curtain_rgba(&pipe, curtain_rgba, curtain_w, curtain_h);
-        free(curtain_rgba);
-        curtain_rgba = NULL;
-    }
-
-    FunHUD *hud = fun_hud_create(args.theme_path, dw, dh);
-    fun_hud_set_gallery_open(hud, args.studio_open && !args.saver_mode);
-    if (args.init_tab > 0) fun_hud_set_inspector_tab(hud, args.init_tab);
-    apply_favorites_csv(&cat, args.favorites);
-    load_world_params_toml(&cat);
-
-    FunAudioEngine *audio_eng = fun_audio_create(!args.wallpaper_mode, true);
-    FunLiveState sys;
-    fun_sys_init(&sys, args.lat, args.lon);
-
-    int cur_idx = 0;
-    if (args.world_id[0]) {
-        int found = fun_world_find(&cat, args.world_id);
-        if (found >= 0) cur_idx = found;
-    } else if (strcmp(args.order, "random") == 0 && cat.count > 1) {
-        srand((unsigned)time(NULL));
-        cur_idx = rand() % cat.count;
-    }
-
-    int disp_idx = SDL_GetWindowDisplayIndex(win);
-    if (disp_idx < 0) disp_idx = 0;
-    int display_hz = query_window_refresh_hz(win, 60);
-
+static FunStudioControls studio_controls(AppArgs args, const FunWorldMeta *meta, int display_hz) {
     FunPacingMode init_pacing = FUN_PACING_WHISPER;
     if (strcmp(args.pacing, "ultra") == 0 || args.fps_cap >= 100) init_pacing = FUN_PACING_ULTRA;
     else if (strcmp(args.pacing, "silent") == 0 || (args.fps_cap > 0 && args.fps_cap <= 50)) init_pacing = FUN_PACING_SILENT;
-
-    FunMultiMonMode init_mm = FUN_MULTIMON_MIRROR;
-    if (strcmp(args.multi_monitor, "pair") == 0) init_mm = FUN_MULTIMON_PAIR;
-    else if (strcmp(args.multi_monitor, "independent") == 0) init_mm = FUN_MULTIMON_INDEPENDENT;
-    else if (strcmp(args.multi_monitor, "primary_only") == 0 || strcmp(args.multi_monitor, "primary") == 0)
-        init_mm = FUN_MULTIMON_PRIMARY;
-
-    /* Secondary monitor windows (shared GL context for zero-cost mirror blit or saver curtain) */
-    SDL_Window *sec_wins[4] = {0};
-    bool sec_visible[4] = {0};
-    int sec_count = 0;
-    int num_displays = SDL_GetNumVideoDisplays();
-    if (!args.windowed && num_displays > 1 && !(args.wallpaper_mode && init_mm == FUN_MULTIMON_PRIMARY)) {
-        for (int di = 0; di < num_displays && sec_count < 4; ++di) {
-            if (di == disp_idx) continue;
-            SDL_Rect bounds;
-            if (SDL_GetDisplayBounds(di, &bounds) != 0) continue;
-            Uint32 sflags = SDL_WINDOW_OPENGL | SDL_WINDOW_ALLOW_HIGHDPI | SDL_WINDOW_BORDERLESS;
-            if (args.wallpaper_mode) {
-                sflags |= SDL_WINDOW_HIDDEN;
-            } else {
-                sflags |= SDL_WINDOW_FULLSCREEN_DESKTOP;
-                if (args.saver_mode) sflags |= SDL_WINDOW_ALWAYS_ON_TOP;
-            }
-            bool show_now = args.wallpaper_mode || (init_mm != FUN_MULTIMON_PRIMARY || args.saver_mode);
-            if (!show_now) sflags |= SDL_WINDOW_HIDDEN;
-            SDL_Window *sw = SDL_CreateWindow("Lull — Living Canvas",
-                                              bounds.x, bounds.y, bounds.w, bounds.h, sflags);
-            if (sw) {
-                if (args.wallpaper_mode) {
-                    attach_x11_wallpaper_layer(sw, bounds.x, bounds.y, bounds.w, bounds.h);
-                    SDL_ShowWindow(sw);
-                    finalize_x11_wallpaper_layer(sw, bounds.x, bounds.y, bounds.w, bounds.h);
-                }
-                /* GLX swap interval is per-drawable; disable VSync on secondary window too so dual-swap never halves FPS */
-                SDL_GL_MakeCurrent(sw, glctx);
-                SDL_GL_SetSwapInterval(0);
-                sec_visible[sec_count] = show_now;
-                sec_wins[sec_count++] = sw;
-            }
-        }
-        SDL_GL_MakeCurrent(win, glctx);
-        SDL_GL_SetSwapInterval(0);
-        if (!args.wallpaper_mode) SDL_RaiseWindow(win);
-    }
 
     bool init_sound_auto = (strcmp(args.sound_preset, "auto") == 0 || !args.sound_preset[0]);
     FunStudioControls ctrl = {
@@ -1668,7 +1580,7 @@ static int run_interactive(AppArgs args) {
         .audio_reactive = args.audio_reactive,
         .sound_auto = init_sound_auto,
         .sound_preset = init_sound_auto
-                        ? cat.items[cur_idx].sound_preset
+                        ? meta->sound_preset
                         : fun_audio_preset_from_name(args.sound_preset),
         .sound_volume = args.sound_volume,
         .sound_layer2 = fun_audio_preset_from_name(args.sound_layer2),
@@ -1678,16 +1590,472 @@ static int run_interactive(AppArgs args) {
         .pending_export_mp4 = false,
         .ultra_fps = (init_pacing == FUN_PACING_ULTRA),
         .pacing_mode = init_pacing,
-        .multi_mon_mode = init_mm,
-        .rotate_minutes = args.minutes,
+        .multi_mon_mode = multi_monitor_mode(args.multi_monitor),
+        .rotate_minutes = isfinite(args.minutes) ? fminf(1440.0f, fmaxf(0.0f, args.minutes)) : 0.0f,
+        .onboarding_completed = args.onboarding_completed,
         .display_hz = display_hz,
         .effective_hz = (display_hz >= 120) ? (display_hz / 2) : 60,
         .focus_active = (args.focus_minutes > 0),
         .focus_total_sec = (double)args.focus_minutes * 60.0,
         .focus_remaining_sec = (double)args.focus_minutes * 60.0,
         .idle_enabled = true,
-        .idle_minutes = 10.0f,
+        .idle_minutes = 13.0f,
     };
+    snprintf(ctrl.order, sizeof ctrl.order, "%s", args.order);
+    snprintf(ctrl.playlist, sizeof ctrl.playlist, "%s", args.playlist);
+    snprintf(ctrl.pair_world, sizeof ctrl.pair_world, "%s", args.pair_world);
+    return ctrl;
+}
+
+static void set_window_icon(SDL_Window *win) {
+    enum { SIZE = 64 };
+    cairo_surface_t *surface = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, SIZE, SIZE);
+    cairo_t *cr = cairo_create(surface);
+    cairo_move_to(cr, 32, 3);
+    cairo_curve_to(cr, 57, 3, 61, 7, 61, 32);
+    cairo_curve_to(cr, 61, 57, 57, 61, 32, 61);
+    cairo_curve_to(cr, 7, 61, 3, 57, 3, 32);
+    cairo_curve_to(cr, 3, 7, 7, 3, 32, 3);
+    cairo_close_path(cr);
+    cairo_pattern_t *obsidian = cairo_pattern_create_linear(8, 6, 52, 59);
+    cairo_pattern_add_color_stop_rgb(obsidian, 0, .15, .18, .27);
+    cairo_pattern_add_color_stop_rgb(obsidian, 1, .035, .043, .071);
+    cairo_set_source(cr, obsidian);
+    cairo_fill_preserve(cr);
+    cairo_pattern_destroy(obsidian);
+    cairo_set_source_rgba(cr, .93, .77, .51, .32);
+    cairo_set_line_width(cr, 1);
+    cairo_stroke(cr);
+
+    cairo_set_fill_rule(cr, CAIRO_FILL_RULE_EVEN_ODD);
+    /* Clip the cutout to the larger disc so only the crescent is painted. */
+    cairo_arc(cr, 31, 24, 11.5, 0, 6.283185307);
+    cairo_save(cr);
+    cairo_clip_preserve(cr);
+    cairo_new_sub_path(cr);
+    cairo_arc(cr, 35, 20.5, 9, 0, 6.283185307);
+    cairo_set_source_rgb(cr, .97, .79, .49);
+    cairo_fill(cr);
+    cairo_restore(cr);
+
+    cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
+    static const double widths[] = {38, 27, 15, 7};
+    for (size_t i = 0; i < sizeof widths / sizeof *widths; ++i) {
+        double y = 38.5 + i * 4.1;
+        cairo_move_to(cr, 32 - widths[i] / 2, y);
+        cairo_line_to(cr, 32 + widths[i] / 2, y);
+        cairo_set_source_rgba(cr, 1, .84, .59, 1.0 - i * .17);
+        cairo_set_line_width(cr, 1.8 - i * .22);
+        cairo_stroke(cr);
+    }
+    if (cairo_status(cr) == CAIRO_STATUS_SUCCESS) {
+        cairo_surface_flush(surface);
+        unsigned char *pixels = cairo_image_surface_get_data(surface);
+        int stride = cairo_image_surface_get_stride(surface);
+        uint32_t rgba[SIZE * SIZE];
+        for (int y = 0; y < SIZE; ++y) {
+            for (int x = 0; x < SIZE; ++x) {
+                uint32_t argb;
+                memcpy(&argb, pixels + y * stride + x * 4, sizeof argb);
+                unsigned a = argb >> 24;
+                unsigned r = (argb >> 16) & 255, g = (argb >> 8) & 255, b = argb & 255;
+                if (a) {
+                    r = (r * 255 + a / 2) / a;
+                    g = (g * 255 + a / 2) / a;
+                    b = (b * 255 + a / 2) / a;
+                }
+                rgba[y * SIZE + x] = (a << 24) | (r << 16) | (g << 8) | b;
+            }
+        }
+        SDL_Surface *icon = SDL_CreateRGBSurfaceWithFormatFrom(rgba, SIZE, SIZE, 32, SIZE * 4,
+                                                              SDL_PIXELFORMAT_ARGB8888);
+        if (icon) {
+            SDL_SetWindowIcon(win, icon);
+            SDL_FreeSurface(icon);
+        }
+    }
+    cairo_destroy(cr);
+    cairo_surface_destroy(surface);
+}
+
+static SDL_Rect studio_window_rect(const AppArgs *args, int primary, SDL_Rect bounds) {
+    if (SDL_GetDisplayUsableBounds(primary, &bounds) != 0)
+        SDL_GetDisplayBounds(primary, &bounds);
+    SDL_Rect saved = {args->window_x, args->window_y, args->window_w, args->window_h};
+    int64_t best = 0;
+    if (args->has_window_geom) {
+        for (int i = 0; i < SDL_GetNumVideoDisplays(); ++i) {
+            SDL_Rect area;
+            if (SDL_GetDisplayUsableBounds(i, &area) != 0) continue;
+            int64_t right = SDL_min((int64_t)saved.x + saved.w, (int64_t)area.x + area.w);
+            int64_t bottom = SDL_min((int64_t)saved.y + saved.h, (int64_t)area.y + area.h);
+            int64_t w = right - SDL_max(saved.x, area.x), h = bottom - SDL_max(saved.y, area.y);
+            if (w > 0 && h > 0 && w * h > best) {
+                best = w * h;
+                bounds = area;
+            }
+        }
+    }
+    int w = SDL_min(args->has_window_geom ? saved.w : 1280, bounds.w);
+    int h = SDL_min(args->has_window_geom ? saved.h : 720, bounds.h);
+    int x = best ? SDL_clamp(saved.x, bounds.x, bounds.x + bounds.w - w) : bounds.x + (bounds.w - w) / 2;
+    int y = best ? SDL_clamp(saved.y, bounds.y, bounds.y + bounds.h - h) : bounds.y + (bounds.h - h) / 2;
+    return (SDL_Rect){x, y, w, h};
+}
+
+static bool track_window_geometry(SDL_Window *win, AppArgs *geom) {
+    Uint32 flags = SDL_GetWindowFlags(win);
+    if (flags & (SDL_WINDOW_MINIMIZED | SDL_WINDOW_HIDDEN)) return false;
+    bool fullscreen = (flags & SDL_WINDOW_FULLSCREEN) != 0;
+    bool maximized = (flags & SDL_WINDOW_MAXIMIZED) != 0;
+    bool changed = fullscreen != geom->window_fullscreen;
+    geom->window_fullscreen = fullscreen;
+    /* Preserve the restore state when fullscreen was entered from maximized. */
+    if (fullscreen) return changed;
+    changed |= maximized != geom->window_maximized;
+    geom->window_maximized = maximized;
+    if (maximized) return changed;
+    int x, y, w, h;
+    SDL_GetWindowPosition(win, &x, &y);
+    SDL_GetWindowSize(win, &w, &h);
+    if (w < 640 || h < 400) return changed;
+    changed |= !geom->has_window_geom || x != geom->window_x || y != geom->window_y ||
+               w != geom->window_w || h != geom->window_h;
+    geom->window_x = x;
+    geom->window_y = y;
+    geom->window_w = w;
+    geom->window_h = h;
+    geom->has_window_geom = true;
+    return changed;
+}
+
+static bool send_stage_command(const char *command) {
+    const char *runtime = getenv("XDG_RUNTIME_DIR");
+    if (!runtime || !*runtime) runtime = "/tmp";
+    struct sockaddr_un addr = {.sun_family = AF_UNIX};
+    if (snprintf(addr.sun_path, sizeof addr.sun_path, "%s/lull-stage.sock", runtime) >= (int)sizeof addr.sun_path)
+        return false;
+    int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
+    if (fd < 0) return false;
+    size_t len = strlen(command);
+    bool sent = connect(fd, (struct sockaddr *)&addr, sizeof addr) == 0 &&
+                send(fd, command, len, MSG_NOSIGNAL) == (ssize_t)len;
+    close(fd);
+    return sent;
+}
+
+static bool forward_studio_launch(const AppArgs *args) {
+    if (!send_stage_command("raise\n")) return false;
+    if (args->world_id[0]) {
+        char cmd[80];
+        snprintf(cmd, sizeof cmd, "world %s\n", args->world_id);
+        send_stage_command(cmd);
+    }
+    if (args->with_tour) send_stage_command("tour open\n");
+    else if (args->studio_open || args->with_gallery) send_stage_command("gallery open\n");
+    return true;
+}
+
+static FunIPCServer *open_studio_ipc(void) {
+    const char *runtime = getenv("XDG_RUNTIME_DIR");
+    if (!runtime || !*runtime) runtime = "/tmp";
+    int fd = open(runtime, O_RDONLY | O_CLOEXEC);
+    if (fd < 0) return NULL;
+    /* Serialize the bind/listen sequence with other direct Studio launches. */
+    FunIPCServer *ipc = flock(fd, LOCK_EX) == 0 ? fun_ipc_create("lull-stage.sock") : NULL;
+    close(fd);
+    return ipc;
+}
+
+static pid_t spawn_lull(char *const argv[]) {
+    char exe[512], local[sizeof exe + sizeof "/lull"] = {0};
+    ssize_t n = readlink("/proc/self/exe", exe, sizeof exe - 1);
+    if (n > 0) {
+        exe[n] = 0;
+        char *suffix = strstr(exe, "/engine/bin/lull-stage");
+        if (suffix) {
+            *suffix = 0;
+            snprintf(local, sizeof local, "%s/lull", exe);
+        }
+    }
+
+    posix_spawnattr_t attrs;
+    if (posix_spawnattr_init(&attrs) != 0) return -1;
+    posix_spawn_file_actions_t files;
+    if (posix_spawn_file_actions_init(&files) != 0) {
+        posix_spawnattr_destroy(&attrs);
+        return -1;
+    }
+    int err = posix_spawnattr_setflags(&attrs, POSIX_SPAWN_SETSID);
+    if (!err) err = posix_spawn_file_actions_addopen(&files, STDIN_FILENO, "/dev/null", O_RDONLY, 0);
+    pid_t child = -1;
+    if (!err) {
+        err = local[0] ? posix_spawn(&child, local, &files, &attrs, argv, environ) : ENOENT;
+        if (err == ENOENT) err = posix_spawnp(&child, "lull", &files, &attrs, argv, environ);
+    }
+    posix_spawn_file_actions_destroy(&files);
+    posix_spawnattr_destroy(&attrs);
+    return err ? -1 : child;
+}
+
+static void sync_studio_audio(FunAudioEngine *audio, const FunStudioControls *ctrl, const FunHUD *hud) {
+    bool quiet = hud && fun_hud_is_tour_open(hud);
+    fun_audio_set_capture_enabled(audio, ctrl->audio_reactive && !quiet);
+    fun_audio_set_soundscape(audio, ctrl->sound_preset, ctrl->sound_volume, ctrl->sound_enabled && !quiet);
+    fun_audio_set_layer2(audio, ctrl->sound_layer2, ctrl->sound_layer2_volume);
+}
+
+static void set_studio_tour(FunHUD *hud, FunStudioControls *ctrl, bool open) {
+    if (open) {
+        ctrl->zen_mode = ctrl->lab_open = ctrl->placard_open = false;
+        fun_hud_set_gallery_open(hud, false);
+        fun_hud_set_palette_open(hud, false);
+        fun_hud_set_help_open(hud, false);
+    }
+    fun_hud_set_tour_open(hud, open);
+    fun_hud_mark_dirty(hud);
+}
+
+static int run_interactive(AppArgs args) {
+    if (args.wallpaper_mode && is_wayland_session()) {
+        return run_wayland_wallpaper(args);
+    }
+    merge_studio_toml(&args);
+    const bool studio = !args.saver_mode && !args.wallpaper_mode;
+    if (studio && (args.studio_open || args.with_gallery || args.with_tour)) args.windowed = true;
+    const bool startup_fullscreen = studio && (args.has_window_geom ? args.window_fullscreen : !args.windowed);
+    if (studio && forward_studio_launch(&args)) return 0;
+
+    FunWorldCatalog cat;
+    bool inc_hidden = (args.world_id[0] == '_');
+    fun_world_scan(&cat, args.worlds_dir, inc_hidden);
+    if (cat.count == 0) {
+        /* Fallback: allow _calibration if no curated worlds exist yet */
+        fun_world_scan(&cat, args.worlds_dir, true);
+    }
+    if (cat.count == 0) {
+        fprintf(stderr, "lull-stage: no worlds found in %s\n", args.worlds_dir);
+        return 1;
+    }
+
+    FunIPCServer *ipc = NULL;
+    if (studio) {
+        ipc = open_studio_ipc();
+        if (!ipc) {
+            if (forward_studio_launch(&args)) return 0;
+            fprintf(stderr, "lull-stage: could not open Studio IPC socket\n");
+            return 1;
+        }
+    }
+
+    /* Set the window identity before SDL2 initializes either video backend. */
+    SDL_setenv("SDL_VIDEO_X11_WMCLASS", "lull", 1);
+    SDL_setenv("SDL_VIDEO_WAYLAND_WMCLASS", "lull", 1);
+    /* Never let SDL2 kill KWin's desktop compositor (critical for Live Wallpaper & Plasma panel blur!) */
+    SDL_SetHint(SDL_HINT_VIDEO_X11_NET_WM_BYPASS_COMPOSITOR, "0");
+    /* Critical for saver & wallpaper: prevent SDL2's X11 event pump from calling XResetScreenSaver()
+       which resets Xorg's idle timer (xprintidle) with zero user input and triggers false dismissal! */
+    if (args.saver_mode || args.wallpaper_mode) {
+        SDL_SetHint(SDL_HINT_VIDEO_ALLOW_SCREENSAVER, "1");
+    }
+    if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS) != 0) {
+        fprintf(stderr, "lull-stage: SDL_Init failed: %s\n", SDL_GetError());
+        fun_ipc_destroy(ipc);
+        return 1;
+    }
+    if (args.saver_mode || args.wallpaper_mode) {
+        SDL_EnableScreenSaver();
+    }
+
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 4);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 6);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
+    SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
+    SDL_GL_SetAttribute(SDL_GL_RED_SIZE, 8);
+    SDL_GL_SetAttribute(SDL_GL_GREEN_SIZE, 8);
+    SDL_GL_SetAttribute(SDL_GL_BLUE_SIZE, 8);
+    SDL_GL_SetAttribute(SDL_GL_ALPHA_SIZE, 8);
+
+    Uint32 wflags = SDL_WINDOW_OPENGL | SDL_WINDOW_ALLOW_HIGHDPI;
+    if (args.wallpaper_mode) {
+        wflags |= SDL_WINDOW_BORDERLESS | SDL_WINDOW_HIDDEN;
+    } else {
+        wflags |= SDL_WINDOW_RESIZABLE;
+        if (studio) wflags |= SDL_WINDOW_HIDDEN;
+        else if (!args.windowed) wflags |= SDL_WINDOW_FULLSCREEN_DESKTOP;
+        if (args.saver_mode) wflags |= SDL_WINDOW_ALWAYS_ON_TOP | SDL_WINDOW_BORDERLESS;
+    }
+
+    /* Pick the highest-resolution connected display as primary so FBOs always render at native 1080p+
+       instead of upscaling a 1440x810 scaled laptop screen onto a 1920x1080 external monitor! */
+    SDL_Rect primary_bounds;
+    int primary_disp = find_primary_display(&primary_bounds);
+    SDL_Rect opening = studio ? studio_window_rect(&args, primary_disp, primary_bounds) : primary_bounds;
+    if (!studio && !args.wallpaper_mode) {
+        opening = (SDL_Rect){(int)SDL_WINDOWPOS_CENTERED_DISPLAY(primary_disp),
+                             (int)SDL_WINDOWPOS_CENTERED_DISPLAY(primary_disp), 1280, 720};
+    }
+    AppArgs geometry = args;
+    geometry.window_x = opening.x;
+    geometry.window_y = opening.y;
+    geometry.window_w = opening.w;
+    geometry.window_h = opening.h;
+    geometry.has_window_geom = opening.w >= 640 && opening.h >= 400;
+
+    /* Seamless Desktop Curtain: grab a 1-frame desktop snapshot before window covers screen */
+    uint8_t *curtain_rgba = NULL;
+    int curtain_w = 0, curtain_h = 0;
+    if (args.saver_mode && !args.windowed) {
+        curtain_rgba = capture_x11_curtain(primary_bounds.x, primary_bounds.y, primary_bounds.w, primary_bounds.h);
+        if (curtain_rgba) { curtain_w = primary_bounds.w; curtain_h = primary_bounds.h; }
+    }
+
+    SDL_Window *win = SDL_CreateWindow("Lull — Living Canvas",
+                                       opening.x, opening.y, opening.w, opening.h, wflags);
+    if (!win) {
+        free(curtain_rgba);
+        fprintf(stderr, "lull-stage: SDL_CreateWindow failed: %s\n", SDL_GetError());
+        SDL_Quit();
+        fun_ipc_destroy(ipc);
+        return 1;
+    }
+    const Uint32 primary_win_id = SDL_GetWindowID(win);
+    if (!args.wallpaper_mode) set_window_icon(win);
+    x11_subscribe_root_events(win);
+    if (args.wallpaper_mode) {
+        attach_x11_wallpaper_layer(win, primary_bounds.x, primary_bounds.y, primary_bounds.w, primary_bounds.h);
+        SDL_ShowWindow(win);
+        finalize_x11_wallpaper_layer(win, primary_bounds.x, primary_bounds.y, primary_bounds.w, primary_bounds.h);
+    } else if (studio || args.windowed) {
+        SDL_SetWindowMinimumSize(win, SDL_min(640, opening.w), SDL_min(400, opening.h));
+    }
+
+    SDL_GLContext glctx = SDL_GL_CreateContext(win);
+    if (!glctx) {
+        free(curtain_rgba);
+        fprintf(stderr, "lull-stage: SDL_GL_CreateContext(GL 4.6) failed: %s\n", SDL_GetError());
+        SDL_DestroyWindow(win);
+        SDL_Quit();
+        fun_ipc_destroy(ipc);
+        return 1;
+    }
+    SDL_GL_MakeCurrent(win, glctx);
+    /* Use nanosecond monotonic pacing instead of blocking SwapInterval(1), which on X11/KWin
+       multi-monitor setups locks FPS to 60 Hz or half-rate across dual swaps. */
+    SDL_GL_SetSwapInterval(0);
+
+    if (!fun_gl_load((FunGLProcFn)SDL_GL_GetProcAddress)) {
+        free(curtain_rgba);
+        SDL_GL_DeleteContext(glctx);
+        SDL_DestroyWindow(win);
+        SDL_Quit();
+        fun_ipc_destroy(ipc);
+        return 1;
+    }
+
+    int dw = 1920, dh = 1080;
+    SDL_GL_GetDrawableSize(win, &dw, &dh);
+
+    FunPipeline pipe;
+    if (!fun_pipeline_init(&pipe, dw, dh, args.shaders_dir)) {
+        free(curtain_rgba);
+        SDL_GL_DeleteContext(glctx);
+        SDL_DestroyWindow(win);
+        SDL_Quit();
+        fun_ipc_destroy(ipc);
+        return 1;
+    }
+    if (curtain_rgba) {
+        fun_pipeline_seed_curtain_rgba(&pipe, curtain_rgba, curtain_w, curtain_h);
+        free(curtain_rgba);
+        curtain_rgba = NULL;
+    }
+
+    FunHUD *hud = fun_hud_create(args.theme_path, dw, dh);
+    if (!hud) {
+        fun_pipeline_destroy(&pipe);
+        SDL_GL_DeleteContext(glctx);
+        SDL_DestroyWindow(win);
+        SDL_Quit();
+        fun_ipc_destroy(ipc);
+        return 1;
+    }
+    if (args.init_tab > 0) fun_hud_set_inspector_tab(hud, args.init_tab);
+    apply_favorites_csv(&cat, args.favorites);
+    load_world_params_toml(&cat);
+
+    FunAudioEngine *audio_eng = fun_audio_create(!args.wallpaper_mode, true);
+    FunLiveState sys;
+    fun_sys_init(&sys, args.lat, args.lon);
+
+    int cur_idx = 0;
+    if (args.world_id[0]) {
+        int found = fun_world_find(&cat, args.world_id);
+        if (found >= 0) cur_idx = found;
+    }
+
+    int disp_idx = SDL_GetWindowDisplayIndex(win);
+    if (disp_idx < 0) disp_idx = 0;
+    int display_hz = query_window_refresh_hz(win, 60);
+
+    FunMultiMonMode init_mm = multi_monitor_mode(args.multi_monitor);
+
+    /* Secondary monitor windows (shared GL context for zero-cost mirror blit or saver curtain) */
+    SDL_Window *sec_wins[4] = {0};
+    bool sec_visible[4] = {0};
+    int sec_count = 0;
+    int num_displays = SDL_GetNumVideoDisplays();
+    if ((studio ? (startup_fullscreen || !args.windowed) : !args.windowed) && num_displays > 1 && !(args.wallpaper_mode && init_mm == FUN_MULTIMON_PRIMARY)) {
+        for (int di = 0; di < num_displays && sec_count < 4; ++di) {
+            if (di == disp_idx) continue;
+            SDL_Rect bounds;
+            if (SDL_GetDisplayBounds(di, &bounds) != 0) continue;
+            Uint32 sflags = SDL_WINDOW_OPENGL | SDL_WINDOW_ALLOW_HIGHDPI | SDL_WINDOW_BORDERLESS;
+            if (args.wallpaper_mode) {
+                sflags |= SDL_WINDOW_HIDDEN;
+            } else {
+                sflags |= SDL_WINDOW_FULLSCREEN_DESKTOP;
+                if (args.saver_mode) sflags |= SDL_WINDOW_ALWAYS_ON_TOP;
+            }
+            bool show_now = args.wallpaper_mode || (init_mm != FUN_MULTIMON_PRIMARY || args.saver_mode);
+            if (studio) show_now = false;
+            if (!show_now) sflags |= SDL_WINDOW_HIDDEN;
+            SDL_Window *sw = SDL_CreateWindow("Lull — Living Canvas",
+                                              bounds.x, bounds.y, bounds.w, bounds.h, sflags);
+            if (sw) {
+                if (!args.wallpaper_mode) set_window_icon(sw);
+                if (args.wallpaper_mode) {
+                    attach_x11_wallpaper_layer(sw, bounds.x, bounds.y, bounds.w, bounds.h);
+                    SDL_ShowWindow(sw);
+                    finalize_x11_wallpaper_layer(sw, bounds.x, bounds.y, bounds.w, bounds.h);
+                }
+                /* GLX swap interval is per-drawable; disable VSync on secondary window too so dual-swap never halves FPS */
+                SDL_GL_MakeCurrent(sw, glctx);
+                SDL_GL_SetSwapInterval(0);
+                sec_visible[sec_count] = show_now;
+                sec_wins[sec_count++] = sw;
+            }
+        }
+        SDL_GL_MakeCurrent(win, glctx);
+        SDL_GL_SetSwapInterval(0);
+        if (args.saver_mode) SDL_RaiseWindow(win);
+    }
+
+    FunStudioControls ctrl = studio_controls(args, &cat.items[cur_idx], display_hz);
+    if (!args.world_id[0]) {
+        int next = pick_next_world(&cat, -1, &ctrl, sys.hour);
+        if (next >= 0) cur_idx = next;
+        if (ctrl.sound_auto) ctrl.sound_preset = cat.items[cur_idx].sound_preset;
+    }
+    ctrl.ambient_active = sys.ambient_active;
+    ctrl.playlist_world_count = playlist_count(&cat, &ctrl, sys.hour);
+    ctrl.rotation_remaining_sec = fmax(0.0, ctrl.rotate_minutes * 60.0);
+    bool open_tour = studio && (args.with_tour ||
+        (!ctrl.onboarding_completed && !args.no_tour && !args.with_gallery &&
+         !args.with_palette && !args.with_lab && !args.with_placard));
+    fun_hud_set_gallery_open(hud, studio && !open_tour && (args.studio_open || args.with_gallery));
+    if (studio) fun_hud_set_palette_open(hud, args.with_palette && !open_tour);
+    if (open_tour) fun_hud_set_tour_open(hud, true);
     load_idle_settings_toml(&ctrl.idle_enabled, &ctrl.idle_minutes);
     format_wallpaper_status_line(win, ctrl.wallpaper_active, ctrl.wallpaper_status_line, sizeof ctrl.wallpaper_status_line);
     SDL_GL_MakeCurrent(win, glctx);
@@ -1697,13 +2065,10 @@ static int run_interactive(AppArgs args) {
     const char *wp_layer_role = (strstr(wp_wm_name, "KWin") || strstr(wp_wm_name, "kwin"))
         ? "ewmh_below_clickthrough" : "ewmh_desktop_clickthrough";
     bool wp_sec_occluded[4] = {0};
-    bool wp_prev_paused = false;
-    char wp_pause_reason[128] = "visible";
+    bool gpu_paused = false;
 
     FunWorldGPU gpu;
     memset(&gpu, 0, sizeof(gpu));
-    snprintf(ctrl.playlist, sizeof ctrl.playlist, "%s", args.playlist[0] ? args.playlist : "all");
-    snprintf(ctrl.pair_world, sizeof ctrl.pair_world, "%s", args.pair_world);
     if (!fun_world_gpu_load(&gpu, &cat.items[cur_idx], cur_idx, args.shaders_dir, pipe.fullscreen_vert)) {
         fprintf(stderr, "lull-stage: failed loading %s: %s\n", cat.items[cur_idx].id, gpu.last_error);
     }
@@ -1733,17 +2098,13 @@ static int run_interactive(AppArgs args) {
     double next_ambilight = 0.0;
     double next_occlude = 0.0;
     bool   wp_occluded = false;
-    int    wp_force_frames = 3;
-    if (!args.studio_open && !args.saver_mode) {
+    if (studio && !args.studio_open && !args.with_gallery && !open_tour) {
         fun_hud_show_toast(hud, &cat.items[cur_idx]);
     }
-    if (audio_eng) {
-        fun_audio_set_capture_enabled(audio_eng, ctrl.audio_reactive);
-        fun_audio_set_soundscape(audio_eng, ctrl.sound_preset, ctrl.sound_volume, ctrl.sound_enabled);
-        fun_audio_set_layer2(audio_eng, ctrl.sound_layer2, ctrl.sound_layer2_volume);
-    }
+    sync_studio_audio(audio_eng, &ctrl, hud);
 
-    FunIPCServer *ipc = fun_ipc_create(args.wallpaper_mode ? "lull-wallpaper.sock" : "lull-stage.sock");
+    if (!studio)
+        ipc = fun_ipc_create(args.wallpaper_mode ? "lull-wallpaper.sock" : "lull-saver.sock");
     ExportJob export_job;
     memset(&export_job, 0, sizeof export_job);
     export_job.pid = -1;
@@ -1769,8 +2130,16 @@ static int run_interactive(AppArgs args) {
     bool   saver_ready = false;
     double saver_ready_at = 0.0;
     int    saver_gx0 = 0, saver_gy0 = 0;
-    bool   minimized = false;
-    bool   is_fullscreen = !args.windowed;
+    bool first_frame_pending = studio;
+    bool raise_after_show = false;
+    bool minimized = false, hidden = false, occluded = false, dpms_off = false;
+    bool is_fullscreen = !studio && !args.windowed && !args.wallpaper_mode;
+    bool geometry_pending = studio;
+    double geometry_save_at = t_start + 0.55;
+    double rotation_interval = ctrl.rotate_minutes;
+    bool tour_was_open = open_tour;
+    pid_t saver_child = -1, ambient_child = -1, diagnostics_child = -1;
+    double ambient_optimistic_until = 0.0;
     bool   cursor_hidden = args.saver_mode;
     int    thermal_tier = 0; /* 0 = full res, 1 = 0.85x scale + step down, 2 = 0.75x scale + silent divisor */
 
@@ -1785,15 +2154,39 @@ static int run_interactive(AppArgs args) {
             fun_hud_mark_dirty(hud);
         }
 
+        if (saver_child > 0 && waitpid(saver_child, NULL, WNOHANG) != 0) saver_child = -1;
+        if (ambient_child > 0 && waitpid(ambient_child, NULL, WNOHANG) != 0) ambient_child = -1;
+        if (diagnostics_child > 0) {
+            int status;
+            pid_t done = waitpid(diagnostics_child, &status, WNOHANG);
+            if (done > 0 && WIFEXITED(status) && WEXITSTATUS(status) == 0) {
+                bool copied = false;
+                char cache_dir[384], diag_path[512];
+                if (fun_sys_cache_dir(cache_dir, sizeof cache_dir)) {
+                    snprintf(diag_path, sizeof diag_path, "%s/lull-diagnostics.txt", cache_dir);
+                    char *diag_txt = fun_read_text_file(diag_path, NULL);
+                    if (diag_txt) {
+                        copied = (SDL_SetClipboardText(diag_txt) == 0);
+                        free(diag_txt);
+                    }
+                }
+                snprintf(ctrl.status_notice, sizeof ctrl.status_notice, "%s",
+                         copied ? "Diagnostics copied & saved" : "Diagnostics saved to cache");
+                fun_hud_show_notice(hud, "Diagnostics ready",
+                                    copied ? "Copied to clipboard & saved to ~/.cache/lull/lull-diagnostics.txt"
+                                           : "Saved to ~/.cache/lull/lull-diagnostics.txt");
+            } else if (done != 0) {
+                snprintf(ctrl.status_notice, sizeof ctrl.status_notice, "Diagnostics command failed");
+                fun_hud_mark_dirty(hud);
+            }
+            if (done != 0) diagnostics_child = -1;
+        }
+
         int ww = dw, wh = dh;
         SDL_GetWindowSize(win, &ww, &wh);
         SDL_GL_GetDrawableSize(win, &dw, &dh);
         float sx = (ww > 0) ? ((float)dw / (float)ww) : 1.0f;
         float sy = (wh > 0) ? ((float)dh / (float)wh) : 1.0f;
-        if (dw != pipe.width || dh != pipe.height) {
-            fun_pipeline_resize(&pipe, dw, dh);
-            fun_hud_resize(hud, dw, dh);
-        }
         int cur_disp = SDL_GetWindowDisplayIndex(win);
         if (cur_disp >= 0 && cur_disp != disp_idx) {
             disp_idx = cur_disp;
@@ -1805,14 +2198,37 @@ static int run_interactive(AppArgs args) {
         while (SDL_PollEvent(&ev)) {
             if (ev.type == SDL_QUIT) { atomic_store(&g_quit, 1); break; }
             if (ev.type == SDL_WINDOWEVENT) {
-                if (ev.window.event == SDL_WINDOWEVENT_MINIMIZED) minimized = true;
-                else if (ev.window.event == SDL_WINDOWEVENT_RESTORED ||
-                         ev.window.event == SDL_WINDOWEVENT_EXPOSED) minimized = false;
-                else if (ev.window.event == SDL_WINDOWEVENT_DISPLAY_CHANGED ||
-                         ev.window.event == SDL_WINDOWEVENT_MOVED ||
-                         ev.window.event == SDL_WINDOWEVENT_RESIZED) {
+                if (ev.window.windowID != primary_win_id) continue;
+                switch (ev.window.event) {
+                case SDL_WINDOWEVENT_CLOSE:
+                    atomic_store(&g_quit, 1);
+                    break;
+                case SDL_WINDOWEVENT_MINIMIZED:
+                    minimized = true;
+                    break;
+                case SDL_WINDOWEVENT_RESTORED:
+                    minimized = false;
+                    next_occlude = 0.0;
+                    break;
+                case SDL_WINDOWEVENT_HIDDEN:
+                    hidden = !first_frame_pending;
+                    break;
+                case SDL_WINDOWEVENT_SHOWN:
+                    hidden = false;
+                    next_occlude = 0.0;
+                    break;
+                case SDL_WINDOWEVENT_EXPOSED:
+                    next_occlude = 0.0;
+                    fun_hud_mark_dirty(hud);
+                    break;
+                case SDL_WINDOWEVENT_DISPLAY_CHANGED:
+                case SDL_WINDOWEVENT_MOVED:
+                case SDL_WINDOWEVENT_RESIZED:
                     display_hz = query_window_refresh_hz(win, display_hz);
                     ctrl.display_hz = display_hz;
+                    break;
+                default:
+                    break;
                 }
             }
             if (args.saver_mode) {
@@ -1869,6 +2285,7 @@ static int run_interactive(AppArgs args) {
 
             bool was_palette = fun_hud_is_palette_open(hud);
             bool was_help = fun_hud_is_help_open(hud);
+            bool was_tour = fun_hud_is_tour_open(hud);
             bool ctrl_changed = false;
             int picked = fun_hud_handle_event(hud, &scaled, &cat, cur_idx, &ctrl, &ctrl_changed);
             if (ctrl_changed) {
@@ -1920,25 +2337,21 @@ static int run_interactive(AppArgs args) {
                     start_bg_export(&export_job, &args, cat.items[cur_idx].id, true, ctrl.lab_notice, sizeof ctrl.lab_notice);
                     fun_hud_mark_dirty(hud);
                 }
-                if (audio_eng) {
-                    FunSoundPreset pset = ctrl.sound_auto ? cat.items[cur_idx].sound_preset : ctrl.sound_preset;
-                    ctrl.sound_preset = pset;
-                    fun_audio_set_capture_enabled(audio_eng, ctrl.audio_reactive);
-                    fun_audio_set_soundscape(audio_eng, pset, ctrl.sound_volume, ctrl.sound_enabled);
-                    fun_audio_set_layer2(audio_eng, ctrl.sound_layer2, ctrl.sound_layer2_volume);
-                }
+                if (ctrl.sound_auto) ctrl.sound_preset = cat.items[cur_idx].sound_preset;
+                sync_studio_audio(audio_eng, &ctrl, hud);
                 if (!args.saver_mode) {
                     save_pending = true;
                     save_pending_at = mono_now() + 0.55;
                 }
             }
+            bool can_crossfade = !first_frame_pending && !gpu_paused && !minimized && !hidden && !occluded && !dpms_off;
             if (picked >= 0 && picked != cur_idx && picked < cat.count) {
                 switch_world_tx(&pipe, &gpu, &cat, &cur_idx, picked, args.shaders_dir,
                                 &ctrl, audio_eng, hud, history, &history_len, true,
-                                &world_elapsed, &world_start, mono_now(), true, true);
+                                &world_elapsed, &world_start, mono_now(), true, true, can_crossfade);
             }
 
-            if (was_palette || was_help) continue; /* Swallow keys consumed by Command Palette or Shortcuts overlay */
+            if (was_palette || was_help || was_tour) continue; /* Overlay consumes its own keys. */
 
             if (ev.type == SDL_KEYDOWN && !ev.key.repeat) {
                 SDL_Keycode sym = ev.key.keysym.sym;
@@ -1978,7 +2391,7 @@ static int run_interactive(AppArgs args) {
                     if (prev_idx >= 0 && prev_idx < cat.count && prev_idx != cur_idx) {
                         if (switch_world_tx(&pipe, &gpu, &cat, &cur_idx, prev_idx, args.shaders_dir,
                                             &ctrl, audio_eng, hud, history, &history_len, false,
-                                            &world_elapsed, &world_start, mono_now(), true, false)) {
+                                            &world_elapsed, &world_start, mono_now(), true, false, can_crossfade)) {
                             history_len--;
                             ctrl.history_depth = history_len;
                         }
@@ -2008,18 +2421,18 @@ static int run_interactive(AppArgs args) {
                 } else if (!gallery_open && (sym == SDLK_SPACE || sym == SDLK_RIGHT)) {
                     if (cat.count > 1) {
                         int nxt = (ctrl.day_arc || (ctrl.playlist[0] && strcmp(ctrl.playlist, "all") != 0))
-                                ? pick_next_world(&cat, cur_idx, ctrl.day_arc, ctrl.playlist, true, sys.hour)
+                                ? pick_next_world(&cat, cur_idx, &ctrl, sys.hour)
                                 : (cur_idx + 1) % cat.count;
                         switch_world_tx(&pipe, &gpu, &cat, &cur_idx, nxt, args.shaders_dir,
                                         &ctrl, audio_eng, hud, history, &history_len, true,
-                                        &world_elapsed, &world_start, mono_now(), true, false);
+                                        &world_elapsed, &world_start, mono_now(), true, false, can_crossfade);
                     }
                 } else if (!gallery_open && sym == SDLK_LEFT) {
                     if (cat.count > 1) {
                         int nxt = (cur_idx - 1 + cat.count) % cat.count;
                         switch_world_tx(&pipe, &gpu, &cat, &cur_idx, nxt, args.shaders_dir,
                                         &ctrl, audio_eng, hud, history, &history_len, true,
-                                        &world_elapsed, &world_start, mono_now(), true, false);
+                                        &world_elapsed, &world_start, mono_now(), true, false, can_crossfade);
                     }
                 } else if (sym == SDLK_c && !gallery_open) {
                     ctrl.zen_mode = false;
@@ -2033,7 +2446,7 @@ static int run_interactive(AppArgs args) {
                     save_pending = true; save_pending_at = mono_now() + 0.55;
                 } else if (sym == SDLK_a && !gallery_open) {
                     ctrl.sound_enabled = !ctrl.sound_enabled;
-                    if (audio_eng) fun_audio_set_soundscape(audio_eng, ctrl.sound_preset, ctrl.sound_volume, ctrl.sound_enabled);
+                    sync_studio_audio(audio_eng, &ctrl, hud);
                     save_pending = true; save_pending_at = mono_now() + 0.55;
                 } else if (sym == SDLK_t && !gallery_open) {
                     ctrl.focus_active = !ctrl.focus_active;
@@ -2042,9 +2455,8 @@ static int run_interactive(AppArgs args) {
                         ctrl.focus_remaining_sec = ctrl.focus_total_sec;
                     }
                 } else if (sym == SDLK_f && !gallery_open) {
-                    is_fullscreen = !is_fullscreen;
-                    SDL_SetWindowFullscreen(win, is_fullscreen ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0);
-                    if (!is_fullscreen) SDL_SetWindowMinimumSize(win, 640, 400);
+                    if (studio && !first_frame_pending) track_window_geometry(win, &geometry);
+                    SDL_SetWindowFullscreen(win, is_fullscreen ? 0 : SDL_WINDOW_FULLSCREEN_DESKTOP);
                 } else if (sym == SDLK_r && !gallery_open) {
                     fun_pipeline_clear_sim(&pipe);
                     world_elapsed = 0.0;
@@ -2054,13 +2466,115 @@ static int run_interactive(AppArgs args) {
             }
         }
 
-        if (minimized) {
-            SDL_Delay(120);
-            t_prev = mono_now();
-            continue;
+        double now = mono_now();
+        Uint32 flags = SDL_GetWindowFlags(win);
+        if (!first_frame_pending) {
+            minimized = (flags & SDL_WINDOW_MINIMIZED) != 0;
+            hidden = (flags & SDL_WINDOW_HIDDEN) != 0;
+        }
+        is_fullscreen = (flags & SDL_WINDOW_FULLSCREEN) != 0;
+        if (studio && !first_frame_pending && track_window_geometry(win, &geometry)) {
+            geometry_pending = true;
+            geometry_save_at = now + 0.55;
         }
 
-        double now = mono_now();
+        bool stack_changed = x11_poll_root_stack_changed(win);
+        if (stack_changed || now >= next_occlude) {
+            dpms_off = x11_dpms_is_off(win);
+            if (args.wallpaper_mode) {
+                const SDL_Window *all_wp[5] = {win};
+                for (int si = 0; si < sec_count; ++si) all_wp[si + 1] = sec_wins[si];
+                wp_occluded = x11_output_occluded(win, all_wp, sec_count + 1, NULL);
+                for (int si = 0; si < sec_count; ++si)
+                    wp_sec_occluded[si] = !sec_visible[si] || x11_output_occluded(sec_wins[si], all_wp, sec_count + 1, NULL);
+            } else if (studio) {
+                occluded = !first_frame_pending && !minimized && !hidden && x11_window_fully_occluded(win);
+            }
+            next_occlude = now + 0.5;
+        }
+        if (args.wallpaper_mode) {
+            occluded = wp_occluded;
+            for (int si = 0; si < sec_count; ++si)
+                if (sec_visible[si] && !wp_sec_occluded[si]) occluded = false;
+        }
+        const char *pause_reason = minimized ? "minimized" : hidden ? "hidden" :
+                                   dpms_off ? "dpms" : occluded ? "occluded" : "";
+
+        fun_sys_update(&sys, now - t_start, args.lat, args.lon);
+        if (now >= ambient_optimistic_until) ctrl.ambient_active = sys.ambient_active;
+        if (audio_eng) {
+            fun_audio_set_external_duck(audio_eng, sys.media_playing);
+            if (sys.weather_valid)
+                fun_audio_set_weather(audio_eng, sys.weather_precip, fminf(1.0f, sys.weather_wind_kmh / 45.0f));
+        }
+        if (ctrl.pending_start_saver) {
+            ctrl.pending_start_saver = false;
+            char *command[] = {"lull", "--saver", NULL};
+            if (saver_child <= 0) saver_child = spawn_lull(command);
+        }
+        if (ctrl.pending_ambient_toggle) {
+            ctrl.pending_ambient_toggle = false;
+            char *command[] = {"lull", "--ambient", "--toggle", NULL};
+            if (ambient_child <= 0 && (ambient_child = spawn_lull(command)) > 0) {
+                ctrl.ambient_active = !ctrl.ambient_active;
+                ambient_optimistic_until = now + 2.0;
+            }
+        }
+        if (ctrl.pending_copy_diagnostics) {
+            ctrl.pending_copy_diagnostics = false;
+            char *command[] = {"lull", "diagnostics", "--save", NULL};
+            if (diagnostics_child <= 0) diagnostics_child = spawn_lull(command);
+            snprintf(ctrl.status_notice, sizeof ctrl.status_notice, "%s",
+                     diagnostics_child > 0 ? "Preparing diagnostics…" : "Could not start diagnostics");
+            fun_hud_mark_dirty(hud);
+        }
+        if (ctrl.pending_reset_all_prefs) {
+            AppArgs defaults;
+            default_args(&defaults);
+            defaults.onboarding_completed = true;
+            defaults.wallpaper_active = ctrl.wallpaper_active;
+            ctrl = studio_controls(defaults, &cat.items[cur_idx], display_hz);
+            ctrl.ambient_active = sys.ambient_active;
+            prev_on_battery = false;
+            ac_pacing_saved = ctrl.pacing_mode;
+            for (int i = 0; i < cat.count; ++i) {
+                FunWorldMeta *meta = &cat.items[i];
+                meta->favorite = false;
+                for (int j = 0; j < meta->param_count; ++j)
+                    meta->params[j].value = meta->params[j].default_val;
+            }
+            bool saved_studio = save_studio_toml(&ctrl, &cat);
+            bool saved_worlds = save_world_params_toml(&cat);
+            bool saved_idle = save_idle_settings_toml(ctrl.idle_enabled, ctrl.idle_minutes);
+            save_pending = !saved_studio || !saved_worlds;
+            if (save_pending) save_pending_at = now + 0.55;
+            world_start = now;
+            sync_studio_audio(audio_eng, &ctrl, hud);
+            bool saved = !save_pending && saved_idle;
+            snprintf(ctrl.status_notice, sizeof ctrl.status_notice, "%s",
+                     saved ? "Preferences reset" : "Could not save all default settings");
+            fun_hud_show_notice(hud, saved ? "Preferences reset" : "Could not save all settings",
+                                saved ? "Restored default Studio settings" : "Defaults applied for this session");
+        }
+        if (ctrl.pending_open_tour) {
+            ctrl.pending_open_tour = false;
+            set_studio_tour(hud, &ctrl, true);
+        }
+        if (ctrl.pending_onboarding_save) {
+            ctrl.pending_onboarding_save = false;
+            save_studio_toml(&ctrl, &cat);
+        }
+        if (tour_was_open != fun_hud_is_tour_open(hud)) {
+            tour_was_open = fun_hud_is_tour_open(hud);
+            sync_studio_audio(audio_eng, &ctrl, hud);
+        }
+        if (rotation_interval != ctrl.rotate_minutes) {
+            rotation_interval = ctrl.rotate_minutes;
+            world_start = now;
+        }
+        ctrl.playlist_world_count = playlist_count(&cat, &ctrl, sys.hour);
+        ctrl.rotation_remaining_sec = fmax(0.0, ctrl.rotate_minutes * 60.0 - (now - world_start));
+
         /* Auto-hide cursor in Zen mode or after 5s of fullscreen stillness */
         bool want_hide_cursor = args.saver_mode ||
                                 (!fun_hud_is_gallery_open(hud) && (ctrl.zen_mode || (is_fullscreen && (now - last_mouse_move) > 5.0)));
@@ -2081,11 +2595,9 @@ static int run_interactive(AppArgs args) {
         if (real_dt < 1.0) {
             fps_smooth = fps_smooth * 0.80 + (1.0 / real_dt) * 0.20;
         }
-        world_elapsed += dt * ctrl.speed;
-
-        /* Update focus countdown */
+        /* Update focus countdown even if rendering is suspended. */
         if (ctrl.focus_active) {
-            ctrl.focus_remaining_sec -= dt;
+            ctrl.focus_remaining_sec -= real_dt;
             if (ctrl.focus_remaining_sec <= 0.0) {
                 ctrl.focus_remaining_sec = 0.0;
                 ctrl.focus_active = false;
@@ -2094,10 +2606,16 @@ static int run_interactive(AppArgs args) {
         }
 
         /* Debounced atomic persistence to studio.toml + world_params.toml */
-        if (save_pending && now >= save_pending_at) {
-            save_studio_toml(&ctrl, &cat);
-            save_world_params_toml(&cat);
-            save_pending = false;
+        if (studio && save_pending && now >= save_pending_at) {
+            bool saved_studio = save_studio_toml(&ctrl, &cat);
+            bool saved_worlds = save_world_params_toml(&cat);
+            save_pending = !saved_studio || !saved_worlds;
+            save_pending_at = now + 0.55;
+        }
+
+        if (geometry_pending && !first_frame_pending && now >= geometry_save_at) {
+            if (save_studio_geometry_toml(&geometry, ctrl.onboarding_completed)) geometry_pending = false;
+            geometry_save_at = now + 0.55;
         }
 
         ctrl.audio_ducked = audio_eng ? fun_audio_is_ducked(audio_eng) : false;
@@ -2118,8 +2636,44 @@ static int run_interactive(AppArgs args) {
                     atomic_store(&g_quit, 1);
                     fun_ipc_reply(cfd, "{\"ok\":true,\"quit\":true}");
                     continue;
-                } else if (strcmp(cmd, "raise") == 0) {
-                    SDL_RaiseWindow(win);
+                } else if (strcmp(cmd, "raise") == 0 && !args.wallpaper_mode) {
+                    minimized = hidden = occluded = false;
+                    next_occlude = now + 0.5;
+                    pause_reason = dpms_off ? "dpms" : "";
+                    if (first_frame_pending) raise_after_show = true;
+                    else {
+                        SDL_ShowWindow(win);
+                        SDL_RestoreWindow(win);
+                        SDL_RaiseWindow(win);
+                        x11_activate_window(win);
+                    }
+                    fun_hud_mark_dirty(hud);
+                } else if (sscanf(cmd, "tour %63s", a1) == 1 && studio &&
+                           (!strcmp(a1, "open") || !strcmp(a1, "close"))) {
+                    bool open = strcmp(a1, "open") == 0;
+                    set_studio_tour(hud, &ctrl, open);
+                    tour_was_open = open;
+                    sync_studio_audio(audio_eng, &ctrl, hud);
+                } else if (sscanf(cmd, "order %63s", a1) == 1) {
+                    if (!valid_order(a1)) {
+                        fun_ipc_reply(cfd, "{\"ok\":false,\"error\":\"invalid order\"}");
+                        continue;
+                    }
+                    snprintf(ctrl.order, sizeof ctrl.order, "%.*s", (int)sizeof ctrl.order - 1, a1);
+                    mutated = true;
+                } else if (sscanf(cmd, "rotate %63s", a1) == 1 ||
+                           sscanf(cmd, "minutes %63s", a1) == 1) {
+                    if (!strcmp(a1, "now")) {
+                        next_wi = pick_next_world(&cat, cur_idx, &ctrl, sys.hour);
+                        world_switch = next_wi != cur_idx;
+                    } else if (set_rotation_minutes(&ctrl, a1)) {
+                        rotation_interval = ctrl.rotate_minutes;
+                        mutated = true;
+                    } else {
+                        fun_ipc_reply(cfd, "{\"ok\":false,\"error\":\"invalid rotation interval\"}");
+                        continue;
+                    }
+                    world_start = now;
                 } else if (strcmp(cmd, "reload") == 0) {
                     AppArgs rel = args;
                     if (load_studio_toml(&rel)) {
@@ -2132,12 +2686,17 @@ static int run_interactive(AppArgs args) {
                         ctrl.sound_layer2_volume = rel.sound_layer2_volume;
                         ctrl.amber_mode = parse_amber_mode_str(rel.amber_mode);
                         snprintf(ctrl.playlist, sizeof ctrl.playlist, "%s", rel.playlist[0] ? rel.playlist : "all");
-                        ctrl.day_arc = (strcmp(ctrl.playlist, "day_arc") == 0);
-                        if (audio_eng) {
-                            fun_audio_set_capture_enabled(audio_eng, ctrl.audio_reactive);
-                            fun_audio_set_soundscape(audio_eng, ctrl.sound_preset, ctrl.sound_volume, ctrl.sound_enabled);
-                            fun_audio_set_layer2(audio_eng, ctrl.sound_layer2, ctrl.sound_layer2_volume);
+                        ctrl.day_arc = rel.day_arc;
+                        snprintf(ctrl.order, sizeof ctrl.order, "%s", rel.order);
+                        if (isfinite(rel.minutes) && rel.minutes >= 0.0f && rel.minutes <= 1440.0f &&
+                            rel.minutes != ctrl.rotate_minutes) {
+                            ctrl.rotate_minutes = rel.minutes;
+                            rotation_interval = rel.minutes;
+                            world_start = now;
                         }
+                        for (int i = 0; i < cat.count; ++i) cat.items[i].favorite = false;
+                        apply_favorites_csv(&cat, rel.favorites);
+                        sync_studio_audio(audio_eng, &ctrl, hud);
                     }
                 } else if (strcmp(cmd, "export4k") == 0) {
                     if (!start_bg_export(&export_job, &args, cat.items[cur_idx].id, false, ctrl.lab_notice, sizeof ctrl.lab_notice)) {
@@ -2162,7 +2721,7 @@ static int run_interactive(AppArgs args) {
                     }
                     fun_hud_mark_dirty(hud);
                 } else if (strcmp(cmd, "next") == 0 && cat.count > 1) {
-                    next_wi = pick_next_world(&cat, cur_idx, ctrl.day_arc, ctrl.playlist, strcmp(args.order, "random") == 0, sys.hour);
+                    next_wi = pick_next_world(&cat, cur_idx, &ctrl, sys.hour);
                     world_switch = (next_wi != cur_idx);
                 } else if (strcmp(cmd, "prev") == 0 && cat.count > 1) {
                     next_wi = (cur_idx + cat.count - 1) % cat.count;
@@ -2181,14 +2740,14 @@ static int run_interactive(AppArgs args) {
                     else if (strcmp(a1, "off") == 0) ctrl.sound_enabled = false;
                     else if (strcmp(a1, "toggle") == 0) ctrl.sound_enabled = !ctrl.sound_enabled;
                     else { fun_ipc_reply(cfd, "{\"ok\":false,\"error\":\"invalid sound mode\"}"); continue; }
-                    if (audio_eng) fun_audio_set_soundscape(audio_eng, ctrl.sound_preset, ctrl.sound_volume, ctrl.sound_enabled);
+                    sync_studio_audio(audio_eng, &ctrl, hud);
                     mutated = true;
                 } else if (sscanf(cmd, "audio_reactive %63s", a1) == 1) {
                     if (strcmp(a1, "on") == 0) ctrl.audio_reactive = true;
                     else if (strcmp(a1, "off") == 0) ctrl.audio_reactive = false;
                     else if (strcmp(a1, "toggle") == 0) ctrl.audio_reactive = !ctrl.audio_reactive;
                     else { fun_ipc_reply(cfd, "{\"ok\":false,\"error\":\"invalid audio_reactive mode\"}"); continue; }
-                    if (audio_eng) fun_audio_set_capture_enabled(audio_eng, ctrl.audio_reactive);
+                    sync_studio_audio(audio_eng, &ctrl, hud);
                     mutated = true;
                 } else if (sscanf(cmd, "preset %63s", a1) == 1) {
                     if (strcmp(a1, "auto") == 0) {
@@ -2200,7 +2759,7 @@ static int run_interactive(AppArgs args) {
                         ctrl.sound_auto = false;
                         ctrl.sound_preset = p;
                     }
-                    if (audio_eng) fun_audio_set_soundscape(audio_eng, ctrl.sound_preset, ctrl.sound_volume, ctrl.sound_enabled);
+                    sync_studio_audio(audio_eng, &ctrl, hud);
                     mutated = true;
                 } else if (sscanf(cmd, "layer2_volume %63s", a1) == 1) {
                     float v2 = (float)atof(a1);
@@ -2224,7 +2783,7 @@ static int run_interactive(AppArgs args) {
                 } else if (sscanf(cmd, "volume %63s", a1) == 1) {
                     float v = (float)atof(a1);
                     ctrl.sound_volume = v < 0.0f ? 0.0f : (v > 1.0f ? 1.0f : v);
-                    if (audio_eng) fun_audio_set_soundscape(audio_eng, ctrl.sound_preset, ctrl.sound_volume, ctrl.sound_enabled);
+                    sync_studio_audio(audio_eng, &ctrl, hud);
                     mutated = true;
                 } else if (sscanf(cmd, "pacing %63s", a1) == 1) {
                     if (strcmp(a1, "silent") == 0) ctrl.pacing_mode = FUN_PACING_SILENT;
@@ -2233,8 +2792,12 @@ static int run_interactive(AppArgs args) {
                     else { fun_ipc_reply(cfd, "{\"ok\":false,\"error\":\"unknown pacing\"}"); continue; }
                     ctrl.ultra_fps = (ctrl.pacing_mode == FUN_PACING_ULTRA);
                     mutated = true;
+                } else if (!strcmp(cmd, "favorites") || !strncmp(cmd, "favorites ", 10)) {
+                    for (int i = 0; i < cat.count; ++i) cat.items[i].favorite = false;
+                    if (cmd[9] == ' ') apply_favorites_csv(&cat, cmd + 10);
+                    mutated = true;
                 } else if (sscanf(cmd, "playlist %63s", a1) == 1) {
-                    snprintf(ctrl.playlist, sizeof ctrl.playlist, "%s", a1);
+                    snprintf(ctrl.playlist, sizeof ctrl.playlist, "%.*s", (int)sizeof ctrl.playlist - 1, a1);
                     ctrl.day_arc = (strcmp(ctrl.playlist, "day_arc") == 0);
                     mutated = true;
                 } else if (sscanf(cmd, "gallery %63s", a1) == 1) {
@@ -2267,7 +2830,7 @@ static int run_interactive(AppArgs args) {
                     bool switched = switch_world_tx(&pipe, &gpu, &cat, &cur_idx, next_wi, args.shaders_dir,
                                                     &ctrl, audio_eng, hud, history, &history_len, true,
                                                     &world_elapsed, &world_start, now,
-                                                    (!args.saver_mode && !args.wallpaper_mode), false);
+                                                    studio, false, !*pause_reason && !first_frame_pending);
                     if (!switched) {
                         char err_esc[256], err_resp[384];
                         json_escape(gpu.last_error[0] ? gpu.last_error : "world load failed", err_esc, sizeof err_esc);
@@ -2275,16 +2838,10 @@ static int run_interactive(AppArgs args) {
                         fun_ipc_reply(cfd, err_resp);
                         continue;
                     }
-                    if (args.wallpaper_mode) {
-                        if (wp_occluded && wp_prev_paused) {
-                            /* Complete world switch cleanly behind cover so uncover never shows partial crossfade */
-                            pipe.crossfade = 0.0f;
-                        }
-                        wp_force_frames = 2;
-                    }
                 }
-                if (mutated && !args.saver_mode) {
+                if (mutated && studio) {
                     save_studio_toml(&ctrl, &cat);
+                    fun_hud_mark_dirty(hud);
                 }
 
                 FunAudioSnapshot asn = {0};
@@ -2299,11 +2856,14 @@ static int run_interactive(AppArgs args) {
                 const char *ex_s = export_job.state == 1 ? "running"
                                  : export_job.state == 2 ? "done"
                                  : export_job.state == 3 ? "failed" : "idle";
-                char ex_path_esc[700], ex_err_esc[256], wm_esc[192], pr_esc[192];
+                char ex_path_esc[700], ex_err_esc[256], wm_esc[192];
                 json_escape(export_job.state == 1 ? export_job.out_path : export_job.last_path, ex_path_esc, sizeof ex_path_esc);
                 json_escape(export_job.last_error, ex_err_esc, sizeof ex_err_esc);
                 json_escape(wp_wm_name, wm_esc, sizeof wm_esc);
-                json_escape(wp_pause_reason, pr_esc, sizeof pr_esc);
+                char world_esc[128], title_esc[192], playlist_esc[64];
+                json_escape(cat.items[cur_idx].id, world_esc, sizeof world_esc);
+                json_escape(cat.items[cur_idx].name, title_esc, sizeof title_esc);
+                json_escape(ctrl.playlist[0] ? ctrl.playlist : "all", playlist_esc, sizeof playlist_esc);
                 char resp[2560];
                 snprintf(resp, sizeof resp,
                          "{\"ok\":true,\"mode\":\"%s\",\"backend\":\"%s\",\"wm\":\"%s\","
@@ -2313,7 +2873,9 @@ static int run_interactive(AppArgs args) {
                          "\"sound\":%s,\"preset\":\"%s\",\"layer2\":\"%s\",\"layer2_volume\":%.2f,"
                          "\"volume\":%.2f,\"ducked\":%s,\"audio_reactive\":%s,\"audio_source\":\"%s\","
                          "\"audio_capture\":\"%s\",\"amber\":\"%s\",\"pacing\":\"%s\","
-                         "\"playlist\":\"%s\",\"gallery\":%s,\"placard\":%s,\"lab\":%s,\"zen\":%s,"
+                         "\"playlist\":\"%s\",\"order\":\"%s\",\"rotate_minutes\":%.9g,"
+                         "\"rotation_remaining_sec\":%.1f,\"playlist_world_count\":%d,"
+                         "\"tour\":%s,\"gallery\":%s,\"placard\":%s,\"lab\":%s,\"zen\":%s,"
                          "\"fps\":%.1f,\"target_fps\":%d,\"display_hz\":%d,\"gpu_ms\":%.2f,"
                          "\"room_light\":%.2f,\"cosmos_status\":\"%s\","
                          "\"export_state\":\"%s\",\"export_path\":\"%s\",\"export_error\":\"%s\"}",
@@ -2321,12 +2883,12 @@ static int run_interactive(AppArgs args) {
                          args.wallpaper_mode ? "x11_ewmh_layer" : "sdl_gl",
                          wm_esc,
                          args.wallpaper_mode ? wp_layer_role : "window",
-                         args.wallpaper_mode ? "ewmh_stacking_workarea" : "none",
-                         (args.wallpaper_mode && wp_prev_paused) ? "true" : "false",
-                         args.wallpaper_mode ? pr_esc : "visible",
+                         args.wallpaper_mode ? "ewmh_stacking_workarea" : "window_visibility",
+                         *pause_reason ? "true" : "false",
+                         pause_reason,
                          1 + sec_count,
-                         cat.items[cur_idx].id,
-                         cat.items[cur_idx].name,
+                         world_esc,
+                         title_esc,
                          ctrl.sound_enabled ? "true" : "false",
                          ctrl.sound_auto ? "auto" : fun_audio_preset_name(ctrl.sound_preset),
                          ctrl.sound_layer2 == FUN_SOUND_NONE ? "none" : fun_audio_preset_name(ctrl.sound_layer2),
@@ -2338,12 +2900,15 @@ static int run_interactive(AppArgs args) {
                          acap_s,
                          amber_mode_to_str(ctrl.amber_mode),
                          pc_s,
-                         ctrl.playlist[0] ? ctrl.playlist : "all",
+                         playlist_esc, ctrl.order, (double)ctrl.rotate_minutes,
+                         fmax(0.0, ctrl.rotate_minutes * 60.0 - (now - world_start)),
+                         playlist_count(&cat, &ctrl, sys.hour),
+                         fun_hud_is_tour_open(hud) ? "true" : "false",
                          fun_hud_is_gallery_open(hud) ? "true" : "false",
                          ctrl.placard_open ? "true" : "false",
                          ctrl.lab_open ? "true" : "false",
                          ctrl.zen_mode ? "true" : "false",
-                         (args.wallpaper_mode && wp_prev_paused) ? 0.0 : fps_smooth,
+                         *pause_reason ? 0.0 : fps_smooth,
                          ctrl.effective_hz,
                          ctrl.display_hz,
                          pipe.last_gpu_ms,
@@ -2358,67 +2923,44 @@ static int run_interactive(AppArgs args) {
 
         if (atomic_load(&g_quit)) break;
 
-        /* Native OpenGL Wallpaper Mode: per-output stacking/workarea occlusion with true GPU drain
-           and instant uncover resume (placed AFTER IPC poll so status/apply/restore respond immediately!) */
-        if (args.wallpaper_mode) {
-            bool stack_changed = x11_poll_root_stack_changed(win);
-            if (stack_changed || now >= next_occlude) {
-                const SDL_Window *all_wp[5];
-                int n_wp = 0;
-                all_wp[n_wp++] = win;
-                for (int si = 0; si < sec_count && n_wp < 5; ++si) {
-                    if (sec_wins[si]) all_wp[n_wp++] = sec_wins[si];
-                }
-                FunX11Occlusion occ_info;
-                wp_occluded = x11_output_occluded(win, all_wp, n_wp, &occ_info);
-                snprintf(wp_pause_reason, sizeof wp_pause_reason, "%s",
-                         occ_info.reason[0] ? occ_info.reason : (wp_occluded ? "occluded" : "visible"));
-                for (int si = 0; si < sec_count; ++si) {
-                    if (sec_wins[si] && sec_visible[si]) {
-                        wp_sec_occluded[si] = x11_output_occluded(sec_wins[si], all_wp, n_wp, NULL);
-                    } else {
-                        wp_sec_occluded[si] = true;
-                    }
-                }
-                next_occlude = now + 0.20;
-            }
-            bool all_occluded = wp_occluded;
-            for (int si = 0; si < sec_count; ++si) {
-                if (sec_wins[si] && sec_visible[si] && !wp_sec_occluded[si]) {
-                    all_occluded = false;
-                }
-            }
-            /* Never pause mid-crossfade while visible (prevents partial previous/new-world blend freeze) */
-            bool finishing_fade = !wp_prev_paused && (pipe.crossfade > 0.001f);
-            if (wp_force_frames > 0) {
-                wp_force_frames--;
-                if (!all_occluded) finishing_fade = true;
-            }
-            if (all_occluded && !finishing_fade) {
-                if (!wp_prev_paused) {
-                    SDL_GL_MakeCurrent(win, glctx);
-                    glFinish();
-                    wp_prev_paused = true;
-                }
-                SDL_Delay(60);
-                t_prev = mono_now();
-                continue;
-            }
-            if (wp_prev_paused) {
-                wp_prev_paused = false;
-                t_prev = mono_now();
-                next_frame_deadline = t_prev;
-            }
-        }
-
-        /* Auto-cycle worlds on interval (paused while Gallery or Palette is open) */
-        if (!fun_hud_is_gallery_open(hud) && !fun_hud_is_palette_open(hud) && cat.count > 1 && ctrl.rotate_minutes > 0.0f &&
-            (now - world_start) >= (double)ctrl.rotate_minutes * 60.0) {
-            int nxt = pick_next_world(&cat, cur_idx, ctrl.day_arc, ctrl.playlist, strcmp(args.order, "random") == 0, sys.hour);
-            switch_world_tx(&pipe, &gpu, &cat, &cur_idx, nxt, args.shaders_dir,
+        bool rotation_due = ctrl.rotate_minutes > 0.0f &&
+            now - world_start >= ctrl.rotate_minutes * 60.0 &&
+            !fun_hud_is_gallery_open(hud) && !fun_hud_is_palette_open(hud) && !fun_hud_is_tour_open(hud);
+        if (ctrl.pending_rotate_now || rotation_due) {
+            ctrl.pending_rotate_now = false;
+            int next = pick_next_world(&cat, cur_idx, &ctrl, sys.hour);
+            world_start = now;
+            switch_world_tx(&pipe, &gpu, &cat, &cur_idx, next, args.shaders_dir,
                             &ctrl, audio_eng, hud, history, &history_len, true,
-                            &world_elapsed, &world_start, now, !args.saver_mode, false);
+                            &world_elapsed, &world_start, now, studio, false, !*pause_reason && !first_frame_pending);
         }
+        ctrl.rotation_remaining_sec = fmax(0.0, ctrl.rotate_minutes * 60.0 - (now - world_start));
+
+        if (*pause_reason) {
+            if (!gpu_paused) {
+                SDL_GL_MakeCurrent(win, glctx);
+                glFinish();
+                gpu_paused = true;
+            }
+            if (args.saver_mode && exiting_curtain) break;
+            SDL_Delay(80);
+            continue;
+        }
+        if (gpu_paused) {
+            gpu_paused = false;
+            next_frame_deadline = now;
+            dt = 0.0;
+            fun_hud_mark_dirty(hud);
+        }
+        if (dw <= 0 || dh <= 0) {
+            SDL_Delay(80);
+            continue;
+        }
+        if (dw != pipe.width || dh != pipe.height) {
+            fun_pipeline_resize(&pipe, dw, dh);
+            fun_hud_resize(hud, dw, dh);
+        }
+        world_elapsed += dt * ctrl.speed;
 
         /* Hot-reload shader check every 0.45s */
         if (now - reload_check > 0.45) {
@@ -2439,14 +2981,7 @@ static int run_interactive(AppArgs args) {
         para_x += (tx_p - para_x) * fminf(1.0f, (float)dt * 4.5f);
         para_y += (ty_p - para_y) * fminf(1.0f, (float)dt * 4.5f);
 
-        fun_sys_update(&sys, now - t_start, args.lat, args.lon);
         fun_pipeline_sync_album_art(&pipe, &sys);
-        if (audio_eng) {
-            fun_audio_set_external_duck(audio_eng, sys.media_playing);
-            if (sys.weather_valid) {
-                fun_audio_set_weather(audio_eng, sys.weather_precip, fminf(1.0f, sys.weather_wind_kmh / 45.0f));
-            }
-        }
 
         if (exiting_curtain) {
             exit_fade += (float)dt * 4.6f; /* crisp ~0.22s silky fade-out on saver dismissal */
@@ -2541,6 +3076,18 @@ static int run_interactive(AppArgs args) {
         }
         if (!args.wallpaper_mode || !wp_occluded || pipe.crossfade > 0.001f) {
             SDL_GL_SwapWindow(win);
+        }
+        if (first_frame_pending) {
+            first_frame_pending = false;
+            SDL_ShowWindow(win);
+            if (raise_after_show) {
+                SDL_RestoreWindow(win);
+                SDL_RaiseWindow(win);
+                x11_activate_window(win);
+            }
+            if (startup_fullscreen) SDL_SetWindowFullscreen(win, SDL_WINDOW_FULLSCREEN_DESKTOP);
+            else if (args.has_window_geom && args.window_maximized) SDL_MaximizeWindow(win);
+            next_occlude = 0.0;
         }
         if (args.saver_mode && !saver_ready) {
             saver_ready = true;
@@ -2661,9 +3208,14 @@ static int run_interactive(AppArgs args) {
     if (ctrl.terrarium_memory) {
         fun_pipeline_save_sim_state(&pipe, &gpu, cat.items[cur_idx].id);
     }
-    if (save_pending && !args.saver_mode) {
+    if (studio && save_pending) {
         save_studio_toml(&ctrl, &cat);
         save_world_params_toml(&cat);
+    }
+    if (studio && !first_frame_pending) {
+        track_window_geometry(win, &geometry);
+        if (!save_studio_geometry_toml(&geometry, ctrl.onboarding_completed))
+            fprintf(stderr, "lull-stage: could not save Studio window geometry\n");
     }
     for (int si = 0; si < sec_count; ++si) {
         if (sec_wins[si]) SDL_DestroyWindow(sec_wins[si]);
@@ -2687,6 +3239,7 @@ static int run_interactive(AppArgs args) {
 int main(int argc, char **argv) {
     signal(SIGINT, on_sig);
     signal(SIGTERM, on_sig);
+    srand((unsigned)time(NULL) ^ (unsigned)getpid());
     AppArgs args;
     if (!parse_args(argc, argv, &args)) return 2;
 
