@@ -1,0 +1,244 @@
+#pragma once
+
+#include <QJsonObject>
+#include <QLocalServer>
+#include <QObject>
+#include <QPointer>
+#include <QProcess>
+#include <QQuickWindow>
+#include <QStringList>
+#include <QTimer>
+#include <QVariantList>
+#include <QVariantMap>
+
+class LullCanvasItem;
+class SpringClock;
+
+class StudioController : public QObject {
+    Q_OBJECT
+    Q_PROPERTY(QVariantMap settings READ settings NOTIFY settingsChanged)
+    Q_PROPERTY(QVariantMap desktopState READ desktopState NOTIFY desktopStateChanged)
+    Q_PROPERTY(QVariantMap engineStatus READ engineStatus NOTIFY engineStatusChanged)
+    Q_PROPERTY(QVariantList catalog READ catalog NOTIFY catalogChanged)
+
+    Q_PROPERTY(QString activeWorldId READ activeWorldId NOTIFY activeWorldChanged)
+    Q_PROPERTY(QString activeWorldName READ activeWorldName NOTIFY activeWorldChanged)
+    Q_PROPERTY(QString activeWorldSubtitle READ activeWorldSubtitle NOTIFY activeWorldChanged)
+    Q_PROPERTY(QString activeWorldThumbUrl READ activeWorldThumbUrl NOTIFY activeWorldChanged)
+    Q_PROPERTY(QString activeWorldSoundLabel READ activeWorldSoundLabel NOTIFY activeWorldChanged)
+    Q_PROPERTY(bool activeWorldHasPasses READ activeWorldHasPasses NOTIFY activeWorldChanged)
+    Q_PROPERTY(bool activeWorldFavorite READ activeWorldFavorite NOTIFY activeWorldChanged)
+    Q_PROPERTY(QVariantList activeWorldParams READ activeWorldParams NOTIFY activeWorldChanged)
+    Q_PROPERTY(QString effectiveClockZone READ effectiveClockZone NOTIFY activeWorldChanged)
+
+    Q_PROPERTY(QString activeSheet READ activeSheet WRITE setActiveSheet NOTIFY activeSheetChanged)
+    Q_PROPERTY(bool zenMode READ zenMode WRITE setZenMode NOTIFY zenModeChanged)
+    Q_PROPERTY(bool showWelcome READ showWelcome NOTIFY showWelcomeChanged)
+    Q_PROPERTY(double speed READ speed WRITE setSpeed NOTIFY speedChanged)
+
+    Q_PROPERTY(bool focusActive READ focusActive NOTIFY statusPillsChanged)
+    Q_PROPERTY(QString focusLabel READ focusLabel NOTIFY statusPillsChanged)
+    Q_PROPERTY(int focusMinutes READ focusMinutes NOTIFY statusPillsChanged)
+    Q_PROPERTY(bool snoozeActive READ snoozeActive NOTIFY statusPillsChanged)
+    Q_PROPERTY(QString snoozeLabel READ snoozeLabel NOTIFY statusPillsChanged)
+
+    Q_PROPERTY(bool mediaVisible READ mediaVisible NOTIFY mediaChanged)
+    Q_PROPERTY(QString mediaTitle READ mediaTitle NOTIFY mediaChanged)
+    Q_PROPERTY(QString mediaArtist READ mediaArtist NOTIFY mediaChanged)
+    Q_PROPERTY(bool audioDucked READ audioDucked NOTIFY engineStatusChanged)
+
+    Q_PROPERTY(int playlistWorldCount READ playlistWorldCount NOTIFY rotationChanged)
+    Q_PROPERTY(QString rotationRemainingText READ rotationRemainingText NOTIFY rotationChanged)
+
+    Q_PROPERTY(QString toastText READ toastText NOTIFY toastChanged)
+    Q_PROPERTY(QString labNotice READ labNotice NOTIFY labNoticeChanged)
+
+    Q_PROPERTY(QVariantList moodCollections READ moodCollections CONSTANT)
+    Q_PROPERTY(QVariantList soundGroups READ soundGroups CONSTANT)
+    Q_PROPERTY(QVariantList layer2Choices READ layer2Choices CONSTANT)
+    Q_PROPERTY(QVariantList clockStyles READ clockStyles CONSTANT)
+    Q_PROPERTY(QVariantList clockPositions READ clockPositions CONSTANT)
+    Q_PROPERTY(QVariantList playlistChoices READ playlistChoices CONSTANT)
+
+public:
+    explicit StudioController(const QString &repoRoot,
+                              const QString &initialWorldArg,
+                              int tourOverride /* -1 auto, 0 no, 1 force */,
+                              QObject *parent = nullptr);
+    ~StudioController() override;
+
+    bool startBridgeAndLoadSync();
+    void attachRuntime(QQuickWindow *window, LullCanvasItem *canvas, SpringClock *clock);
+    void saveWindowGeometryAndShutdown();
+
+    QVariantMap settings() const { return m_settings; }
+    QVariantMap desktopState() const { return m_desktop; }
+    QVariantMap engineStatus() const { return m_engineStatus; }
+    QVariantList catalog() const { return m_catalog; }
+
+    QString activeWorldId() const { return m_activeWorldId; }
+    QString activeWorldName() const;
+    QString activeWorldSubtitle() const;
+    QString activeWorldThumbUrl() const;
+    QString activeWorldSoundLabel() const;
+    bool activeWorldHasPasses() const;
+    bool activeWorldFavorite() const;
+    QVariantList activeWorldParams() const;
+    QString effectiveClockZone() const;
+
+    QString activeSheet() const { return m_activeSheet; }
+    void setActiveSheet(const QString &name);
+
+    bool zenMode() const { return m_zenMode; }
+    void setZenMode(bool zen);
+
+    bool showWelcome() const { return m_showWelcome; }
+
+    double speed() const { return m_speed; }
+    void setSpeed(double s);
+
+    bool focusActive() const;
+    QString focusLabel() const;
+    int focusMinutes() const { return m_focusMinutes; }
+    bool snoozeActive() const;
+    QString snoozeLabel() const;
+
+    bool mediaVisible() const;
+    QString mediaTitle() const;
+    QString mediaArtist() const;
+    bool audioDucked() const;
+
+    int playlistWorldCount() const;
+    QString rotationRemainingText() const;
+
+    QString toastText() const { return m_toastText; }
+    QString labNotice() const { return m_labNotice; }
+
+    QVariantList moodCollections() const { return m_moodCollections; }
+    QVariantList soundGroups() const { return m_soundGroups; }
+    QVariantList layer2Choices() const { return m_layer2Choices; }
+    QVariantList clockStyles() const { return m_clockStyles; }
+    QVariantList clockPositions() const { return m_clockPositions; }
+    QVariantList playlistChoices() const { return m_playlistChoices; }
+
+    /* QML-invocable controls */
+    Q_INVOKABLE void toggleSheet(const QString &name);
+    Q_INVOKABLE void closeSheets();
+    Q_INVOKABLE void toggleZen();
+    Q_INVOKABLE void toggleFullscreen();
+    Q_INVOKABLE void dismissWelcome();
+
+    Q_INVOKABLE void selectWorld(const QString &wid, bool closeDrawer = false);
+    Q_INVOKABLE void stepWorld(int delta);
+    Q_INVOKABLE void rotatePlaylistWorld();
+    Q_INVOKABLE void toggleFavorite(const QString &wid);
+    Q_INVOKABLE bool isFavorite(const QString &wid) const;
+    Q_INVOKABLE bool worldMatchesMood(const QString &wid, const QString &moodId) const;
+    Q_INVOKABLE QVariantList filteredWorlds(const QString &moodId, const QString &query) const;
+
+    Q_INVOKABLE void setSetting(const QString &key, const QVariant &value);
+    Q_INVOKABLE void updateSettings(const QVariantMap &updates);
+    Q_INVOKABLE void setWorldParam(const QString &paramName, double value);
+    Q_INVOKABLE void resetActiveScene();
+    Q_INVOKABLE void freshSeed();
+    Q_INVOKABLE void reloadShaders();
+    Q_INVOKABLE void setLabSplit(bool enabled, double splitX);
+    Q_INVOKABLE void setFocusTimer(int minutes);
+
+    Q_INVOKABLE void refreshDesktopState();
+    Q_INVOKABLE void setIdleConfig(bool enabled, int minutes);
+    Q_INVOKABLE void applySnooze(const QString &mode);
+    Q_INVOKABLE void toggleWallpaper(bool enable);
+    Q_INVOKABLE void toggleAmbient(bool enable);
+    Q_INVOKABLE void startScreensaver();
+    Q_INVOKABLE void exportCapture(const QString &mode);
+    Q_INVOKABLE void copyDiagnostics();
+    Q_INVOKABLE void resetAllPreferences();
+
+signals:
+    void settingsChanged();
+    void desktopStateChanged();
+    void engineStatusChanged();
+    void catalogChanged();
+    void activeWorldChanged();
+    void activeSheetChanged();
+    void zenModeChanged();
+    void showWelcomeChanged();
+    void speedChanged();
+    void statusPillsChanged();
+    void mediaChanged();
+    void rotationChanged();
+    void toastChanged();
+    void labNoticeChanged();
+
+private slots:
+    void onCatalogLoaded();
+    void onCanvasStatusUpdated();
+    void onBridgeReadyRead();
+    void onPeriodicTick();
+    void onFlushPendingSaves();
+    void onIpcNewConnection();
+
+private:
+    void buildStaticCatalogs();
+    void pushAllStateToEngine();
+    void applySavedWorldParams(const QString &wid);
+    void sendBridgeRequest(const QJsonObject &obj);
+    void handleBridgeResponse(const QJsonObject &resp);
+    void startIpcServer();
+    QJsonObject handleIpcCommand(const QString &cmd);
+    QStringList playlistWorldIds() const;
+    void maybeClick();
+    void showToast(const QString &msg, int ms = 2600);
+    QVariantMap activeWorldEntry() const;
+    double rotationRemainingSec() const;
+
+    QString m_repoRoot;
+    QString m_initialWorldArg;
+    int m_tourOverride = -1;
+
+    QPointer<QQuickWindow> m_window;
+    QPointer<LullCanvasItem> m_canvas;
+    QPointer<SpringClock> m_clock;
+
+    QProcess m_bridge;
+    QByteArray m_bridgeReadBuf;
+    int m_nextReqId = 1;
+
+    QLocalServer m_ipcServer;
+    QString m_ipcSocketPath;
+
+    QVariantMap m_settings;
+    QVariantMap m_worldParams; /* worldId -> QVariantMap(paramName -> double) */
+    QVariantMap m_desktop;
+    QVariantMap m_engineStatus;
+    QVariantList m_catalog;
+
+    QVariantMap m_pendingSettingsSave;
+    bool m_pendingWorldParamsSave = false;
+    QTimer m_saveDebounceTimer;
+    QTimer m_periodicTimer;
+    QTimer m_toastTimer;
+
+    QString m_activeWorldId = QStringLiteral("rainroom");
+    QString m_activeSheet;
+    bool m_zenMode = false;
+    bool m_showWelcome = false;
+    double m_speed = 1.0;
+    bool m_labSplitAb = false;
+    double m_labSplitX = 0.5;
+
+    qint64 m_lastRotateMs = 0;
+    qint64 m_focusEndMs = 0;
+    int m_focusMinutes = 0;
+    QString m_toastText;
+    QString m_labNotice;
+    QStringList m_history;
+
+    QVariantList m_moodCollections;
+    QVariantList m_soundGroups;
+    QVariantList m_layer2Choices;
+    QVariantList m_clockStyles;
+    QVariantList m_clockPositions;
+    QVariantList m_playlistChoices;
+};

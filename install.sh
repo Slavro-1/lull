@@ -31,7 +31,10 @@ while (( $# )); do
 done
 
 while IFS=$'\t' read -r file _; do
-  if [[ "$file" == "engine/bin/lull-stage" && -f "$HERE/engine/Makefile" ]]; then
+  if [[ "$file" == "engine/bin/"* && -f "$HERE/engine/Makefile" ]]; then
+    continue
+  fi
+  if [[ ( "$file" == "qt_studio/bin/"* || "$file" == "qt_studio/shaders/"*.qsb ) && -f "$HERE/qt_studio/Makefile" ]]; then
     continue
   fi
   require_source "$file"
@@ -71,6 +74,15 @@ if [[ -f "$HERE/engine/Makefile" ]]; then
   fi
 fi
 require_source "engine/bin/lull-stage"
+if [[ -f "$HERE/qt_studio/Makefile" ]]; then
+  if (( prebuilt_mode )) && [[ -x "$HERE/qt_studio/bin/lull-studio" ]]; then
+    printf 'Using prebuilt native Qt 6 Quick Studio (lull-studio).\n'
+  else
+    printf 'Building native Qt 6 Quick Studio (lull-studio)...\n'
+    make -C "$HERE/qt_studio" all
+  fi
+fi
+require_source "qt_studio/bin/lull-studio"
 
 printf '\nChecking the source files...\n'
 if ! "$PYTHON" -I "$HERE/installer/install_files.py" validate; then

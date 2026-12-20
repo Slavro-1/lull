@@ -4,5 +4,8 @@ engine/build/
 engine/build-lib/
 engine/build-asan/
 engine/bin/
+qt_studio/build/
+qt_studio/bin/
+qt_studio/shaders/*.qsb
 dist/
 .pytest_cache/

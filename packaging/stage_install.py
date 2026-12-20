@@ -75,7 +75,11 @@ def stage(destdir: Path, prefix: str, include_desktop: bool = True, doc_dir: boo
         if not src.is_file():
             raise FileNotFoundError(f'Missing payload file {src} (build engine first: make -C engine all)')
         dst = base / dst_rel
-        is_exec = dst_rel.startswith('bin/') or dst_rel == 'lib/lull/engine/bin/lull-stage'
+        is_exec = (
+            dst_rel.startswith('bin/')
+            or dst_rel in ('lib/lull/engine/bin/lull-stage', 'lib/lull/qt_studio/bin/lull-studio')
+            or dst_rel.endswith('.so')
+        )
         install_file(src, dst, 0o755 if is_exec else 0o644)
 
     if include_desktop:

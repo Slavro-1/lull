@@ -24,6 +24,9 @@ BuildRequires:  wayland-protocols-devel
 BuildRequires:  json-glib-devel
 BuildRequires:  glib2-devel
 BuildRequires:  zlib-devel
+BuildRequires:  qt6-qtbase-devel
+BuildRequires:  qt6-qtdeclarative-devel
+BuildRequires:  qt6-qtshadertools-devel
 BuildRequires:  python3 >= 3.11
 
 Requires:       SDL2
@@ -40,6 +43,8 @@ Requires:       wayland
 Requires:       json-glib
 Requires:       gtk4
 Requires:       libadwaita
+Requires:       qt6-qtbase
+Requires:       qt6-qtdeclarative
 Requires:       glib2
 Requires:       zlib
 Requires:       python3 >= 3.11
@@ -61,6 +66,7 @@ zero-Qt5 StatusNotifierItem system tray.
 
 %build
 %make_build -C engine all
+%make_build -C qt_studio all
 
 %install
 python3 -I packaging/stage_install.py --destdir %{buildroot} --prefix /usr

@@ -854,6 +854,57 @@ def _run_stage(args, *, live):
             _stop_child(bridge)
 
 
+def _find_qt_studio_binary() -> Path | None:
+    """Locate the native Qt 6 Quick Studio binary (qt_studio/bin/lull-studio)."""
+    candidates = (
+        ROOT / 'qt_studio' / 'bin' / 'lull-studio',
+        Path('/usr/lib/lull/qt_studio/bin/lull-studio'),
+        Path('/usr/local/lib/lull/qt_studio/bin/lull-studio'),
+    )
+    for cand in candidates:
+        if cand.is_file() and os.access(cand, os.X_OK):
+            return cand
+    return None
+
+
+def _try_launch_qt_studio(args: list[str]) -> int | None:
+    """Launch the native 144 Hz Qt 6 Quick / Liquid Glass Studio when built."""
+    if os.environ.get('LULL_STUDIO_BACKEND', '').strip().lower() == 'gtk4':
+        return None
+    studio_bin = _find_qt_studio_binary()
+    if studio_bin is None:
+        return None
+
+    initial_world = ''
+    qt_args: list[str] = []
+    i = 0
+    while i < len(args):
+        tok = args[i]
+        if tok == '--world' and i + 1 < len(args):
+            initial_world = args[i + 1]
+            qt_args.extend(['--world', initial_world])
+            i += 2
+            continue
+        if tok.startswith('--world='):
+            initial_world = tok.split('=', 1)[1]
+            qt_args.extend(['--world', initial_world])
+        elif tok in ('--tour', '--no-tour', '--windowed', '--fullscreen', '--metrics'):
+            qt_args.append(tok)
+        elif tok == '--bench' and i + 1 < len(args):
+            qt_args.extend(['--bench', args[i + 1]])
+            i += 2
+            continue
+        i += 1
+
+    worlds_dir = ROOT / 'worlds'
+    ensure_studio_settings()
+    ensure_world_plates(worlds_dir, initial_world or 'rainroom', progress=False)
+    _spawn_cache_warmer(worlds_dir)
+
+    proc = subprocess.run([str(studio_bin), *qt_args], check=False)
+    return int(proc.returncode)
+
+
 def _try_launch_gtk_studio(args: list[str]) -> int | None:
     """Launch the Canvas-First GTK4 + libadwaita Studio when runtime bindings & liblull_engine.so exist."""
     try:
@@ -1626,6 +1677,9 @@ def main(argv=None):
             and '--headless-capture' not in args
             and '--gen-thumbs' not in args
         ):
+            rc = _try_launch_qt_studio(args)
+            if rc is not None:
+                return rc
             rc = _try_launch_gtk_studio(args)
             if rc is not None:
                 return rc

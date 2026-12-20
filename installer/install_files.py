@@ -282,6 +282,7 @@ def layout(fs, system, installing):
             executable = (
                 destination.startswith('bin/')
                 or destination.endswith('/lull-stage')
+                or destination.endswith('/lull-studio')
                 or destination.endswith('.so')
             )
             content = None
@@ -440,9 +441,12 @@ def validate_sources():
             tomllib.loads(data.decode('utf-8'))
         elif name.endswith('.json'):
             json.loads(data.decode('utf-8'))
-        elif name.endswith('/lull-stage') or name.endswith('.so'):
+        elif name.endswith('/lull-stage') or name.endswith('/lull-studio') or name.endswith('.so'):
             if not data.startswith(b'\x7fELF'):
                 raise ValueError(f'Expected compiled ELF binary at {name}')
+        elif name.endswith('.qsb'):
+            if len(data) < 32:
+                raise ValueError(f'Invalid compiled Qt shader blob at {name}')
         else:
             data.decode('utf-8')
 

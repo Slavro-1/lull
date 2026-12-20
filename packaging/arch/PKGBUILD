@@ -26,11 +26,14 @@ depends=(
   'python-pillow'
   'gtk4'
   'libadwaita'
+  'qt6-base'
+  'qt6-declarative'
 )
 makedepends=(
   'base-devel'
   'pkgconf'
   'wayland-protocols'
+  'qt6-shadertools'
 )
 optdepends=(
   'xprintidle: X11 graphical-session idle detection'
@@ -42,6 +45,7 @@ sha256sums=('SKIP')
 build() {
   cd "${srcdir}/${pkgname}-${pkgver}"
   make -C engine all
+  make -C qt_studio all
 }
 
 check() {
