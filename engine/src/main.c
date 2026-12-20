@@ -71,12 +71,14 @@ void fill_globals(FunGlobalsUBO *g, int w, int h, float elapsed, float dt,
     g->audio_meta[2] = ctrl ? ctrl->audio_gain : 1.0f;
     g->audio_meta[3] = ctrl ? ctrl->speed : 1.0f;
 
+    g->clock_meta[0] = ctrl && ctrl->clock_mode == FUN_CLOCK_MODE_BUILTIN ? 1.0f
+                     : ctrl && ctrl->clock_mode == FUN_CLOCK_MODE_CLASSIC ? 2.0f : 0.0f;
+
     if (sys) {
         g->date[0] = sys->year;
         g->date[1] = sys->month;
         g->date[2] = sys->day;
         g->date[3] = sys->weekday;
-        g->clock_meta[0] = ctrl && ctrl->clock_mode == FUN_CLOCK_MODE_BUILTIN;
         g->clock_meta[1] = sys->hour >= 12;
         g->clock_meta[2] = ctrl && ctrl->clock_24h;
         g->clock_meta[3] = ctrl && ctrl->clock_subtle;

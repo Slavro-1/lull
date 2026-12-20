@@ -36,16 +36,63 @@ void main() {
     float sun = length(paper - vec2(754., 312.));
     sky += vec3(.32,.056,.009) * exp(-sun * sun / 40800.);
 
+    // Built-in Vermilion Rising Sun Woodblock Dial (carved directly into the sun disc)
+    if (u_BuiltinClock > .5 && sun < 142.) {
+        vec2 sc = paper - vec2(754., 312.);
+        vec2 q = vec2(sc.x, -sc.y); // Y-up in woodblock valley coordinates
+        float aa = max(0.85, 0.72 * fwidth(sun));
+        float pres = mix(1.0, 0.65, u_ClockSubtle);
+        float hrP = fract((mod(u_Clock.x, 12.0) + u_Clock.y / 60.0) / 12.0);
+        float mnP = fract((u_Clock.y + u_Clock.z / 60.0) / 60.0);
+
+        float grain = 0.90 + 0.14 * fun_noise2(paper * 0.22);
+        vec3 sumi = vec3(0.055, 0.068, 0.095) * grain;
+        vec3 washi = vec3(0.95, 0.90, 0.80) * grain;
+
+        // 12 unprinted washi-paper woodblock notches carved along the sun's inner rim
+        float aUp = atan(q.x, q.y);
+        float stepA = 6.2831853 / 12.0;
+        float kN = round(aUp / stepA);
+        float modA = aUp - kN * stepA;
+        bool isCard = mod(abs(kN), 3.0) < 0.5;
+        float dNotch = max(abs(modA) * sun - (isCard ? 2.6 : 1.5),
+                           max((isCard ? 105.0 : 113.0) - sun, sun - 125.0));
+        float mNotch = (1.0 - smoothstep(-aa, aa, dNotch)) * (1.0 - smoothstep(126.0, 129.0, sun));
+
+        // Hour hand: bold tapered sumi-black woodblock spear
+        float dHr = fun_clock_hand(q, hrP, 76.0, 16.0, 7.6, 2.8);
+        float mHr = 1.0 - smoothstep(-aa, aa, dHr);
+        float mHrHalo = (1.0 - smoothstep(-aa, aa, dHr - 1.5)) * (1.0 - mHr);
+
+        // Minute hand: negative-space unprinted washi-ivory blade with delicate sumi keyline
+        float dMn = fun_clock_hand(q, mnP, 105.0, 19.0, 4.6, 1.6);
+        float mMn = 1.0 - smoothstep(-aa, aa, dMn);
+        float mMnEdge = (1.0 - smoothstep(-aa, aa, dMn - 1.45)) * (1.0 - mMn);
+
+        // Center woodblock pivot
+        float mCap = 1.0 - smoothstep(-aa, aa, sun - 9.0);
+        float mPin = 1.0 - smoothstep(-aa, aa, sun - 3.2);
+
+        sky = mix(sky, washi, mNotch * 0.86 * pres);
+        sky = mix(sky, washi, mHrHalo * 0.35 * pres);
+        sky = mix(sky, sumi, mHr * 0.95 * pres);
+        sky = mix(sky, sumi, mMnEdge * 0.82 * pres);
+        sky = mix(sky, washi, mMn * 0.95 * pres);
+        sky = mix(sky, sumi, mCap * 0.96 * pres);
+        sky = mix(sky, washi, mPin * 0.94 * pres);
+    }
+
     vec2 wind = vec2(.042 * u_Time, 0.);
     vec2 q = paper * vec2(.0025,.012);
     float bank = fun_fbm(q - wind + .42 * fun_noise2(q * .62));
     float wisp = fun_fbm(q * vec2(1.85, 3.) - wind * 2.52);
     float mist = smoothstep(.13, .39, z) * smoothstep(.24,.81, .68*bank + .32*wisp);
-    sky = mix(sky, vec3(.82,.85,.78), mist * u_Param0.y * .94);
+    float sunClear = (u_BuiltinClock > .5) ? mix(0.42, 1.0, smoothstep(118., 175., sun)) : 1.0;
+    sky = mix(sky, vec3(.82,.85,.78), mist * u_Param0.y * .94 * sunClear);
 
     float distant = .6 * flurry(p, 34., 13., .99, .79, 14.)
                   + .54 * flurry(p, 47., 21., 1.38, .97, 33.);
-    sky = mix(sky, vec3(1.23,1.28,1.34), distant * (.46 + z));
+    sky = mix(sky, vec3(1.23,1.28,1.34), distant * (.46 + z) * mix(0.55, 1.0, sunClear));
     float flame = u_Param0.z * (1. + .09*sin(.8*u_Time) + .04*sin(2.3*u_Time)
                 + .17 * clamp(u_AudioActive * u_AudioGain * u_Energy, 0., 1.));
     print.rgb *= mix(vec3(.77,.89,1.), vec3(.99,.97,.94), 1. - frontZ);
@@ -53,8 +100,8 @@ void main() {
     vec3 col = mix(sky, print.rgb, print.a);
     col += vec3(1.25,.39,.05) * flame * (.55 * glow.y + .81 * glow.z);
 
-    // Built-in Ukiyo-e Woodblock Tanzaku Cartouche (upper-left sky, snow falls in front!)
-    if (u_BuiltinClock > .5) {
+    // Classic Ukiyo-e Woodblock Tanzaku Cartouche (upper-left sky, snow falls in front!)
+    if (u_ClassicClock > .5) {
         vec2 sc = vec2(v_UV.x * u_Resolution.x / u_Resolution.y, v_UV.y);
         vec2 org = vec2(0.120, 0.780);
         vec2 lp = sc - org;

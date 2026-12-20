@@ -54,7 +54,7 @@ public:
         bool showClock = true;
         QString clockStyle = QStringLiteral("auto");
         QString clockPos = QStringLiteral("auto");
-        bool clock24h = true;
+        bool clock24h = false;
         bool clockSubtle = false;
         QString amberMode = QStringLiteral("auto");
         bool vinylMood = true;

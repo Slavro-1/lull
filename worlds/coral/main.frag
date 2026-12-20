@@ -47,11 +47,48 @@ float ribbon(vec2 p, float t) {
     return exp(-10.*crest)+.24*exp(-2.9*crest);
 }
 
+// Stateless calcified reef ridge distance (never contaminates Gray-Scott chemistry).
+float coralClockD(vec2 q) {
+    float organic = (fun_noise2(q * 6.5) - 0.5) * 0.032;
+    return fun_clock_time_d(q, false, 1) + organic;
+}
+
 void main() {
     vec2 uv = v_UV;
     vec2 p = (gl_FragCoord.xy-.5*u_Resolution)/u_Resolution.y;
     vec2 c, dx, dy;
     surface(uv,c,dx,dy);
+
+    // Built-in Calcified Reef Numerals merged into height & gradient before terrace/caustic shading
+    float coralClockMask = 0.0;
+    if (u_BuiltinClock > .5) {
+        vec2 cp = (p - vec2(0.0, 0.02)) / 0.21;
+        if (abs(cp.x) < 2.55 && abs(cp.y) < 0.96) {
+            float pres = mix(1.0, 0.68, u_ClockSubtle);
+            float d0 = coralClockD(cp);
+            // Dark abyssal reef moat around the calcified letters + raised carbonate ridge inside
+            float moat = smoothstep(0.28, 0.13, d0);
+            float ridge = smoothstep(0.118, 0.026, d0);
+            if (moat > 0.001) {
+                float eps = 0.014;
+                float rX = smoothstep(0.118, 0.026, coralClockD(cp + vec2(eps, 0.0)))
+                         - smoothstep(0.118, 0.026, coralClockD(cp - vec2(eps, 0.0)));
+                float rY = smoothstep(0.118, 0.026, coralClockD(cp + vec2(0.0, eps)))
+                         - smoothstep(0.118, 0.026, coralClockD(cp - vec2(0.0, eps)));
+                // Depress competing coral plates in the surrounding trough
+                float clearFactor = mix(1.0, 0.10, moat * (1.0 - ridge) * pres);
+                c.x *= clearFactor;
+                dx.x *= clearFactor;
+                dy.x *= clearFactor;
+                // Raise terraced calcified skeleton along the numerals, keeping live polyps (c.y) active!
+                float targetH = 0.36 + 0.12 * c.y;
+                c.x = mix(c.x, max(c.x, targetH), ridge * pres);
+                dx.x += (rX / (2.0 * eps)) * 0.011 * pres;
+                dy.x += (rY / (2.0 * eps)) * 0.011 * pres;
+                coralClockMask = ridge * pres;
+            }
+        }
+    }
     float flesh = smoothstep(.035,.215,c.x);
     float polyps = smoothstep(.063,.257,c.y);
     float h = c.x+.24*c.y*(1.-flesh);
@@ -87,7 +124,7 @@ void main() {
     bed *= 1.-.78*cup;
     vec3 enamel = mix(vec3(.023,.33,.27),vec3(.87,.138,.087),rose);
     float pearl = smoothstep(.29,.448,c.x+.28*(stain-.46));
-    enamel = mix(enamel,vec3(.89,.89,.73),pearl*(1.-.73*rose));
+    enamel = mix(enamel,vec3(.89,.89,.73),max(pearl*(1.-.73*rose), coralClockMask * 0.62));
     enamel *= .79+.14*cos(rib)+.25*fun_noise2(258.*p);
     vec3 base = mix(bed,enamel,flesh);
     float gloss = .12+.88*max(flesh,polyps*.67);
@@ -97,8 +134,8 @@ void main() {
     col *= ao*(1.+grain.x*.11);
     col += vec3(.006,.019,.027)*(.6+caustic)*(.58+p.y);
 
-    // Built-in Caustic-Lit Deep Reef Tide Chronometer (upper-left)
-    if (u_BuiltinClock > .5) {
+    // Classic Caustic-Lit Deep Reef Tide Chronometer (upper-left)
+    if (u_ClassicClock > .5) {
         vec2 sc = vec2(v_UV.x * u_Resolution.x / u_Resolution.y, v_UV.y);
         vec2 org = vec2(0.072, 0.874);
         vec2 lp = sc - org;

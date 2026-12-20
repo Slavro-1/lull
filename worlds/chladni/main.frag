@@ -38,8 +38,8 @@ void main() {
     brass += vec3(.18,.113,.065) * pow(max(0.,dot(n,normalize(vec3(-key,.56)))),8.);
     vec3 col = mix(stone+vec3(.084,.042,.012)*ao*gleam,brass,sand);
 
-    // Built-in Engraved Brass Acoustic Slate Inlay (upper-left corner)
-    if (u_BuiltinClock > .5) {
+    // Classic Engraved Brass Acoustic Slate Inlay (upper-left corner)
+    if (u_ClassicClock > .5) {
         vec2 sc = vec2(v_UV.x * u_Resolution.x / u_Resolution.y, v_UV.y);
         vec2 org = vec2(0.072, 0.874);
         vec2 lp = sc - org;

@@ -740,6 +740,7 @@ void StudioController::setClockMode(const QString &mode) {
 QString StudioController::effectiveClockZone() const {
     if (clockMode() == "builtin") return QStringLiteral("diegetic");
     if (clockMode() == "off") return QStringLiteral("off");
+    if (!activeWorldIsDiegetic()) return QStringLiteral("baked_classic");
     const QString pos = m_settings.value(QStringLiteral("clock_pos"), QStringLiteral("auto")).toString();
     if (pos != QStringLiteral("auto")) return pos;
     const QString zone = activeWorldEntry().value("clockZone").toString();
@@ -1284,30 +1285,30 @@ double StudioController::mediaProgress() const {
 
 QString StudioController::activeWorldClockLabel() const {
     static const QHash<QString, QString> titles = {
-        {"aerostat", "Lantern Airship Chronometer"},
-        {"alcove", "Alcove Wall Clock"},
-        {"aurora", "Auroral Ribbon Dial"},
-        {"calyx", "Orchard Blossom Clock"},
-        {"carillon", "Porcelain Bell Dial"},
-        {"chladni", "Resonance Plate Clock"},
-        {"cistern", "Courtyard Sun Dial"},
-        {"coral", "Coral Reef Tide Clock"},
-        {"counterform", "Letterpress Counter Dial"},
-        {"cydippe", "Abyssal Comb Dial"},
-        {"ferro", "Bronze Filings Clock"},
-        {"greenhouse", "Conservatory Garden Clock"},
-        {"hifi", "Amber Nixie Tube Clock"},
-        {"iris", "Optical Aperture Dial"},
-        {"mycelium", "Mycelial Filament Clock"},
-        {"observatory", "Observatory Solar Dial"},
-        {"pelagic", "Deep Ocean Chronometer"},
-        {"prism", "Prismatic Spectrum Clock"},
-        {"rainroom", "Rainlit Desk Clock"},
-        {"selvedge", "Woven Thread Dial"},
-        {"stratos", "Stratospheric Horizon Dial"},
-        {"sumi", "Vermilion Ink Dial"},
-        {"vesper", "Vesper Orbital Clock"},
-        {"yukimi", "Snow Garden Lantern Dial"},
+        {"aerostat", "Backlit Balloon Silk Dial"},
+        {"alcove", "Cedar & Brass Wall Clock"},
+        {"aurora", "Solar-Wind Curtain Calligraphy"},
+        {"calyx", "Backlit Berry Shadow-Lantern"},
+        {"carillon", "Raised Porcelain Hex Dial"},
+        {"chladni", "Acoustic Brass-Sand Dial"},
+        {"cistern", "Carved Stucco Courtyard Dial"},
+        {"coral", "Calcified Reef Numerals"},
+        {"counterform", "Kinetic Silkscreen Print Dial"},
+        {"cydippe", "Polar Bioluminescent Jelly-Bell"},
+        {"ferro", "Liquid-Metal Spike Dial"},
+        {"greenhouse", "Victorian Conservatory Clock"},
+        {"hifi", "Amplifier Phosphor Clock"},
+        {"iris", "Optical Barrel & Reticle"},
+        {"mycelium", "Gilded Vascular Relief Dial"},
+        {"observatory", "Celestial Solar Sub-Dial"},
+        {"pelagic", "Submerged Plankton Shoal"},
+        {"prism", "Refracted Spectral Caustics"},
+        {"rainroom", "Brass Studio Desk Clock"},
+        {"selvedge", "Jacquard Gold-Bullion Sash"},
+        {"stratos", "Volumetric Cloud Numerals"},
+        {"sumi", "Wet-on-Washi Brush Calligraphy"},
+        {"vesper", "Orbital Ring-Plane & Moons"},
+        {"yukimi", "Vermilion Sun Woodblock Dial"},
         {"_calibration", "Calibration Reference Clock"},
     };
     return titles.value(m_activeWorldId, activeWorldEntry().value("name").toString() + " Clock");

@@ -79,6 +79,41 @@ void main() {
     // Henyey-Greenstein forward scattering and a wider secondary bounce.
     float g = .71;
     float hg = (1.-g*g)*pow(1.+g*g-2.*g*mu,-1.5);
+
+    // Built-in Sculpted Volumetric Cumulus Cloud Numerals floating above the deck
+    if (u_BuiltinClock > .5 && view.y > 0.005) {
+        vec2 uvSky = view.xy / max(view.z, 0.05);
+        vec2 cp = (uvSky - vec2(-0.22, 0.135)) / 0.102;
+        if (abs(cp.x) < 2.95 && abs(cp.y) < 1.35) {
+            float pres = mix(1.0, 0.62, u_ClockSubtle);
+            float boxFade = smoothstep(2.90, 2.25, abs(cp.x)) * smoothstep(1.30, 0.85, abs(cp.y));
+            vec2 drift = vec2(u_Time * 0.014, u_Time * 0.008);
+            vec2 puffW = (vec2(fun_fbm(cp * 2.6 + drift),
+                               fun_fbm(cp * 2.6 + vec2(11.3, 4.7) - drift * 0.7)) - 0.5) * 0.16;
+            float d0 = fun_clock_time_d(cp + puffW, false, 1);
+            // Multi-scale cumulus billowing edge + fine vapor wisps
+            float billowEdge = (fun_fbm(cp * 5.2 + drift * 1.4 + vec2(3.1, 7.4)) - 0.46) * 0.10
+                             + (fun_fbm(cp * 11.5 - drift * 1.8) - 0.5) * 0.045;
+            float finePuff = fun_fbm(cp * 8.5 - drift * 1.6);
+            float thick = smoothstep(0.155, 0.015, d0 + billowEdge) * boxFade;
+            if (thick > 0.002) {
+                vec2 sun2D = normalize(sun.xy / max(sun.z, 0.1) - uvSky + vec2(0.0001));
+                float dSun = fun_clock_time_d(cp + puffW + sun2D * 0.11, false, 1);
+                float sunEdge = (fun_fbm((cp + sun2D * 0.11) * 5.2 + drift * 1.4 + vec2(3.1, 7.4)) - 0.46) * 0.09;
+                float occ = smoothstep(0.165, 0.012, dSun + sunEdge);
+                // Sculpted 3D cumulus dome: deep shadowed cloud belly + moon/sunlit silver-lined crest
+                float dome = pow(thick, 0.72) * (0.64 + 0.46 * finePuff);
+                float heightLit = smoothstep(-0.52, 0.48, cp.y + (finePuff - 0.5) * 0.35);
+                float lit = exp(-occ * 2.25) * (0.32 + 0.68 * heightLit);
+                float rimSilver = smoothstep(0.04, 0.42, thick) * (1.0 - smoothstep(0.42, 0.92, thick)) * (0.28 + 0.72 * lit);
+                vec3 cloudBase = mix(shade * 1.25 + diffuse * 0.32, diffuse * 1.48 + solar * 0.15, lit);
+                vec3 cloudLit = cloudBase + solar * (0.34 * lit + 0.34 * rimSilver + 0.09 * hg * dome);
+                vec3 cloudFinal = mix(air, cloudLit, 0.84);
+                float alpha = smoothstep(0.05, 0.72, dome) * 0.88 * pres;
+                sky = mix(sky, cloudFinal, alpha);
+            }
+        }
+    }
     vec2 corner = mod(floor(gl_FragCoord.xy),2.);
     float offset = texture(u_BlueNoise,gl_FragCoord.xy/64.).r;
     float cell = fun_hash12(floor(gl_FragCoord.xy*.5));
@@ -116,8 +151,8 @@ void main() {
     vec3 diff = dFdxFine(col)*signXY.x+dFdyFine(col)*signXY.y;
     vec3 outCol = col+.259*(1.-trans)*diff;
 
-    // Built-in Stratospheric Meridian Instrument (upper-left sky, solar-adaptive ink)
-    if (u_BuiltinClock > .5) {
+    // Classic Stratospheric Meridian Instrument (upper-left sky, solar-adaptive ink)
+    if (u_ClassicClock > .5) {
         vec2 sc = vec2(v_UV.x * u_Resolution.x / u_Resolution.y, v_UV.y);
         vec2 org = vec2(0.068, 0.875) + u_Parallax * vec2(-0.004, -0.002);
         vec2 lp = sc - org;

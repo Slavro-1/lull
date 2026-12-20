@@ -80,8 +80,52 @@ void main() {
     float rings = 2.*PI*(disc*6. - .19*t);
     float density = 1. - smoothstep(.9,3., fwidth(rings));
     float tone = mix(.54, smoothstep(-.3,.13,cos(rings)),density);
-    c = mix(c,mix(paper,carbon,tone),cover(disc-1.12,px));
-    c = mix(c,blue,cover(disc-.39-.12*sin(.23*t),px));
+    if (u_BuiltinClock > .5) {
+        // Built-in Swiss Screenprint Kinetic Disc Clock inside the moving moon disc
+        float pres = mix(1.0, 0.68, u_ClockSubtle);
+        float outerM = cover(disc - 1.12, px);
+        float innerM = cover(disc - 0.90, px);
+        // Kinetic concentric rings restricted to the outer bezel annulus
+        c = mix(c, mix(paper, carbon, tone), outerM);
+        // Crisp cream paper face inside the annulus + fine carbon inner border
+        c = mix(c, paper, innerM);
+        c = mix(c, carbon, cover(abs(disc - 0.90) - 0.016, px));
+
+        if (disc < 0.96) {
+            vec2 dm = vec2(moon.x, -moon.y); // Y-up in poster coordinates
+            float hrP = fract((mod(u_Clock.x, 12.0) + u_Clock.y / 60.0) / 12.0);
+            float mnP = fract((u_Clock.y + u_Clock.z / 60.0) / 60.0);
+
+            // 12 Swiss modernist baton indices around the paper dial
+            float aUp = atan(dm.x, dm.y);
+            float stepA = 2.0 * PI / 12.0;
+            float k = round(aUp / stepA);
+            float modA = aUp - k * stepA;
+            bool is12 = abs(k) < 0.5;
+            bool isCard = mod(abs(k), 3.0) < 0.5;
+            float rIn = isCard ? 0.72 : 0.77;
+            float hw = isCard ? 0.028 : 0.015;
+            float dTick = max(abs(modA) * disc - hw, max(rIn - disc, disc - 0.855));
+            c = mix(c, is12 ? scarlet : carbon, cover(dTick, px) * pres);
+
+            // Hour hand: bold cobalt Bauhaus baton
+            float dHr = fun_clock_hand(dm, hrP, 0.52, 0.13, 0.058, 0.044);
+            c = mix(c, blue, cover(dHr, px) * pres);
+
+            // Minute hand: long vermilion Swiss graphic blade
+            float dMn = fun_clock_hand(dm, mnP, 0.76, 0.17, 0.036, 0.022);
+            c = mix(c, scarlet, cover(dMn, px) * pres);
+
+            // Compact pulsing cobalt hub with paper pinhole
+            float hubR = 0.105 + 0.015 * sin(.23 * t);
+            c = mix(c, carbon, cover(disc - hubR - 0.015, px) * pres);
+            c = mix(c, blue, cover(disc - hubR, px) * pres);
+            c = mix(c, paper, cover(disc - 0.034, px) * pres);
+        }
+    } else {
+        c = mix(c,mix(paper,carbon,tone),cover(disc-1.12,px));
+        c = mix(c,blue,cover(disc-.39-.12*sin(.23*t),px));
+    }
 
     // Small islands of foil appear in the unprinted margin after settling.
     vec2 marks = (p-vec2(1.05,8.03))*vec2(6.,1.);
@@ -89,8 +133,8 @@ void main() {
     float foil = cover(length(vec2((marks.x-tick)/6.,marks.y))-.048,px);
     c = mix(c,yellow,foil*step(0.,tick)*smoothstep(tick,tick+1.,still*10.));
 
-    // Built-in Swiss Screenprint Poster Colophon (overprinted on cream stock before paper tooth)
-    if (u_BuiltinClock > .5) {
+    // Classic Swiss Screenprint Poster Colophon (overprinted on cream stock before paper tooth)
+    if (u_ClassicClock > .5) {
         vec2 sc = vec2(v_UV.x * u_Resolution.x / u_Resolution.y, v_UV.y);
         vec2 org = vec2(0.062, 0.875);
         vec2 lp = sc - org;

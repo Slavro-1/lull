@@ -17,6 +17,39 @@ float occlusion(vec2 uv, vec2 stepUV, float h) {
     return dot(max(rim-h,vec4(0.)),vec4(.25));
 }
 
+// Stateless organic gilded vascular clock relief (never contaminates forage/diffuse buffers).
+float vascularClockH(vec2 q) {
+    float r = length(q);
+    if (r > 0.43) return 0.0;
+    float hrP = fract((mod(u_Clock.x, 12.0) + u_Clock.y / 60.0) / 12.0);
+    float mnP = fract((u_Clock.y + u_Clock.z / 60.0) / 60.0);
+
+    // Subtle organic vascular ring + 12 swollen golden spore nodes
+    float aUp = atan(q.x, q.y);
+    float ringR = 0.365 + 0.005 * sin(aUp * 12.0) + 0.003 * sin(aUp * 24.0 + 1.2);
+    float dRing = abs(r - ringR) - 0.0045;
+    float hRing = smoothstep(0.010, -0.003, dRing) * 0.52;
+
+    float stepA = 6.2831853 / 12.0;
+    float k = round(aUp / stepA);
+    float aK = k * stepA;
+    bool isCard = mod(abs(k), 3.0) < 0.5;
+    vec2 nPos = vec2(sin(aK), cos(aK)) * 0.365;
+    float dNode = length(q - nPos) - (isCard ? 0.017 : 0.011);
+    float hNode = smoothstep(0.012, -0.005, dNode) * (isCard ? 0.96 : 0.72);
+
+    // Organic tapered vascular hour trunk & minute hypha
+    float gnarl = 0.0035 * sin(r * 42.0 + aUp * 3.0);
+    float dHr = fun_clock_hand(q, hrP, 0.225, 0.046, 0.016, 0.0065) + gnarl;
+    float hHr = smoothstep(0.012, -0.005, dHr) * 0.98;
+
+    float dMn = fun_clock_hand(q, mnP, 0.328, 0.058, 0.0105, 0.0040) + gnarl * 0.7;
+    float hMn = smoothstep(0.010, -0.004, dMn) * 0.88;
+
+    float hHub = smoothstep(0.032, 0.006, r) * 1.05;
+    return max(max(hHr, hMn), max(max(hRing, hNode), hHub));
+}
+
 void main() {
     vec2 uv = v_UV;
     vec2 d = 1./u_Resolution;
@@ -25,6 +58,31 @@ void main() {
     float h = relief(uv);
     vec2 g = sobel(uv,d);
     float ao = exp(-3.8*occlusion(uv,3.*d,h) - 1.75*occlusion(uv,10.*d,h));
+
+    // Built-in Gilded Vascular Hyphae Dial merged into height & gradient before GGX shading
+    float clockM = 0.0;
+    float clockPres = mix(1.0, 0.68, u_ClockSubtle);
+    if (u_BuiltinClock > .5 && length(p) < 0.44) {
+        // Softly recess wild Physarum clutter inside the dial basin so vascular hands pop cleanly
+        float basin = smoothstep(0.41, 0.31, length(p)) * clockPres;
+        h *= mix(1.0, 0.34, basin);
+        g *= mix(1.0, 0.34, basin);
+        field.xy *= mix(1.0, 0.36, basin);
+
+        float ch = vascularClockH(p);
+        if (ch > 0.001) {
+            float eps = 0.0022;
+            vec2 cg = vec2(vascularClockH(p + vec2(eps, 0.0)) - vascularClockH(p - vec2(eps, 0.0)),
+                           vascularClockH(p + vec2(0.0, eps)) - vascularClockH(p - vec2(0.0, eps))) / (2.0 * eps);
+            // Texture vascular clock relief subtly with live underlying Physarum field
+            float liveTex = 0.82 + 0.34 * clamp(field.x + field.y, 0.0, 1.0);
+            clockM = clamp(ch * clockPres, 0.0, 1.0);
+            h = max(h, ch * 0.85 * liveTex * clockPres);
+            g += cg * (0.0026 * clockPres);
+            ao = mix(ao, 1.0, clockM * 0.72);
+        }
+    }
+
     vec2 seed = fun_hash22(floor(gl_FragCoord.xy));
     float brush = fun_noise2(gl_FragCoord.xy*vec2(.034,.85))-.5;
     vec3 n = normalize(vec3(-g*18.+.075*(seed-.5)+vec2(.0,brush*.14),1.));
@@ -33,8 +91,8 @@ void main() {
     vec3 v = vec3(0,0,1), halfV = normalize(l+v);
     float nl = max(0.,dot(n,l)), nh = max(0.,dot(n,halfV));
     float spot = .37+1.1*exp(-2.85*dot(lamp-p,lamp-p));
-    float mineral = smoothstep(.04,.48,h-.25*field.z);
-    float gold = smoothstep(.48,1.0,field.x + .23*field.y);
+    float mineral = max(smoothstep(.04,.48,h-.25*field.z), clockM * 0.92);
+    float gold = max(smoothstep(.48,1.0,field.x + .23*field.y), smoothstep(0.18, 0.78, clockM));
     float patina = fun_fbm(p*6.8);
     vec3 bronze = mix(vec3(.008,.012,.012),vec3(.064,.034,.016),patina*patina);
     bronze *= .87 + brush*.32 + .21*seed.x;
@@ -49,7 +107,7 @@ void main() {
     float vis = .25/(mix(nl,1.,k)*mix(n.z,1.,k));
     vec3 color = base*(.095+.85*spot*nl) + F*D*vis*spot*nl*.53;
     color += vec3(.28,.36,.4)*pow(1.-n.z,3.)*mineral;
-    color += vec3(.61,.221,.024)*gold*(.06+field.x*field.x);
+    color += vec3(.61,.221,.024)*gold*(.06+field.x*field.x + clockM * 0.36);
     if (u_TouchEnergy > .001) {
         // Only living tips and their fresh deposits catch the amber light.
         vec2 offset = (uv-u_TouchUV)*u_Resolution/u_Resolution.y;
@@ -58,8 +116,8 @@ void main() {
     }
     color *= ao*(.94+.12*seed.y);
 
-    // Built-in Gilded Kintsugi Bronze Cartouche (upper-left)
-    if (u_BuiltinClock > .5) {
+    // Classic Gilded Kintsugi Bronze Cartouche (upper-left)
+    if (u_ClassicClock > .5) {
         vec2 sc = vec2(v_UV.x * u_Resolution.x / u_Resolution.y, v_UV.y);
         vec2 org = vec2(0.072, 0.874);
         vec2 lp = sc - org;

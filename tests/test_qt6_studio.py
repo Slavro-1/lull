@@ -51,6 +51,25 @@ class TestQt6Studio(unittest.TestCase):
                 self.assertIn(world['clock_zone'],
                               {'top_left', 'top_right', 'bottom_left', 'bottom_right'})
 
+    def test_world_clock_shader_paths(self) -> None:
+        engine = LullEngineBridge(root=ROOT, enable_audio_synth=False)
+        self.addCleanup(engine.destroy)
+        for world in engine.catalog():
+            with self.subTest(world=world['id']):
+                world_dir = ROOT / 'worlds' / world['id']
+                fragment = (world_dir / 'main.frag').read_text(encoding='utf-8')
+                sources = '\n'.join(
+                    path.read_text(encoding='utf-8')
+                    for path in world_dir.iterdir()
+                    if path.suffix in {'.frag', '.comp', '.glsl'}
+                )
+                if world['clock_zone'] == 'diegetic':
+                    self.assertRegex(fragment, r'\bu_Clock\s*[.\[]')
+                    self.assertNotRegex(sources, r'\bu_ClassicClock\b')
+                else:
+                    self.assertRegex(sources, r'\bu_BuiltinClock\s*>')
+                    self.assertRegex(fragment, r'\bu_ClassicClock\s*>')
+
     def test_native_media_luma_with_clock_disabled(self) -> None:
         engine = LullEngineBridge(root=ROOT, enable_audio_synth=False)
         self.addCleanup(engine.destroy)
@@ -69,6 +88,33 @@ class TestQt6Studio(unittest.TestCase):
         defaults = config_store.DEFAULT_STUDIO_SETTINGS
         self.assertEqual(defaults['clock_mode'], 'builtin')
         self.assertIs(defaults['clock_24h'], False)
+
+    def test_native_clock_defaults(self) -> None:
+        src_dir = ROOT / 'qt_studio' / 'src'
+        controller = (src_dir / 'StudioController.cpp').read_text(encoding='utf-8')
+        canvas = (src_dir / 'LullCanvasItem.h').read_text(encoding='utf-8')
+        self.assertRegex(controller, r'value\("show_clock", true\)\.toBool\(\) \? "builtin" : "off"')
+        self.assertIn('value(QStringLiteral("clock_24h"), false).toBool()', controller)
+        self.assertIn('QString clockMode = QStringLiteral("builtin");', canvas)
+        self.assertIn('bool clock24h = false;', canvas)
+
+    def test_look_sheet_clock_selector_and_overlay_picker(self) -> None:
+        qml = (ROOT / 'qt_studio' / 'qml' / 'sheets' / 'LookSheet.qml').read_text(encoding='utf-8')
+        self.assertRegex(
+            qml,
+            r'options:\s*\[\s*'
+            r'\{ id: "builtin",\s*label: "Built-in" \},\s*'
+            r'\{ id: "classic",\s*label: "Classic" \},\s*'
+            r'\{ id: "off",\s*label: "Off" \}\s*\]\s*'
+            r'currentValue: sheet.curClockMode\s*'
+            r'onSelected: function\(v\) \{ studio.setClockMode\(String\(v\)\) \}',
+        )
+        self.assertRegex(
+            qml,
+            r'(?s)Column \{[^{}]*visible: sheet.curClockMode === "classic"'
+            r' && studio.activeWorldIsDiegetic\s+Grid \{'
+            r'.*?model: studio.clockStyles.*?studio.setSetting\("clock_pos",',
+        )
 
     def test_clock_modes_round_trip(self) -> None:
         for mode in ('builtin', 'classic', 'off'):

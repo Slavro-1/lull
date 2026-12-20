@@ -42,12 +42,19 @@ vec3 sky(vec2 p) {
 
 void main() {
     float t = u_Time;
-    float tilt = .34+.055*sin(.037*t);
+    float tilt = (u_BuiltinClock > .5) ? 0.0 : .34+.055*sin(.037*t);
     mat2 frame = mat2(cos(tilt),-sin(tilt),sin(tilt),cos(tilt));
     vec2 uv = (v_UV-.5)*vec2(u_Resolution.x/u_Resolution.y,1.);
-    vec2 p = frame*(uv-vec2(.215+.063*sin(.041*t),.024*cos(.049*t))-.018*u_Parallax)
-           / (.411+.022*sin(.055*t));
-    float s = .145+.32*u_Param0.x+.053*sin(.063*t);
+    vec2 centerShift = (u_BuiltinClock > .5)
+        ? vec2(.012*sin(.041*t), .010*cos(.049*t))
+        : vec2(.215+.063*sin(.041*t), .024*cos(.049*t));
+    float scaleDiv = (u_BuiltinClock > .5)
+        ? (.196+.008*sin(.055*t))
+        : (.411+.022*sin(.055*t));
+    vec2 p = frame*(uv-centerShift-.018*u_Parallax) / scaleDiv;
+    float s = (u_BuiltinClock > .5)
+        ? (.79 + .035*u_Param0.x + .022*sin(.063*t))
+        : (.145+.32*u_Param0.x+.053*sin(.063*t));
     float c = sqrt(1.-s*s);
     vec3 axis = vec3(0,c,s);
     vec3 sun = normalize(vec3(-.91,.54,-.54+1.18*u_Param0.z+.12*sin(.073*t)));
@@ -94,6 +101,61 @@ void main() {
     frost += vec3(.015,.031,.051)*ions*(.5+.5*sin(rr*15.+rp.x*3.-.36*t));
     col = mix(col,frost,opacity*max(step(0.,rp.z),edge(r-1.,.6*aa)));
 
+    // Built-in Orbital Ring Shepherd-Moon Chronometer (full 360-deg ring clears the planet limb)
+    if (u_BuiltinClock > .5) {
+        vec2 ring2D = vec2(rp.x, p.y / s); // Isometric circular ring-plane space, 12 o'clock = +Y
+        float ringVis = max(step(0.0, rp.z), edge(r - 1.0, 0.6 * aa));
+        if (ringVis > 0.001 && rr > 1.05 && rr < 2.72) {
+            float raa = max(0.012, 0.85 * fwidth(rr));
+            float pres = mix(1.0, 0.65, u_ClockSubtle);
+            float hrP = fract((mod(u_Clock.x, 12.0) + u_Clock.y / 60.0) / 12.0);
+            float mnP = fract((u_Clock.y + u_Clock.z / 60.0) / 60.0);
+            float shadowSoft = mix(0.48, 1.0, lit);
+
+            // 12 orbital resonance beacons & radial Cassini notches along the outer ring edge
+            float aUp = atan(ring2D.x, ring2D.y);
+            float stepA = 6.2831853 / 12.0;
+            float k = round(aUp / stepA);
+            float aK = k * stepA;
+            bool isCard = mod(abs(k), 3.0) < 0.5;
+            vec2 bPos = vec2(sin(aK), cos(aK)) * 1.988;
+            float dB = length(ring2D - bPos);
+            float mB = 1.0 - smoothstep((isCard ? 0.048 : 0.028) - raa, (isCard ? 0.048 : 0.028) + raa, dB);
+            float bGlow = exp(-dB * dB * (isCard ? 110.0 : 220.0));
+            col += vec3(0.92, 0.84, 0.68) * (mB * 0.92 + bGlow * 0.42) * shadowSoft * ringVis * pres;
+
+            // Hour shepherd moon (warm gold) in the inner ring + sweeping golden spoke wake
+            float hrA = hrP * 6.2831853;
+            vec2 hrDir = vec2(sin(hrA), cos(hrA));
+            float hrProj = dot(ring2D, hrDir);
+            float hrPerp = length(ring2D - hrDir * clamp(hrProj, 1.18, 1.82));
+            float hrSpoke = (1.0 - smoothstep(0.042 - raa, 0.042 + raa, hrPerp)) * smoothstep(1.14, 1.24, rr) * (1.0 - smoothstep(1.78, 1.86, rr));
+            float hrSpokeGlow = exp(-hrPerp * hrPerp * 120.0) * smoothstep(1.14, 1.24, rr) * (1.0 - smoothstep(1.76, 1.92, rr));
+            vec2 hrMoonP = hrDir * 1.66;
+            float dHrM = length(ring2D - hrMoonP);
+            float mHrM = 1.0 - smoothstep(0.088 - raa, 0.088 + raa, dHrM);
+            float hrMGlow = exp(-dHrM * dHrM * 42.0);
+            vec3 goldMoon = vec3(1.18, 0.82, 0.36);
+            col += goldMoon * (hrSpoke * 0.82 + hrSpokeGlow * 0.36 + hrMGlow * 0.55) * shadowSoft * ringVis * pres;
+            col = mix(col, goldMoon * 1.15 * shadowSoft, mHrM * ringVis * pres);
+
+            // Minute shepherd moon (icy cyan-diamond) on the outer Cassini track + crisp ice spoke beam
+            float mnA = mnP * 6.2831853;
+            vec2 mnDir = vec2(sin(mnA), cos(mnA));
+            float mnProj = dot(ring2D, mnDir);
+            float mnPerp = length(ring2D - mnDir * clamp(mnProj, 1.22, 2.38));
+            float mnSpoke = (1.0 - smoothstep(0.028 - raa, 0.028 + raa, mnPerp)) * smoothstep(1.18, 1.28, rr) * (1.0 - smoothstep(2.34, 2.44, rr));
+            float mnSpokeGlow = exp(-mnPerp * mnPerp * 190.0) * smoothstep(1.18, 1.28, rr) * (1.0 - smoothstep(2.34, 2.48, rr));
+            vec2 mnMoonP = mnDir * 2.274;
+            float dMnM = length(ring2D - mnMoonP);
+            float mMnM = 1.0 - smoothstep(0.072 - raa, 0.072 + raa, dMnM);
+            float mnMGlow = exp(-dMnM * dMnM * 55.0);
+            vec3 iceMoon = vec3(0.84, 0.96, 1.18);
+            col += iceMoon * (mnSpoke * 0.90 + mnSpokeGlow * 0.38 + mnMGlow * 0.62) * shadowSoft * ringVis * pres;
+            col = mix(col, iceMoon * 1.18 * shadowSoft, mMnM * ringVis * pres);
+        }
+    }
+
     // A small, much nearer basalt moon.
     vec2 m = (p-vec2(-1.53+.27*sin(.081*t),.90+.075*cos(.072*t)))/.086;
     float d = length(m), moonAA = .63*fwidth(d);
@@ -104,8 +166,8 @@ void main() {
         col = mix(col,moon,edge(1.-d,moonAA));
     }
 
-    // Built-in Orbital Ring Ephemeris (upper-left starfield, matching planetary ring tilt)
-    if (u_BuiltinClock > .5) {
+    // Classic Orbital Ring Ephemeris (upper-left starfield, matching planetary ring tilt)
+    if (u_ClassicClock > .5) {
         vec2 sc = vec2(v_UV.x * u_Resolution.x / u_Resolution.y, v_UV.y);
         vec2 org = vec2(0.165, 0.835) + u_Parallax * vec2(-0.003, -0.002);
         vec2 lp = sc - org;

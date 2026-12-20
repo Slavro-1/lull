@@ -30,13 +30,53 @@ void main() {
     vec2 uv = v_UV+(vec2(tooth,pool)-.5)*.0024 + (r-.5)*.72/u_Resolution;
     vec3 ink = texture(u_Pass3,uv).rgb;
     float wood = (grain-.5)*.16+(r.x-.5)*.12+(fibre-1.3)*.09;
-    float density = (.97*ink.x+.39*ink.y)*(1.+wood+.57*(tooth-.485));
+
+    // Built-in Wet Calligraphic Sumi Brushwork integrated into the handmade washi absorption model
+    float calligDensity = 0.0;
+    float sealMask = 0.0;
+    if (u_BuiltinClock > .5) {
+        vec2 cp = (p - vec2(0.0, 0.03)) / 0.22;
+        if (abs(cp.x) < 3.4 && abs(cp.y) < 1.35) {
+            float pres = mix(1.0, 0.65, u_ClockSubtle);
+            // Calm organic ma breathing space: thin background swirl without mutating flow/ink buffers
+            float boxFade = smoothstep(3.35, 2.25, abs(cp.x)) * smoothstep(1.32, 0.82, abs(cp.y));
+            float clearZone = exp(-dot(cp * vec2(0.42, 0.90), cp * vec2(0.42, 0.90))) * boxFade;
+            ink.xy *= mix(1.0, 0.14, clearZone * pres);
+            if (abs(cp.x) < 2.35 && abs(cp.y) < 0.85) {
+                vec2 bw = cp + vec2(tooth - 0.5, pool - 0.5) * 0.052;
+                float dBrush = fun_clock_time_d(bw, false, 1);
+                // Organic loaded-fude stroke modulation + dry-brush kozo fiber bleed
+                float brushW = 0.066 + 0.017 * sin(cp.x * 4.8 + cp.y * 3.4) + 0.012 * (tooth - 0.5);
+                float stroke = 1.0 - smoothstep(brushW - 0.020, brushW + 0.026, dBrush);
+                float bleed = exp(-max(0.0, dBrush - brushW) * 20.0) * 0.24 * (0.45 + 0.55 * grain);
+                float kasure = clamp(0.84 + 0.30 * (tooth - 0.45) + 0.14 * (fibre - 1.3), 0.55, 1.15);
+                calligDensity = (stroke * 1.55 * kasure + bleed) * pres;
+            }
+            // Restrained single vermilion artist hanko seal tucked to the lower-right of the brushwork
+            vec2 sp = cp - vec2(2.08, -0.34);
+            if (abs(sp.x) < 0.22 && abs(sp.y) < 0.22) {
+                float sAA = 0.012;
+                float dOut = fun_sd_rounded_box(sp, vec2(0.115, 0.115), 0.016);
+                float dIn = fun_sd_rounded_box(sp, vec2(0.072, 0.072), 0.008);
+                float dCross = min(abs(sp.x) - 0.012, abs(sp.y) - 0.012);
+                float rawSeal = max(1.0 - smoothstep(-sAA, sAA, max(dOut, -dIn)),
+                                    (1.0 - smoothstep(-sAA, sAA, max(dOut, dCross))) * 0.85);
+                sealMask = rawSeal * clamp(0.82 + 0.28 * (tooth - 0.45), 0.60, 1.0) * pres;
+            }
+        }
+    }
+
+    float density = (.97*ink.x+.39*ink.y)*(1.+wood+.57*(tooth-.485)) + calligDensity;
     float stain = smoothstep(.019,.082,density);
     float black = smoothstep(.32,1.45,density);
     vec3 carbon = mix(vec3(.016,.038,.064),vec3(.004,.006,.010),black);
     carbon *= .64+.67*shade+wood+tooth*.27;
     vec3 transmittance = exp(-pow(max(0.,density),1.3)*vec3(10.2,8.7,7.13));
     vec3 col = mix(carbon,sheet,transmittance);
+    if (sealMask > 0.001) {
+        vec3 cinnabar = vec3(0.66, 0.10, 0.07) * (0.82 + 0.34 * shade + 0.18 * tooth);
+        col = mix(col, cinnabar, sealMask * 0.90);
+    }
     // Granulated pigment banks build up on the advancing wet front.
     float lip = thread(ink.x+.4*ink.y-.115,1.8);
     col *= 1.-.25*lip*(.6+tooth);
@@ -58,8 +98,8 @@ void main() {
     col *= 1.+.34*exp(-abs(edge)*.41);
     col = mix(backing,col,smoothstep(-.9,.9,edge));
 
-    // Built-in Vermilion Hanko Chop & Sumi Colophon stamped directly into the washi paper
-    if (u_BuiltinClock > .5) {
+    // Classic Vermilion Hanko Chop & Sumi Colophon stamped directly into the washi paper
+    if (u_ClassicClock > .5) {
         float asp = u_Resolution.x / u_Resolution.y;
         vec2 sc = vec2(v_UV.x * asp, v_UV.y);
         vec2 org = vec2(asp - 0.115, 0.815);

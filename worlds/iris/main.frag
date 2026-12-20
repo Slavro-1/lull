@@ -106,6 +106,20 @@ vec3 barrel(vec2 p, float r, float a, float focus, float t) {
     col += metal*(3.2*gauss((r-385.)/1.7)+2.6*gauss((r-426.)/1.3)
            +3.7*gauss((r-456.)/1.4)+2.8*gauss((r-479.)/2.4));
     col += vec3(1.,.23,.053)*(.18+.77*light)*cover(abs(r-388.5)-1.3);
+    if (u_BuiltinClock > .5) {
+        // 12 stationary engraved champagne-white indices on the fixed inner bezel
+        float idxA = a + 1.5707963;
+        float stepA = tau / 12.0;
+        float modA = mod(idxA + stepA * 0.5, stepA) - stepA * 0.5;
+        float arcD = abs(modA) * r;
+        bool isCard = abs(sin(idxA * 2.0)) < 0.08;
+        float r0 = isCard ? 360.0 : 365.0;
+        float r1 = 380.0;
+        float hw = isCard ? 2.1 : 1.25;
+        float dIdx = max(arcD - hw, max(r0 - r, r - r1));
+        float mIdx = cover(dIdx);
+        col = mix(col, vec3(.94, .89, .78) * (.55 + .45 * light), mIdx * mix(.92, .62, u_ClockSubtle));
+    }
     vec2 uv = (r>424. ? turn(-focus)*p : p)/1024.+.5;
     vec2 dx = vec2(fwidth(p.x),0.)/1024.;
     float ink = textureGrad(u_PlateAlbedo,uv,dx,dx.yx).r;
@@ -134,10 +148,60 @@ void main() {
     vec3 col = vec3(.055,.082,.103)*matte*(.86+.24*fun_hash12(floor(p)));
     col *= (.12+.88*smoothstep(390.,620.,shadow))*(.27+.73*smoothstep(478.,509.,r));
     if (r<501.) {
-        vec3 body = barrel(p,r,a,.63*flux,t);
+        float focusAngle = (u_BuiltinClock > .5) ? 0.0 : .63*flux;
+        vec3 body = barrel(p,r,a,focusAngle,t);
         if (r<356.) {
             vec3 lens = aperture(p,r,a,opening,t);
             lens *= 1.-smoothstep(302.,328.,r);
+            if (u_BuiltinClock > .5) {
+                // Optical rangefinder reticle hands inside the lens, beneath coated glass reflections
+                vec2 q = vec2(p.x, -p.y);
+                float pres = mix(1.0, 0.65, u_ClockSubtle);
+                float hrP = fract((mod(u_Clock.x, 12.0) + u_Clock.y / 60.0) / 12.0);
+                float mnP = fract((u_Clock.y + u_Clock.z / 60.0) / 60.0);
+
+                // Calibrated reticle ring + 60 fine minute ticks + 12 cardinal/hour pips
+                float dRing = abs(r - 294.0) - 0.85;
+                float aUp = atan(q.x, q.y);
+                float mStep = tau / 60.0;
+                float kTick = round(aUp / mStep);
+                float mMod = aUp - kTick * mStep;
+                bool isHr = mod(abs(kTick), 5.0) < 0.5;
+                bool isCard = mod(abs(kTick), 15.0) < 0.5;
+                float dMinTick = max(abs(mMod) * r - (isCard ? 2.4 : (isHr ? 1.6 : 0.85)),
+                                     max((isCard ? 269.0 : (isHr ? 277.0 : 284.0)) - r, r - 294.0));
+                float mTrack = max(cover(dRing) * 0.28, cover(dMinTick) * (isHr ? 0.86 : 0.42));
+                vec3 reticleInk = vec3(0.92, 0.90, 0.84);
+                lens = mix(lens, reticleInk, mTrack * pres);
+
+                // Subtle cast shadow onto aperture blades behind the hands
+                vec2 qs = q - vec2(5.0, -7.0);
+                float dHrS = fun_clock_hand(qs, hrP, 182.0, 30.0, 8.6, 3.0);
+                float dMnS = fun_clock_hand(qs, mnP, 266.0, 42.0, 5.4, 1.8);
+                float shadowM = max(1.0 - smoothstep(-2.0, 14.0, dHrS), 1.0 - smoothstep(-2.0, 12.0, dMnS));
+                lens *= 1.0 - 0.56 * shadowM * pres;
+
+                // Hour hand: deep brushed bronze-gold optical rangefinder pointer
+                float dHr = fun_clock_hand(q, hrP, 182.0, 30.0, 8.4, 2.8);
+                float mHr = cover(dHr);
+                float mHrOutline = cover(dHr - 1.4) * (1.0 - mHr);
+                float hrCore = cover(dHr + 2.3);
+                vec3 goldHand = mix(vec3(0.72, 0.46, 0.14), vec3(0.96, 0.78, 0.42), 0.35 + 0.65 * hrCore);
+                lens = mix(lens, vec3(0.06, 0.05, 0.04), mHrOutline * 0.72 * pres);
+                lens = mix(lens, goldHand, mHr * 0.96 * pres);
+
+                // Minute hand: long razor-crisp silver-ivory rangefinder needle
+                float dMn = fun_clock_hand(q, mnP, 266.0, 42.0, 4.8, 1.5);
+                float mMn = cover(dMn);
+                vec3 ivoryHand = mix(vec3(0.76, 0.80, 0.84), vec3(0.98, 0.97, 0.94), cover(dMn + 1.3));
+                lens = mix(lens, ivoryHand, mMn * 0.96 * pres);
+
+                // Center anodized brass & sapphire-black reticle hub
+                float mCap = cover(r - 12.5);
+                float mCore = cover(r - 5.2);
+                lens = mix(lens, vec3(0.88, 0.70, 0.36), mCap * pres);
+                lens = mix(lens, vec3(0.06, 0.08, 0.11), mCore * pres);
+            }
             lens += glass(p,r,a,t);
             lens *= 1.-.94*smoothstep(322.,351.,r);
             lens += vec3(.2,.57,.7)*gauss((r-346.)/1.6)*sq(sin(a+.6));
@@ -146,8 +210,8 @@ void main() {
         col = mix(col,body,cover(r-494.));
     }
 
-    // Built-in Etched Optical Rangefinder Scale (upper-left matte atelier tabletop)
-    if (u_BuiltinClock > .5) {
+    // Classic Etched Optical Rangefinder Scale (upper-left matte atelier tabletop)
+    if (u_ClassicClock > .5) {
         vec2 sc = vec2(v_UV.x * u_Resolution.x / u_Resolution.y, v_UV.y);
         vec2 org = vec2(0.062, 0.868) + u_Parallax * vec2(-0.003, -0.002);
         vec2 lp = sc - org;

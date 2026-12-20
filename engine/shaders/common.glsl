@@ -48,7 +48,8 @@ layout(std140, binding = 0) uniform FunGlobals {
 #define u_SolarBz      (u_Cosmos.y)
 #define u_IssProx      (u_Cosmos.z)
 #define u_MeteorPeak   (u_Cosmos.w)
-#define u_BuiltinClock (u_ClockMeta.x)
+#define u_BuiltinClock (step(0.5, u_ClockMeta.x) * step(u_ClockMeta.x, 1.5))
+#define u_ClassicClock (step(1.5, u_ClockMeta.x))
 #define u_ClockPM      (u_ClockMeta.y)
 #define u_Clock24h     (u_ClockMeta.z)
 #define u_ClockSubtle  (u_ClockMeta.w)
@@ -135,8 +136,8 @@ float fun_arc(vec2 p, vec2 c, float r, float a0, float a1) {
 
 /* Crisp geometric sans numeral 0..9 in Y-up box [-0.30..0.30] x [-0.50..0.50]. */
 float fun_digit(vec2 p, int n) {
-    if (abs(p.x) > 0.52 || abs(p.y) > 0.72) return 1.0;
-    float d = 1.0;
+    if (abs(p.x) > 1.25 || abs(p.y) > 1.45) return 1.5;
+    float d = 1.5;
     const float PI = 3.14159265;
     if (n == 0) {
         vec2 q = vec2(p.x, max(abs(p.y) - 0.21, 0.0));

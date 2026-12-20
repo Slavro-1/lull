@@ -66,6 +66,37 @@ vec3 curtains(vec2 slope) {
                       + vec3(.133,.062,.282)*exp(-sq((h-.994)*16.));
         glow += spectral*(density*line*ray*veil);
     }
+
+    // Built-in Sculpted Magnetospheric Aurora Curtain Numerals (occluded by peaks & reflected in fjord!)
+    if (u_BuiltinClock > .5) {
+        vec2 ap = (slope - vec2(-0.02, 0.455)) / 0.135;
+        if (abs(ap.x) < 3.10 && abs(ap.y) < 1.35) {
+            float pres = mix(1.0, 0.62, u_ClockSubtle);
+            float boxFade = smoothstep(3.05, 2.10, abs(ap.x)) * smoothstep(1.30, 0.72, abs(ap.y));
+            // Smooth radial calm pocket — zero rectangular seam
+            float envBox = exp(-dot(ap * vec2(0.45, 0.95), ap * vec2(0.45, 0.95))) * boxFade;
+            glow *= 1.0 - 0.50 * envBox * pres;
+
+            vec2 wp = ap + vec2(0.032 * sin(ap.y * 4.4 + phase * 1.25),
+                                0.016 * cos(ap.x * 2.8 - phase * 0.9));
+            float d = fun_clock_time_d(wp, false, 1);
+            float core = 1.0 - smoothstep(0.038, 0.098, d);
+            float inner = 1.0 - smoothstep(0.012, 0.056, d);
+            // Vertical magnetic ion filaments climbing upward into a violet-magenta crown
+            float dUp = fun_clock_time_d(wp - vec2(0.0, 0.13), false, 1);
+            float upwardTrail = exp(-max(0.0, dUp - 0.03) * 10.5) * smoothstep(-0.35, 0.65, ap.y);
+            float halo = exp(-max(0.0, d - 0.03) * 11.5);
+            // Modulate strongly by live vertical aurora ray streaks so it IS made of curtains
+            float vFil = 0.50 + 0.65 * ray;
+            vec3 oxyGreen = vec3(0.06, 0.96, 0.46);
+            vec3 coreMint = vec3(0.64, 0.98, 0.86);
+            vec3 aurTime = (oxyGreen * (core * 0.50 + halo * 0.16)
+                          + coreMint * (inner * 0.30)
+                          + crown * (upwardTrail * 0.72 + halo * 0.12)) * vFil * pres * boxFade;
+            glow += aurTime * 0.50;
+        }
+    }
+
     return glow*2.91*ray*(1.+.16*storm);
 }
 
@@ -146,8 +177,8 @@ void main() {
     vec3 c = landscape(q,jitter);
     if(y>0.) c = c*vec3(.51,.59,.68)*exp(-y*2.5)+vec3(.0015,.003,.007);
 
-    // Built-in Polar Compass & Fjord Reflection Timepiece (lower-right dark water)
-    if (u_BuiltinClock > .5) {
+    // Classic Polar Compass & Fjord Reflection Timepiece (lower-right dark water)
+    if (u_ClassicClock > .5) {
         float asp = u_Resolution.x / u_Resolution.y;
         vec2 sc = vec2(v_UV.x * asp, v_UV.y);
         vec2 org = vec2(asp - 0.064, 0.145) + u_Parallax * vec2(-0.003, -0.002);

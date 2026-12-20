@@ -142,6 +142,39 @@ vec3 slate(vec2 p) {
         pool += caustic(p,i);
     }
     c += pool*(1.4+.57*pulse);
+
+    // Built-in Refracted Foreground Caustic Projection on the Obsidian Slate
+    if (u_BuiltinClock > .5) {
+        // Project onto open foreground slate ahead of the left prism, clear of bottom edge & orbs
+        vec2 cp = p - vec2(-1.62, -0.92);
+        vec2 q = vec2(cp.x, cp.y * 0.42) / 0.27;
+        if (abs(q.x) < 2.25 && abs(q.y) < 0.78) {
+            float pres = mix(1.0, 0.62, u_ClockSubtle);
+            float aa = max(0.032, 0.85 * fwidth(q.x));
+            float disp = 0.042;
+            float dR = fun_clock_time_d(q - vec2(disp, 0.008), false, 1);
+            float dG = fun_clock_time_d(q, false, 1);
+            float dB = fun_clock_time_d(q + vec2(disp, -0.008), false, 1);
+            float w = 0.056;
+            vec3 sharp = vec3(
+                1.0 - smoothstep(w - aa, w + aa, dR),
+                1.0 - smoothstep(w - aa, w + aa, dG),
+                1.0 - smoothstep(w - aa, w + aa, dB)
+            );
+            vec3 bloom = vec3(
+                exp(-max(0.0, dR - w) * 8.5),
+                exp(-max(0.0, dG - w) * 9.2),
+                exp(-max(0.0, dB - w) * 8.5)
+            );
+            float boxFade = smoothstep(2.25, 1.85, abs(q.x)) * smoothstep(0.78, 0.54, abs(q.y));
+            // Focused white-gold caustic core with real crimson/cyan spectral fringes
+            vec3 causticTime = sharp * vec3(1.18, 1.08, 0.94) * 1.15
+                             + bloom * vec3(0.46, 0.38, 0.34) * 0.42 * boxFade
+                             + max(vec3(0.0), sharp - vec3(sharp.g)) * vec3(1.15, 0.0, 1.25) * 0.75;
+            c += causticTime * (1.05 + 0.28 * pulse) * pres * boxFade;
+        }
+    }
+
     return c*(.6+.61*stone+.28*grain);
 }
 
@@ -313,8 +346,8 @@ void main() {
     vec3 rd = normalize(f*1.45+right*uv.x+up*uv.y);
     vec3 col = render(ro,rd);
 
-    // Built-in Refractive Crystal-Etched Spectral Timepiece (upper-left obsidian studio)
-    if (u_BuiltinClock > .5) {
+    // Classic Refractive Crystal-Etched Spectral Timepiece (upper-left obsidian studio)
+    if (u_ClassicClock > .5) {
         vec2 sc = vec2(v_UV.x * u_Resolution.x / u_Resolution.y, v_UV.y);
         vec2 org = vec2(0.064, 0.872) + u_Parallax * vec2(-0.003, -0.002);
         vec2 lp = sc - org;

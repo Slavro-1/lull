@@ -17,7 +17,8 @@ void main() {
     int rows = int(u_Resolution.y);
     int start = lane*rows/256;
     int end = (lane+1)*rows/256;
-    float slope = .377 + .019*sin(.074*u_Time) + .033*u_Parallax.y;
+    float baseSlope = (u_BuiltinClock > .5) ? .82 : .377;
+    float slope = baseSlope + .019*sin(.074*u_Time) + .033*u_Parallax.y;
     float high = -3.;
     vec2 stepSize = 4.2/u_Resolution;
     for (int y=start; y<end; ++y) {

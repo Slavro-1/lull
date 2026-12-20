@@ -110,6 +110,60 @@ vec3 silk(vec3 sky, vec2 p, float seed, float t, float heat) {
     }
     float knot = length(vec2(edge,band-60.));
     col += vec3(2.,1.,.32)*(cover(knot-3.)+bell(knot/8.)) * resolved;
+
+    // Built-in Equatorial Navigational Silk Dial stitched directly into the hero envelope
+    if (u_BuiltinClock > .5 && seed < 0.5 && z > 0.24) {
+        float lon = longitude + .097 * sin(t * .135 + seed);
+        vec2 dq = vec2(lon * 208.0, -(band - 10.0)); // Y-up on curved silk surface
+        float dr = length(dq);
+        if (dr < 122.0) {
+            float pres = mix(1.0, 0.68, u_ClockSubtle);
+            float hrP = fract((mod(u_Clock.x, 12.0) + u_Clock.y / 60.0) / 12.0);
+            float mnP = fract((u_Clock.y + u_Clock.z / 60.0) / 60.0);
+
+            // Warm backlit silk medallion inheriting panel fluting, seams & burner glow
+            float mFace = cover(dr - 108.0);
+            float dialGlow = max(burner, 0.72) * (0.48 + 0.56 * flame);
+            vec3 silkDial = vec3(0.92, 0.64, 0.34) * (light * 0.58 + dialGlow * 0.82) * (0.74 + 0.28 * lobe);
+            silkDial *= 1.0 - 0.22 * cover(edge - 1.6) * resolved;
+            col = mix(col, silkDial, mFace * 0.92 * pres);
+
+            // Stitched indigo compass track + double gilded piping rings
+            float mRingOuter = cover(abs(dr - 108.5) - 2.6);
+            float mRingTrack = cover(abs(dr - 99.0) - 5.2);
+            float mRingInner = cover(abs(dr - 93.0) - 1.6);
+            vec3 dialNavy = vec3(0.014, 0.022, 0.052) * (0.55 + 0.95 * light);
+            vec3 dialGilt = vec3(1.15, 0.76, 0.28) * (0.58 + 0.55 * light + 0.35 * flame);
+            col = mix(col, dialNavy, mRingTrack * 0.94 * pres);
+            col = mix(col, dialGilt, max(mRingOuter, mRingInner) * 0.95 * pres);
+
+            // 12 stitched gilded brass hour knots inside the indigo track
+            float aUp = atan(dq.x, dq.y);
+            float stepA = 2.0 * pi / 12.0;
+            float k = round(aUp / stepA);
+            float aK = k * stepA;
+            bool isCard = mod(abs(k), 3.0) < 0.5;
+            vec2 knotP = vec2(sin(aK), cos(aK)) * 84.0;
+            float dKnot = length(dq - knotP) - (isCard ? 4.8 : 3.0);
+            col = mix(col, dialNavy, cover(dKnot - 1.6) * 0.84 * pres);
+            col = mix(col, dialGilt, cover(dKnot) * 0.96 * pres);
+
+            // Hour hand: bold stitched deep-indigo navigational spear with gilt spine
+            float dHr = fun_clock_hand(dq, hrP, 55.0, 13.0, 7.8, 3.0);
+            col = mix(col, dialNavy, cover(dHr) * 0.97 * pres);
+            col = mix(col, dialGilt, cover(dHr + 3.0) * 0.80 * pres);
+
+            // Minute hand: long slender indigo & gilt celestial lance
+            float dMn = fun_clock_hand(dq, mnP, 82.0, 17.0, 5.2, 1.9);
+            col = mix(col, dialNavy, cover(dMn) * 0.97 * pres);
+            col = mix(col, dialGilt, cover(dMn + 2.0) * 0.82 * pres);
+
+            // Center brass compass rosette pivot
+            col = mix(col, dialGilt, cover(dr - 9.5) * 0.96 * pres);
+            col = mix(col, dialNavy, cover(dr - 4.4) * 0.96 * pres);
+        }
+    }
+
     col *= .93+.14*fun_noise2(p*.37);
     return mix(sky,col,strength);
 }
@@ -166,8 +220,8 @@ void main() {
     float center = clamp((u_Resolution.x/u_Resolution.y-1.)*260.,0.,207.);
     col = vessel(col,p,vec2(center,-149.),1.,.37,t);
 
-    // Built-in Gilded Airship Flight Plaque (upper-right starry twilight sky)
-    if (u_BuiltinClock > .5) {
+    // Classic Gilded Airship Flight Plaque (upper-right starry twilight sky)
+    if (u_ClassicClock > .5) {
         float asp = u_Resolution.x / u_Resolution.y;
         vec2 sc = vec2(v_UV.x * asp, v_UV.y);
         vec2 sway = vec2(0.0025 * sin(t * 0.35), 0.0018 * cos(t * 0.28));

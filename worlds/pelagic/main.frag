@@ -134,6 +134,33 @@ vec3 ocean(vec3 ro, vec3 rd) {
     vec3 depth = tint(vec3(.001,.004,.015),vec3(.003,.021,.039),vec3(.001,.034,.077));
     vec3 thru = tint(vec3(.003,.061,.098),vec3(.011,.158,.134),vec3(.008,.38,.347));
     vec3 body = depth*(.6+.62*crest)+thru*scatter*(.57+1.15*max(0.,dot(-n,lamp)));
+
+    // Built-in Bioluminescent Noctiluca Plankton Shoal glowing beneath the swells
+    if (u_BuiltinClock > .5) {
+        vec2 rel = p.xz - ro.xz;
+        // Anchor ahead of the moving camera beside the moonlight path, gracefully perspective-balanced
+        vec2 sp = rel - vec2(0.76, 6.2);
+        vec2 qs = vec2(sp.x, sp.y * 0.36) / 0.72;
+        if (abs(qs.x) < 3.00 && abs(qs.y) < 1.35) {
+            float pres = mix(1.0, 0.62, u_ClockSubtle);
+            float boxFade = smoothstep(2.95, 2.05, abs(qs.x)) * smoothstep(1.30, 0.75, abs(qs.y));
+            // Bounded low-frequency swell refraction keeps digits legible while alive in the sea
+            vec2 refr = clamp(n.xz, vec2(-0.28), vec2(0.28)) * 0.11
+                      + vec2(0.022 * sin(u_Time * 0.45 + sp.y * 1.1),
+                             0.016 * cos(u_Time * 0.38 + sp.x * 1.1));
+            float dS = fun_clock_time_d(qs + refr, false, 1);
+            float core = 1.0 - smoothstep(0.040, 0.095, dS);
+            float halo = exp(-max(0.0, dS - 0.03) * 12.5);
+            // Organic stippled bioluminescent plankton shoal texture (no flat solid rectangle!)
+            float cloud = 0.60 + 0.48 * fun_fbm(sp * 3.2 + vec2(0.0, -u_Time * 0.18));
+            float sparkle = smoothstep(0.60, 0.94, fun_noise2(sp * 22.0 + vec2(u_Time * 0.18, -u_Time * 0.32)));
+            float crestAtten = 1.0 - 0.34 * crest;
+            vec3 bioCol = mix(vec3(0.04, 0.74, 0.92), vec3(0.62, 0.99, 0.96), core * 0.58 + sparkle * 0.42);
+            float dayBoost = mix(1.0, 1.45, cycle.y);
+            body += bioCol * (core * 0.74 * cloud + halo * 0.18 * cloud + core * sparkle * 0.48) * crestAtten * dayBoost * pres * boxFade;
+        }
+    }
+
     vec3 color = mix(body,reflected,fresnel);
     // Unresolved capillary waves broaden the glitter at distance.
     float lobe = dot(n,normalize(lamp-rd));
@@ -167,8 +194,8 @@ void main() {
         for (int i=0;i<4;i++)
             color += .25*ocean(ro,normalize(vec3(q+offsets[i]/u_Resolution.y,1.08)));
     }
-    // Built-in Nautical Sextant Chronometer (upper-left sky above ocean horizon)
-    if (u_BuiltinClock > .5) {
+    // Classic Nautical Sextant Chronometer (upper-left sky above ocean horizon)
+    if (u_ClassicClock > .5) {
         vec2 sc = vec2(v_UV.x * u_Resolution.x / u_Resolution.y, v_UV.y);
         vec2 org = vec2(0.068, 0.872) + u_Parallax * vec2(-0.004, -0.002);
         vec2 lp = sc - org;

@@ -452,7 +452,8 @@ static void fill_engine_globals(LullEngine *e, FunGlobalsUBO *g, int w, int h,
     g->date[1] = e->sys.month;
     g->date[2] = e->sys.day;
     g->date[3] = e->sys.weekday;
-    g->clock_meta[0] = e->ctrl.clock_mode == FUN_CLOCK_MODE_BUILTIN;
+    g->clock_meta[0] = e->ctrl.clock_mode == FUN_CLOCK_MODE_BUILTIN ? 1.0f
+                     : e->ctrl.clock_mode == FUN_CLOCK_MODE_CLASSIC ? 2.0f : 0.0f;
     g->clock_meta[1] = e->sys.hour >= 12;
     g->clock_meta[2] = e->ctrl.clock_24h;
     g->clock_meta[3] = e->ctrl.clock_subtle;
@@ -504,7 +505,8 @@ static void update_clock_luma(LullEngine *e, const FunWorldMeta *wm) {
     e->media_luma_bl += blend * (fun_pipeline_sample_luma(&e->pipe, 0.14f, 0.88f) - e->media_luma_bl);
     e->media_luma_br += blend * (fun_pipeline_sample_luma(&e->pipe, 0.86f, 0.88f) - e->media_luma_br);
     e->last_luma_frame = e->pipe.frame_index ? e->pipe.frame_index : 1;
-    if (!e->hud || e->ctrl.clock_mode != FUN_CLOCK_MODE_CLASSIC || e->ctrl.zen_mode) return;
+    if (!e->hud || e->ctrl.zen_mode || e->ctrl.clock_mode != FUN_CLOCK_MODE_CLASSIC ||
+        !wm || wm->clock_zone != FUN_CLOCK_DIEGETIC) return;
     FunClockStyle style = hud_resolve_clock_style(&e->ctrl, wm);
     FunClockZone zone = hud_resolve_clock_zone(&e->ctrl, wm);
     float lx = (zone == FUN_CLOCK_TOP_RIGHT || zone == FUN_CLOCK_BOTTOM_RIGHT) ? 0.85f

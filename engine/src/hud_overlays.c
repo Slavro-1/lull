@@ -726,7 +726,8 @@ void fun_hud_render(FunHUD *hud, FunPipeline *pipe, FunWorldCatalog *cat, int cu
 
     FunClockStyle eff_clk_style = hud_resolve_clock_style(ctrl, wm);
     FunClockZone clk_zone = hud_resolve_clock_zone(ctrl, wm);
-    bool clock_visible = (ctrl->clock_mode == FUN_CLOCK_MODE_CLASSIC) && sys;
+    bool clock_visible = (ctrl->clock_mode == FUN_CLOCK_MODE_CLASSIC) && sys && wm &&
+                         (wm->clock_zone == FUN_CLOCK_DIEGETIC);
 
     /* Low-frequency (~2-3 Hz) luminance probe behind clock & media pill (only marks dirty if ink shifts!) */
     if ((clock_visible || media_eligible) &&

@@ -99,11 +99,116 @@ vec3 jelly(vec2 p, float t, float seed, float px, float still) {
     return c;
 }
 
+// Dedicated aboral polar-view ctenophore anatomy for the hero swimmer in Built-in mode.
+// Keeps translation, gentle breathing pulse, spectral palette, tissue translucency & trailing filaments,
+// while locking its 12 radial comb canals upright so time reads instantaneously.
+vec3 polarJelly(vec2 p, float t, float seed, float px, float still) {
+    vec3 c = vec3(0.);
+    float pres = mix(1.0, 0.68, u_ClockSubtle);
+    float pulse = sin(t * .83 + seed);
+    float flex = .14 * sin(t * .52 + seed);
+
+    // Delicate peripheral fishing threads drifting down below the circular bell
+    float trail = -.68 - p.y;
+    if (trail > 0. && trail < 3.4) {
+        for (int i = 0; i < 2; ++i) {
+            float side = i == 0 ? -1. : 1.;
+            float f = seed + 2.7 * side;
+            float a = 3.1 * trail - t * .62 + f;
+            float x = side * (.34 + .12 * trail) + trail * (.11 * sin(a * .57) + .08 * sin(a) + flex);
+            float dx = p.x - x;
+            float w = .0048 + px;
+            float thread = soft(dx / w) * .005 / w + .075 * soft(dx / .030);
+            float mask = smoothstep(0., .28, trail) * (1. - smoothstep(1.1, 2.9 + .4 * side, trail));
+            c += vec3(.16, .60, .92) * mask * thread * (.55 + .45 * sin(a * 1.3 + 1.6 * trail));
+        }
+    }
+
+    vec2 bp = p / (1.0 + 0.022 * pulse);
+    float r = length(bp);
+    float d = r - 1.0;
+    float aa = max(.0038, px * 1.45);
+    vec3 aqua = vec3(.11, .73, .94);
+    float rim = soft(d / aa) * (.0042 / aa) + .28 * soft(d / .028);
+    c += aqua * (rim * (.52 + .36 * sin(7. * bp.x + 4. * bp.y + seed)) + .024 * soft(d / .16));
+
+    if (d < 0.06) {
+        float z = sqrt(max(0., 1. - min(r * r, 1.0)));
+        float aUp = atan(bp.x, bp.y); // 0 at 12 o'clock, clockwise
+        vec3 body = vec3(0.);
+
+        // Translucent gelatinous bell veil & radial concentric tissue folds
+        float veins = sin(44. * r + 2.2 * sin(6. * aUp + t * .42));
+        body += aqua * (.032 + .115 * pow(1. - z, 2.2) * (1. + .36 * veins));
+        body += vec3(.24, .18, .48) * .16 * soft(r * 1.55);
+
+        // 12 radial comb-row meridians terminating at 12 bioluminescent peripheral light organs
+        float step12 = TAU / 12.0;
+        float k = round(aUp / step12);
+        float aK = k * step12;
+        float dAng = abs(aUp - aK) * max(r, 0.08);
+        bool is12 = abs(k) < 0.5;
+        bool isCard = mod(abs(k), 3.0) < 0.5;
+
+        // Subtle iridescent cilia paddles travelling outward along all 12 faint meridians
+        float ciliaWave = .5 + .5 * cos(r * 28.0 - t * 2.2 + aK * 2.0);
+        vec3 irid = spectrum(r * 5.0 - t * 0.75 + aK * 2.0);
+        float radialLine = soft(dAng / (.011 + px)) * smoothstep(0.14, 0.25, r) * (1. - smoothstep(0.82, 0.94, r));
+        body += mix(aqua, irid, u_Param0.y * 0.75) * radialLine * (.18 + .26 * ciliaWave);
+
+        // 12 glowing peripheral statocyst light organs (12 o'clock golden-amber beacon)
+        vec2 orgP = vec2(sin(aK), cos(aK)) * 0.855;
+        float dOrg = length(bp - orgP);
+        float orgRad = is12 ? 0.056 : (isCard ? 0.042 : 0.028);
+        float mOrg = 1.0 - smoothstep(orgRad - aa * 1.6, orgRad + aa * 1.6, dOrg);
+        float gOrg = exp(-dOrg * dOrg * (isCard ? 160.0 : 320.0));
+        vec3 orgCol = is12 ? vec3(1.15, 0.68, 0.26) : (isCard ? vec3(0.76, 0.96, 1.05) : vec3(0.32, 0.82, 0.98));
+        body += orgCol * (mOrg * 0.92 + gOrg * 0.44) * pres;
+
+        // Two luminous active radial canals indicating Hour & Minute
+        float hrP = fract((mod(u_Clock.x, 12.0) + u_Clock.y / 60.0) / 12.0);
+        float mnP = fract((u_Clock.y + u_Clock.z / 60.0) / 60.0);
+
+        // Hour canal: warm magenta-gold bioluminescent primary meridian
+        float dHr = fun_clock_hand(bp, hrP, 0.55, 0.09, 0.054, 0.024);
+        float mHr = 1.0 - smoothstep(-aa * 1.4, aa * 1.4, dHr);
+        float gHr = exp(-max(0.0, dHr) * 14.0);
+        float hrWave = 0.78 + 0.28 * cos(r * 22.0 - t * 2.4);
+        vec3 hrCol = mix(vec3(1.05, 0.42, 0.72), vec3(1.18, 0.84, 0.44), smoothstep(0.0, 0.55, r));
+        body += hrCol * (mHr * 0.96 * hrWave + gHr * 0.46) * pres;
+
+        // Minute canal: long razor-bright cyan-diamond bioluminescent comb meridian
+        float dMn = fun_clock_hand(bp, mnP, 0.82, 0.12, 0.036, 0.015);
+        float mMn = 1.0 - smoothstep(-aa * 1.4, aa * 1.4, dMn);
+        float gMn = exp(-max(0.0, dMn) * 18.0);
+        float mnWave = 0.82 + 0.24 * cos(r * 28.0 - t * 3.1);
+        vec3 mnCol = mix(vec3(0.28, 0.96, 1.00), vec3(0.92, 0.99, 1.00), mMn * 0.75);
+        body += mnCol * (mMn * 0.98 * mnWave + gMn * 0.44) * pres;
+
+        // Central translucent statocyst nucleus
+        float mCore = 1.0 - smoothstep(0.088 - aa * 1.5, 0.088 + aa * 1.5, r);
+        float mInner = 1.0 - smoothstep(0.038 - aa * 1.5, 0.038 + aa * 1.5, r);
+        body = mix(body, vec3(0.45, 0.92, 1.00) * 1.05, mCore * 0.88 * pres);
+        body = mix(body, vec3(1.00, 0.96, 0.88), mInner * 0.95 * pres);
+
+        if (u_TouchEnergy > .001) {
+            body += body * vec3(.17, .62, .51) * shimmer * (.7 + .3 * cos(14. * r - 5. * t));
+        }
+        c += body * smoothstep(-aa * 2.0, aa * 3.0, -d);
+    }
+    return c;
+}
+
 vec3 swimmer(vec2 p, vec2 center, float size, float roll, float seed, float t, float px) {
     float tide = u_Tide;
     float still = smoothstep(.06,.96,u_Stillness);
     center += vec2(.047*sin(.27*t+seed)+.046*tide,
                    .066*sin(.33*t+seed*3.)+.081*tide);
+    if (u_BuiltinClock > .5 && abs(seed - 5.0) < 0.1) {
+        vec2 q = (p - center) / (size * 1.12);
+        if (abs(q.x) > 1.8 || q.y > 1.4 || q.y < -4.2) return vec3(0.);
+        return polarJelly(q, t, seed, px / (size * 1.12), still);
+    }
     roll += .083*sin(.41*t+seed)+.12*tide;
     vec2 q = (p-center)/size;
     q = mat2(cos(roll),sin(roll),-sin(roll),cos(roll))*q;
@@ -150,8 +255,8 @@ void main() {
     c += .73*swimmer(p,vec2(-.427,-.115),.144,.39,2.,t,px);
     c += swimmer(p,vec2(.209,.093),.237,-.53,5.,t,px);
 
-    // Built-in Bioluminescent Abyssal Comb-Ring Timepiece (upper-left deep ocean)
-    if (u_BuiltinClock > .5) {
+    // Classic Bioluminescent Abyssal Comb-Ring Timepiece (upper-left deep ocean)
+    if (u_ClassicClock > .5) {
         vec2 sc = vec2(v_UV.x * u_Resolution.x / u_Resolution.y, v_UV.y);
         vec2 drift = vec2(0.002 * sin(t * 0.42), 0.0025 * cos(t * 0.35));
         vec2 org = vec2(0.140, 0.832) + drift + u_Parallax * vec2(-0.004, -0.002);

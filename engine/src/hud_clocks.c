@@ -460,7 +460,10 @@ void hud_clock_hud(FunHUD *hud, const FunStudioControls *ctrl, const FunLiveStat
 void fun_hud_render_secondary_clock(FunHUD *hud, FunPipeline *pipe, const FunWorldMeta *wm,
                                     const FunLiveState *sys, const FunStudioControls *ctrl, double dt) {
     if (!hud || !pipe || !sys || !ctrl || ctrl->zen_mode) return;
+    /* Classic Cairo overlay only runs on the 6 original architectural/horological worlds;
+       the other 18 worlds render their GPU-baked Classic shader clock natively. */
     if (ctrl->clock_mode != FUN_CLOCK_MODE_CLASSIC) return;
+    if (!wm || wm->clock_zone != FUN_CLOCK_DIEGETIC) return;
     FunClockStyle style = hud_resolve_clock_style(ctrl, wm);
     FunClockZone zone = hud_resolve_clock_zone(ctrl, wm);
     if (sys->second != hud->last_orbital_sec_int) {

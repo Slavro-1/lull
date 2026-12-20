@@ -127,11 +127,14 @@ vec3 compositeOil(vec2 p, vec3 under) {
 }
 
 void main() {
-    slope = .377 + .019*sin(.074*u_Time) + .033*u_Parallax.y;
+    float baseSlope = (u_BuiltinClock > .5) ? .82 : .377;
+    slope = baseSlope + .019*sin(.074*u_Time) + .033*u_Parallax.y;
     heat = u_Param0.z*(1.+.21*u_AudioActive*u_Energy);
-    float scale = max(3.04/u_Resolution.y,5.12/u_Resolution.x);
+    float scale = (u_BuiltinClock > .5)
+        ? max(3.68/u_Resolution.y, 5.50/u_Resolution.x)
+        : max(3.04/u_Resolution.y, 5.12/u_Resolution.x);
     vec2 p = (v_UV-.5)*u_Resolution*scale;
-    p.y = p.y*sqrt(1.+slope*slope)+.272;
+    p.y = p.y*sqrt(1.+slope*slope) + ((u_BuiltinClock > .5) ? .06 : .272);
     aa = scale*.66;
     float z = sqrt(max(0.,outer*outer-p.x*p.x));
     float opening = sqrt(max(0.,inner*inner-p.x*p.x));
@@ -154,8 +157,8 @@ void main() {
     vec2 dx = vec2(.28,.21)*scale;
     col = .5*(compositeOil(p+dx,col)+compositeOil(p-dx,col));
 
-    // Built-in Turned Bronze Laboratory Induction Gauge (upper-left studio backdrop)
-    if (u_BuiltinClock > .5) {
+    // Classic Turned Bronze Laboratory Induction Gauge (upper-left studio backdrop)
+    if (u_ClassicClock > .5) {
         vec2 sc = vec2(v_UV.x * u_Resolution.x / u_Resolution.y, v_UV.y);
         vec2 org = vec2(0.140, 0.832) + u_Parallax * vec2(-0.003, -0.002);
         vec2 lp = sc - org;

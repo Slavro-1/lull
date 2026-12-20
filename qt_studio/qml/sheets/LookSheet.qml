@@ -223,11 +223,66 @@ Item {
                         renderType: Text.NativeRendering
                     }
 
-                    /* Curated 6-Face Classic Overlay Grid & Placement Pad */
+                    /* Classic GPU-Baked Card (for the 18 worlds with native baked Classic clocks) */
+                    Rectangle {
+                        width: parent.width
+                        height: classicBakedRow.implicitHeight + 22
+                        radius: 14
+                        visible: sheet.curClockMode === "classic" && !studio.activeWorldIsDiegetic
+                        color: Qt.rgba(1.0, 0.98, 0.94, 0.05)
+                        border.width: 1
+                        border.color: Qt.rgba(1.0, 0.97, 0.91, 0.16)
+
+                        RowLayout {
+                            id: classicBakedRow
+                            anchors.fill: parent
+                            anchors.margins: 11
+                            spacing: 10
+
+                            Rectangle {
+                                implicitWidth: 32
+                                implicitHeight: 32
+                                radius: 10
+                                color: Qt.rgba(1.0, 0.98, 0.94, 0.08)
+                                border.width: 1
+                                border.color: Qt.rgba(1.0, 0.97, 0.91, 0.18)
+                                DockIcon {
+                                    anchors.centerIn: parent
+                                    iconName: "clock"
+                                    iconSize: 16
+                                    iconColor: "#FFFBF2"
+                                }
+                            }
+
+                            Column {
+                                Layout.fillWidth: true
+                                spacing: 2
+                                Text {
+                                    text: "Classic themed timepiece"
+                                    color: "#FFFBF2"
+                                    font.pixelSize: 13
+                                    font.weight: Font.DemiBold
+                                    elide: Text.ElideRight
+                                    width: parent.width
+                                    renderType: Text.NativeRendering
+                                }
+                                Text {
+                                    text: "Clean corner readout styled for " + studio.activeWorldName
+                                    color: Qt.rgba(0.84, 0.85, 0.88, 0.72)
+                                    font.pixelSize: 11
+                                    elide: Text.ElideRight
+                                    width: parent.width
+                                    renderType: Text.NativeRendering
+                                }
+                            }
+                        }
+                    }
+
+                    /* Curated 6-Face Classic Overlay Grid (for the 6 architectural worlds in Classic mode) */
                     Column {
                         width: parent.width
                         spacing: 10
-                        visible: sheet.curClockMode === "classic"
+                        visible: sheet.curClockMode === "classic" && studio.activeWorldIsDiegetic
 
                         Grid {
                             width: parent.width
