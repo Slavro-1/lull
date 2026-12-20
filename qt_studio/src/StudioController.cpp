@@ -264,6 +264,9 @@ bool StudioController::startBridgeAndLoadSync() {
     } else {
         m_showWelcome = !m_settings.value(QStringLiteral("onboarding_completed"), true).toBool();
     }
+    if (m_showWelcome) {
+        m_activeSheet = QStringLiteral("tour");
+    }
     return true;
 }
 
@@ -696,10 +699,13 @@ QString StudioController::effectiveClockZone() const {
 
 void StudioController::setActiveSheet(const QString &name) {
     if (name == m_activeSheet) return;
+    if (m_activeSheet == QStringLiteral("tour") && name != QStringLiteral("tour")) {
+        dismissWelcome();
+    }
     if (m_zenMode && !name.isEmpty()) setZenMode(false);
     m_activeSheet = name;
-    if (!name.isEmpty()) dismissWelcome();
-    if (name == QStringLiteral("settings")) refreshDesktopState();
+    if (!name.isEmpty() && name != QStringLiteral("tour")) dismissWelcome();
+    if (name == QStringLiteral("settings") || name == QStringLiteral("tour")) refreshDesktopState();
     if (m_canvas) {
         m_canvas->applyLab(m_activeSheet == QStringLiteral("lab"), m_labSplitAb, static_cast<float>(m_labSplitX));
     }
@@ -1003,7 +1009,8 @@ bool StudioController::mediaVisible() const {
     if (m_zenMode || m_activeSheet == QStringLiteral("worlds") ||
         m_activeSheet == QStringLiteral("settings") ||
         m_activeSheet == QStringLiteral("palette") ||
-        m_activeSheet == QStringLiteral("shortcuts")) {
+        m_activeSheet == QStringLiteral("shortcuts") ||
+        m_activeSheet == QStringLiteral("tour")) {
         return false;
     }
     const QString mode = m_settings.value(QStringLiteral("media_mode"), QStringLiteral("playing")).toString();

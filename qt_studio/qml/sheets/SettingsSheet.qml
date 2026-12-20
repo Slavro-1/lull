@@ -687,6 +687,20 @@ Item {
                                     Column {
                                         Layout.fillWidth: true
                                         spacing: 2
+                                        Text { text: "Welcome tour"; color: "#FFFBF2"; font.pixelSize: 14; font.weight: Font.Medium; renderType: Text.NativeRendering }
+                                        Text { text: "Replay the interactive 4-step Lull Studio walkthrough"; color: Qt.rgba(0.84, 0.85, 0.88, 0.68); font.pixelSize: 12; renderType: Text.NativeRendering }
+                                    }
+                                    GlassButton { text: "Start Tour"; compact: true; subtle: true; onClicked: studio.setActiveSheet("tour") }
+                                }
+
+                                Rectangle { width: parent.width; height: 1; color: Qt.rgba(1.0, 0.97, 0.91, 0.08) }
+
+                                RowLayout {
+                                    width: parent.width
+                                    spacing: 10
+                                    Column {
+                                        Layout.fillWidth: true
+                                        spacing: 2
                                         Text { text: "Keyboard shortcuts"; color: "#FFFBF2"; font.pixelSize: 14; font.weight: Font.Medium; renderType: Text.NativeRendering }
                                         Text { text: "View all navigation, sheet, and canvas keys"; color: Qt.rgba(0.84, 0.85, 0.88, 0.68); font.pixelSize: 12; renderType: Text.NativeRendering }
                                     }

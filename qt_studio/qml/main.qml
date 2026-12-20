@@ -22,20 +22,29 @@ Window {
     readonly property bool hideRestingHandle: Boolean(studio.settings.hide_resting_handle)
     readonly property bool reducedTrans: Boolean(studio.settings.reduced_transparency)
     readonly property bool anySheetOpen: studio.activeSheet.length > 0
-    readonly property bool pointerOverChrome: dockHovered || worldsSheet.hovered || soundSheet.hovered
-        || lookSheet.hovered || settingsSheet.hovered || labSheet.hovered || paletteSheet.hovered || shortcutsSheet.hovered
+    readonly property bool pointerOverChrome: (dockShell.visible && dockHovered)
+        || (worldsSheet.visible && worldsSheet.hovered)
+        || (soundSheet.visible && soundSheet.hovered)
+        || (lookSheet.visible && lookSheet.hovered)
+        || (settingsSheet.visible && settingsSheet.hovered)
+        || (labSheet.visible && labSheet.hovered)
+        || (paletteSheet.visible && paletteSheet.hovered)
+        || (shortcutsSheet.visible && shortcutsSheet.hovered)
+        || (tourSheet.visible && tourSheet.hovered)
 
     readonly property bool shouldShowDock: !studio.zenMode
         && studio.activeSheet !== "worlds"
         && studio.activeSheet !== "settings"
         && studio.activeSheet !== "palette"
         && studio.activeSheet !== "shortcuts"
+        && studio.activeSheet !== "tour"
         && (dockAwake || alwaysShowDock || anySheetOpen)
 
     readonly property bool shouldShowWhisper: !studio.zenMode
         && studio.activeSheet !== "settings"
         && studio.activeSheet !== "palette"
         && studio.activeSheet !== "shortcuts"
+        && studio.activeSheet !== "tour"
         && (dockAwake || alwaysShowDock || anySheetOpen)
 
     readonly property bool anyGlassVisible: dockSpring.value > 0.01
@@ -47,10 +56,10 @@ Window {
         || labSheet.visible
         || paletteSheet.visible
         || shortcutsSheet.visible
+        || tourSheet.visible
         || mediaSpring.value > 0.01
         || toastSpring.value > 0.01
         || metricsSpring.value > 0.01
-        || studio.showWelcome
 
     readonly property real handleOpacity: (!studio.zenMode && !anySheetOpen && !hideRestingHandle && !alwaysShowDock)
         ? (1.0 - Math.min(1.0, dockSpring.value * 1.6))
@@ -230,8 +239,14 @@ Window {
     }
 
     MouseArea {
+        id: canvasMouse
         anchors.fill: parent
         acceptedButtons: Qt.LeftButton
+        hoverEnabled: true
+        property real lastWakeX: -999
+        property real lastWakeY: -999
+
+        onEntered: win.wakeDock()
         onPressed: function(mouse) {
             win.wakeDock()
             if (win.anySheetOpen) {
@@ -244,6 +259,14 @@ Window {
             }
         }
         onPositionChanged: function(mouse) {
+            if (Math.abs(mouse.x - lastWakeX) + Math.abs(mouse.y - lastWakeY) >= 1.5) {
+                lastWakeX = mouse.x
+                lastWakeY = mouse.y
+                win.wakeDock()
+                if (win.width > 0 && win.height > 0) {
+                    lullCanvas.setPointerNorm(mouse.x / win.width, mouse.y / win.height)
+                }
+            }
             if (pressed && !win.anySheetOpen && Boolean(studio.settings.touch_canvas !== undefined ? studio.settings.touch_canvas : true)) {
                 lullCanvas.touchCanvas(mouse.x / Math.max(1, win.width), mouse.y / Math.max(1, win.height), 0.55, true)
             }
@@ -442,67 +465,7 @@ Window {
     }
 
     /* =========================================================================
-       6. Non-Intrusive First-Run Welcome Whisper (only on first run or --tour)
-       ========================================================================= */
-    Item {
-        id: welcomePill
-        width: Math.min(win.width - 48, welcomeRow.implicitWidth + 32)
-        height: 62
-        x: Math.round((win.width - width) * 0.5)
-        y: win.height - height - 88
-        visible: studio.showWelcome && !studio.zenMode && !win.anySheetOpen
-
-        LiquidGlass {
-            anchors.fill: parent
-            blurSource: sharedBlurTex
-            sharpSource: sharpSceneTex
-            sceneWidth: win.width
-            sceneHeight: win.height
-            originX: welcomePill.x
-            originY: welcomePill.y
-            glassRadius: 20
-            shadowPad: 44
-            tintColor: Qt.rgba(0.063, 0.078, 0.110, 0.62)
-            refractStrength: 4.0
-            reducedTransparency: win.reducedTrans
-        }
-
-        RowLayout {
-            id: welcomeRow
-            anchors.fill: parent
-            anchors.leftMargin: 16
-            anchors.rightMargin: 14
-            spacing: 12
-
-            Column {
-                spacing: 2
-                Text { text: "Welcome to Lull"; color: "#FFFBF2"; font.pixelSize: 14; font.weight: Font.DemiBold; renderType: Text.NativeRendering }
-                Text { text: "24 living worlds & gentle soundscapes. Move the pointer anytime for controls."; color: "#D5D7DF"; font.pixelSize: 12; renderType: Text.NativeRendering }
-            }
-
-            GlassButton {
-                text: "Explore Worlds"
-                compact: true
-                accent: true
-                onClicked: { studio.dismissWelcome(); studio.setActiveSheet("worlds") }
-            }
-            GlassButton {
-                text: "Play Sound"
-                compact: true
-                subtle: true
-                onClicked: { studio.dismissWelcome(); studio.setSetting("sound_enabled", true) }
-            }
-            GlassButton {
-                text: "×"
-                compact: true
-                horizontalPadding: 10
-                onClicked: studio.dismissWelcome()
-            }
-        }
-    }
-
-    /* =========================================================================
-       7. Calm Stationary Bottom Resting Handle (morphs seamlessly into dock!)
+       6. Calm Stationary Bottom Resting Handle (morphs seamlessly into dock!)
        ========================================================================= */
     Item {
         id: restingHandleArea
@@ -571,6 +534,7 @@ Window {
             onHoveredChanged: {
                 win.dockHovered = hovered
                 if (hovered) win.wakeDock()
+                else idleHideTimer.restart()
             }
         }
 
@@ -724,6 +688,16 @@ Window {
         sceneWidth: win.width
         sceneHeight: win.height
         isOpen: studio.activeSheet === "shortcuts"
+        reducedTransparency: win.reducedTrans
+    }
+
+    TourSheet {
+        id: tourSheet
+        blurSource: sharedBlurTex
+        sharpSource: sharpSceneTex
+        sceneWidth: win.width
+        sceneHeight: win.height
+        isOpen: studio.activeSheet === "tour"
         reducedTransparency: win.reducedTrans
     }
 

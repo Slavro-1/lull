@@ -50,6 +50,7 @@ qt_studio/qml/sheets/SettingsSheet.qml	lib/lull/qt_studio/qml/sheets/SettingsShe
 qt_studio/qml/sheets/LabSheet.qml	lib/lull/qt_studio/qml/sheets/LabSheet.qml
 qt_studio/qml/sheets/PaletteSheet.qml	lib/lull/qt_studio/qml/sheets/PaletteSheet.qml
 qt_studio/qml/sheets/ShortcutsSheet.qml	lib/lull/qt_studio/qml/sheets/ShortcutsSheet.qml
+qt_studio/qml/sheets/TourSheet.qml	lib/lull/qt_studio/qml/sheets/TourSheet.qml
 engine/ui_theme.toml	lib/lull/engine/ui_theme.toml
 engine/shaders/common.glsl	lib/lull/engine/shaders/common.glsl
 engine/shaders/composite.frag	lib/lull/engine/shaders/composite.frag

@@ -48,6 +48,7 @@ Item {
             { title: "Resume Auto-Idle",         sub: "Re-arm automatic screensaver watcher",               arg: "cmd:snooze_off" },
             { title: "Start Screensaver Now",    sub: "Launch fullscreen Lull screensaver",                 arg: "cmd:saver" },
             { title: "Open World Lab",           sub: "Live GPU pass timings & shader reload (L)",          arg: "sheet:lab" },
+            { title: "Welcome Tour",             sub: "Replay the interactive 4-step Studio walkthrough",   arg: "sheet:tour" },
             { title: "Keyboard Shortcuts",       sub: "View all navigation & canvas keys (?)",              arg: "sheet:shortcuts" }
         ]
 

@@ -22,11 +22,11 @@ bool WindowActivityFilter::eventFilter(QObject *watched, QEvent *event) {
     switch (event->type()) {
         case QEvent::MouseMove: {
             auto *me = static_cast<QMouseEvent *>(event);
-            const QPointF gp = me->globalPosition();
-            if (!m_hasPos || (gp - m_lastGlobalPos).manhattanLength() >= 1.5) {
-                m_lastGlobalPos = gp;
+            const QPointF p = me->position();
+            if (!m_hasPos || (p - m_lastGlobalPos).manhattanLength() >= 1.5) {
+                m_lastGlobalPos = p;
                 m_hasPos = true;
-                emit pointerActivity(me->position().x(), me->position().y());
+                emit pointerActivity(p.x(), p.y());
                 emit userActivity();
             }
             break;
@@ -42,6 +42,8 @@ bool WindowActivityFilter::eventFilter(QObject *watched, QEvent *event) {
             }
             break;
         }
+        case QEvent::Enter:
+        case QEvent::HoverEnter:
         case QEvent::MouseButtonPress:
         case QEvent::Wheel:
         case QEvent::KeyPress:
