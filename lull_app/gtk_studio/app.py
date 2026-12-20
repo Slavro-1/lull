@@ -615,7 +615,7 @@ class LullStudioApp(Adw.Application):
             return
         w = max(1.0, float(self.gl_area.get_width()))
         h = max(1.0, float(self.gl_area.get_height()))
-        u, v = x / w, y / h
+        u, v = x / w, 1.0 - y / h
         self.engine.set_pointer(u, v)
         if self._pointer_down and not self._active_sheet and self.settings.get('touch_canvas', True):
             self.engine.touch(u, v, 0.55, True)
@@ -630,14 +630,14 @@ class LullStudioApp(Adw.Application):
         if self.gl_area is not None and self.engine is not None and self.settings.get('touch_canvas', True):
             w = max(1.0, float(self.gl_area.get_width()))
             h = max(1.0, float(self.gl_area.get_height()))
-            self.engine.touch(x / w, y / h, 0.95, True)
+            self.engine.touch(x / w, 1.0 - y / h, 0.95, True)
 
     def _on_canvas_released(self, _g: Gtk.GestureClick, _n: int, x: float, y: float) -> None:
         self._pointer_down = False
         if self.gl_area is not None and self.engine is not None:
             w = max(1.0, float(self.gl_area.get_width()))
             h = max(1.0, float(self.gl_area.get_height()))
-            self.engine.touch(x / w, y / h, 0.0, False)
+            self.engine.touch(x / w, 1.0 - y / h, 0.0, False)
 
     def _focus_is_editable(self) -> bool:
         if self.win is None:

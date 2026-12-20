@@ -186,7 +186,7 @@ Window {
                 win.wakeDock()
             }
             if (win.width > 0 && win.height > 0) {
-                lullCanvas.setPointerNorm(x / win.width, y / win.height)
+                lullCanvas.setPointerNorm(x / win.width, 1.0 - y / win.height)
             }
         }
         function onUserActivity() {
@@ -416,7 +416,7 @@ Window {
                     return
                 }
                 if (Boolean(studio.settings.touch_canvas !== undefined ? studio.settings.touch_canvas : true)) {
-                    lullCanvas.touchCanvas(mouse.x / Math.max(1, win.width), mouse.y / Math.max(1, win.height), 0.95, true)
+                    lullCanvas.touchCanvas(mouse.x / Math.max(1, win.width), 1.0 - mouse.y / Math.max(1, win.height), 0.95, true)
                 }
             }
             onPositionChanged: function(mouse) {
@@ -434,15 +434,15 @@ Window {
                         win.wakeDock()
                     }
                     if (win.width > 0 && win.height > 0) {
-                        lullCanvas.setPointerNorm(mouse.x / win.width, mouse.y / win.height)
+                        lullCanvas.setPointerNorm(mouse.x / win.width, 1.0 - mouse.y / win.height)
                     }
                 }
                 if (pressed && !win.anySheetOpen && Boolean(studio.settings.touch_canvas !== undefined ? studio.settings.touch_canvas : true)) {
-                    lullCanvas.touchCanvas(mouse.x / Math.max(1, win.width), mouse.y / Math.max(1, win.height), 0.55, true)
+                    lullCanvas.touchCanvas(mouse.x / Math.max(1, win.width), 1.0 - mouse.y / Math.max(1, win.height), 0.55, true)
                 }
             }
             onReleased: function(mouse) {
-                lullCanvas.touchCanvas(mouse.x / Math.max(1, win.width), mouse.y / Math.max(1, win.height), 0.0, false)
+                lullCanvas.touchCanvas(mouse.x / Math.max(1, win.width), 1.0 - mouse.y / Math.max(1, win.height), 0.0, false)
             }
         }
 

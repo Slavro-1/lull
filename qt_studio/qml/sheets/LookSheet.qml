@@ -247,6 +247,23 @@ Item {
                         }
                     }
 
+                    /* Allow toggling 12h/24h directly on digital built-in clocks (HiFi) */
+                    RowLayout {
+                        width: parent.width
+                        visible: sheet.usingBuiltInClock && studio.activeWorldId === "hifi"
+                        Text {
+                            text: "24-hour time"
+                            color: "#FFFBF2"
+                            font.pixelSize: 13
+                            Layout.fillWidth: true
+                            renderType: Text.NativeRendering
+                        }
+                        GlassSwitch {
+                            checked: Boolean(studio.settings.clock_24h !== undefined ? studio.settings.clock_24h : false)
+                            onToggled: function(v) { studio.setSetting("clock_24h", v) }
+                        }
+                    }
+
                     /* Curated 6-Face Fallback Specimen Grid (only when an overlay clock is active) */
                     Column {
                         width: parent.width

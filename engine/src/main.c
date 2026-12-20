@@ -72,7 +72,12 @@ void fill_globals(FunGlobalsUBO *g, int w, int h, float elapsed, float dt,
     g->audio_meta[3] = ctrl ? ctrl->speed : 1.0f;
 
     if (sys) {
-        g->clock[0] = (float)sys->hour;
+        int clk_hr = sys->hour;
+        if (!ctrl || !ctrl->clock_24h) {
+            clk_hr = clk_hr % 12;
+            if (clk_hr == 0) clk_hr = 12;
+        }
+        g->clock[0] = (float)clk_hr;
         g->clock[1] = (float)sys->minute;
         g->clock[2] = (float)sys->second;
         g->clock[3] = sys->day_fraction;

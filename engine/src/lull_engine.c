@@ -448,7 +448,12 @@ static void fill_engine_globals(LullEngine *e, FunGlobalsUBO *g, int w, int h,
     g->audio_meta[2] = e->ctrl.audio_gain;
     g->audio_meta[3] = e->ctrl.speed;
 
-    g->clock[0] = (float)e->sys.hour;
+    int clk_hr = e->sys.hour;
+    if (!e->ctrl.clock_24h) {
+        clk_hr = clk_hr % 12;
+        if (clk_hr == 0) clk_hr = 12;
+    }
+    g->clock[0] = (float)clk_hr;
     g->clock[1] = (float)e->sys.minute;
     g->clock[2] = (float)e->sys.second;
     g->clock[3] = e->sys.day_fraction;
@@ -912,6 +917,7 @@ void lull_engine_touch(LullEngine *e, float u, float v, float strength, bool dow
     if (strength > 0.0f) {
         e->touch_energy = fmaxf(e->touch_energy, fminf(1.2f, strength));
         if (!e->touch_down && down) e->touch_rad = 0.02f;
+        else if (down && e->touch_rad > 0.22f) e->touch_rad = 0.02f;
     }
     e->touch_down = down;
     e->last_pointer_move = mono_sec();
