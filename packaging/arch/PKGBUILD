@@ -40,7 +40,7 @@ optdepends=(
   'ffmpeg: 15s H.264 MP4 video export'
 )
 source=("${pkgname}-${pkgver}.tar.gz::${url}/archive/refs/tags/v${pkgver}.tar.gz")
-sha256sums=('SKIP')
+sha256sums=('fc496b3eee507b2789e9b480613c495cc2a2ddd25eb05f47cfecd8f730e8f65a')
 
 build() {
   cd "${srcdir}/${pkgname}-${pkgver}"
