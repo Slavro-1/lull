@@ -121,6 +121,13 @@ DEFAULT_STUDIO_SETTINGS = {
     'room_light_auto': True,
     'ui_clicks': False,
     'pair_luma_bal': 1.0,
+    'onboarding_completed': False,
+    'window_x': -1,
+    'window_y': -1,
+    'window_w': 1280,
+    'window_h': 720,
+    'window_maximized': False,
+    'window_fullscreen': False,
 }
 
 _LIMITS = {
@@ -136,8 +143,15 @@ _LIMITS = {
     'sleep_handoff_minutes': (0, 1440),
     'quiet_rpm_ceiling': (0, 10000),
     'pair_luma_bal': (0.0, 2.0),
+    'window_x': (-32768, 32767),
+    'window_y': (-32768, 32767),
+    'window_w': (320, 16384),
+    'window_h': (240, 16384),
 }
-_INT_ONLY_KEYS = {'fps', 'eco_fps', 'minutes', 'sleep_handoff_minutes', 'quiet_rpm_ceiling'}
+_INT_ONLY_KEYS = {
+    'fps', 'eco_fps', 'minutes', 'sleep_handoff_minutes', 'quiet_rpm_ceiling',
+    'window_x', 'window_y', 'window_w', 'window_h',
+}
 _TOP_KEY_RE = re.compile(r'^\s*([A-Za-z0-9_-]+)\s*=')
 _SECTION_RE = re.compile(r'^\s*\[')
 
@@ -237,6 +251,9 @@ def load_studio_settings(path: Path | None = None) -> dict:
         result['clock_style'] = 'auto'
         result['sound_preset'] = 'auto'
 
+    if 'onboarding_completed' not in data:
+        result['onboarding_completed'] = True
+
     if result['multi_monitor'] == 'primary':
         result['multi_monitor'] = 'primary_only'
     if result['order'] not in ('random', 'sequential', 'day_arc'):
@@ -287,6 +304,24 @@ def save_studio_settings(cfg: dict, path: Path | None = None) -> Path:
 
     payload = ('\n'.join(out_lines).rstrip() + '\n').encode('utf-8')
     atomic_write(target, payload)
+    return target
+
+
+def reset_studio_settings(path: Path | None = None) -> Path:
+    """Atomically reset studio.toml (onboarding_completed=True) and clear world_params.toml.
+
+    Never touches ~/.config/lull/worlds/.
+    """
+    target = Path(path) if path is not None else studio_config_path()
+    defaults = dict(DEFAULT_STUDIO_SETTINGS, onboarding_completed=True)
+    payload = ''.join(
+        f'{key} = {_format_toml_value(value)}\n'
+        for key, value in defaults.items()
+    ).encode('utf-8')
+    atomic_write(target, payload)
+    world_params = target.parent / 'world_params.toml'
+    with suppress(OSError):
+        world_params.unlink(missing_ok=True)
     return target
 
 

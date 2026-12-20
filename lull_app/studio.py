@@ -32,15 +32,15 @@ from .config_store import (
     ipc_socket_path,
     load_studio_settings,
     normalize_sound_preset,
+    reset_studio_settings,
     save_studio_settings,
     send_ipc,
     stage_ipc_detailed,
     studio_config_path as _settings_path,
 )
-from .paths import ROOT
+from .paths import COMMANDS, ROOT
 
 DEFAULTS = DEFAULT_STUDIO_SETTINGS
-WALLPAPER_PRESETS = ('aurora', 'stratos', 'pelagic', 'prism', 'alcove', 'observatory')
 WALLPAPER_ALIASES = {
     'clouds': 'stratos', 'clouddeck': 'stratos',
     'ocean': 'pelagic', 'swell': 'pelagic',
@@ -60,7 +60,7 @@ MEDIA_DEFAULTS = dict(
 TELEMETRY_DEFAULTS = dict(
     gpu_temp_c=0.0, gpu_power_w=0.0,
     idle_enabled=False, idle_minutes=0, idle_charging_only=True,
-    idle_paused_min=0, idle_warning='',
+    idle_paused_min=0, idle_warning='', ambient_active=False,
 )
 COSMOS_DEFAULTS = dict(
     cosmos_valid=False, kp_index=0.0, kp_norm=0.0,
@@ -456,7 +456,12 @@ def _idle_telemetry():
         display = os.environ.get('WAYLAND_DISPLAY' if kind == 'wayland' else 'DISPLAY', '')
         rt = Runtime('/'.join((kind, display)))
         rem = rt.paused_remaining()
-        paused_min = int(math.ceil(rem / 60)) if rem > 0 else 0
+        if math.isinf(rem):
+            paused_min = -1
+        elif rem > 0:
+            paused_min = int(math.ceil(rem / 60))
+        else:
+            paused_min = 0
         advisory = _idle_session.kde_power_advisory(
             float(data['idle_minutes']), bool(data['charging_only'])
         ) if hasattr(_idle_session, 'kde_power_advisory') else ''
@@ -705,6 +710,7 @@ def live_bridge_loop(stop_event=None):
                     | media
                     | _gpu_telemetry()
                     | _idle_telemetry()
+                    | {'ambient_active': stage_ipc_detailed('status', ambient=True, timeout=0.2, connect_timeout=0.2).status == 'ok'}
                 )
                 with suppress(OSError):
                     _write_json(cache / 'live_state.json', state)
@@ -735,10 +741,14 @@ def _run_stage(args, *, live):
     parser.add_argument('--worlds-dir', type=Path, default=ROOT / 'worlds')
     parser.add_argument('--studio', '--gallery', action='store_true')
     parser.add_argument('--app', action='store_true')
+    parser.add_argument('--order')
+    parser.add_argument('--tour', dest='tour', action='store_true', default=None)
+    parser.add_argument('--no-tour', dest='tour', action='store_false')
     options, passthrough = parser.parse_known_args(args)
     worlds = options.worlds_dir.resolve()
     settings = load_settings()
     world = options.world if options.world is not None else settings['world']
+    order = options.order if options.order is not None else settings['order']
     if live:
         opening_world = world or 'rainroom'
         world = opening_world
@@ -749,7 +759,7 @@ def _run_stage(args, *, live):
         str(binary), '--worlds-dir', str(worlds),
         '--fps', str(settings['fps']), '--eco-fps', str(settings['eco_fps']),
         '--minutes', str(settings['minutes']),
-        '--order', settings['order'], '--lat', str(settings['lat']), '--lon', str(settings['lon']),
+        '--order', order, '--lat', str(settings['lat']), '--lon', str(settings['lon']),
         '--clock-style', str(settings['clock_style']),
         '--clock-pos', str(settings['clock_pos']),
         '--media-mode', str(settings['media_mode']),
@@ -784,8 +794,12 @@ def _run_stage(args, *, live):
         command.extend(('--favorites', ','.join(settings['favorites'])))
     if not settings['show_media']:
         command.append('--no-media')
-    elif not settings['show_weather'] and '--no-weather' not in command:
+    if not settings['show_weather'] and '--no-weather' not in command:
         command.append('--no-weather')
+    if options.tour is True:
+        command.append('--tour')
+    elif options.tour is False:
+        command.append('--no-tour')
     if settings['quiet_rpm_ceiling'] > 0:
         command.extend(('--quiet-rpm', str(settings['quiet_rpm_ceiling'])))
     if not settings['battery_auto_eco']:
@@ -907,40 +921,6 @@ def export_world(world_id, out_path, mode='png', seconds=15.0, fps=60, *, resolu
     return 0
 
 
-def _prev_wallpaper_path():
-    return _cache_dir() / 'prev_wallpaper.json'
-
-
-def _qdbus_bin():
-    return shutil.which('qdbus6') or shutil.which('qdbus')
-
-
-def _plasma_eval(script):
-    qdbus = _qdbus_bin()
-    if qdbus:
-        proc = subprocess.run(
-            [qdbus, 'org.kde.plasmashell', '/PlasmaShell',
-             'org.kde.PlasmaShell.evaluateScript', script],
-            text=True, capture_output=True, timeout=4,
-        )
-        if proc.returncode != 0:
-            detail = (proc.stderr or proc.stdout).strip() or f'exit {proc.returncode}'
-            raise RuntimeError(f'KDE PlasmaShell scripting failed: {detail}')
-        return proc.stdout.strip()
-    dbus_send = shutil.which('dbus-send')
-    if dbus_send:
-        proc = subprocess.run(
-            [dbus_send, '--session', '--print-reply', '--dest=org.kde.plasmashell',
-             '/PlasmaShell', 'org.kde.PlasmaShell.evaluateScript', f'string:{script}'],
-            text=True, capture_output=True, timeout=4,
-        )
-        if proc.returncode != 0:
-            detail = (proc.stderr or proc.stdout).strip() or f'exit {proc.returncode}'
-            raise RuntimeError(f'KDE PlasmaShell scripting failed: {detail}')
-        return proc.stdout.strip()
-    raise RuntimeError('neither qdbus6/qdbus nor dbus-send found; KDE Plasma desktop scripting is unavailable')
-
-
 def probe_wallpaper_capabilities() -> dict:
     """Query lull-stage --probe-wallpaper for honest Wayland/X11 wallpaper capabilities."""
     session = os.environ.get('XDG_SESSION_TYPE', '').strip().lower()
@@ -979,10 +959,6 @@ def probe_wallpaper_capabilities() -> dict:
         'occlusion_mode': 'none',
         'detail': 'Wallpaper capability probe returned no output',
     }
-
-
-def is_wallpaper_installed():
-    return True
 
 
 def _wallpaper_ipc_status():
@@ -1097,8 +1073,17 @@ def _start_native_wallpaper_detached(world):
 
 
 def wallpaper_cmd(action='status', world=None):
-    if action not in ('install', 'remove', 'status', 'diagnose', 'apply', 'start', 'restore', 'stop'):
+    if action not in ('install', 'remove', 'status', 'diagnose', 'apply', 'start', 'restore', 'stop', 'toggle'):
         raise ValueError(f'Unknown wallpaper action: {action}')
+    if action == 'toggle':
+        if is_wallpaper_active():
+            _stop_native_wallpaper()
+            print('lull wallpaper: stopped')
+            return 0
+        target = _resolve_wallpaper_world(world)
+        _start_native_wallpaper_detached(target)
+        print(f'lull wallpaper: active (world={target})')
+        return 0
     if action == 'diagnose':
         caps = probe_wallpaper_capabilities()
         st = _wallpaper_ipc_status()
@@ -1243,7 +1228,20 @@ def ambient_cmd(args) -> int:
     group = parser.add_mutually_exclusive_group()
     group.add_argument('--stop', action='store_true', help='Stop running ambient audio daemon')
     group.add_argument('--status', action='store_true', help='Query ambient audio daemon status')
+    group.add_argument('--toggle', action='store_true', help='Toggle ambient audio daemon on or off')
     options = parser.parse_args(args)
+
+    if options.toggle:
+        result = stage_ipc_detailed('status', ambient=True)
+        if result.status == 'ok':
+            stopped = stage_ipc_detailed('quit', ambient=True)
+            if stopped.status in ('ok', 'not_running'):
+                print('lull ambient: stopped')
+                return 0
+            return _report_ipc(stopped, 'ambient daemon', prefix='lull ambient')
+        if result.status != 'not_running':
+            return _report_ipc(result, 'ambient daemon', prefix='lull ambient')
+        # Fall through to start ambient daemon
 
     if options.stop or options.status:
         result = stage_ipc_detailed('quit' if options.stop else 'status', ambient=True)
@@ -1305,8 +1303,9 @@ def _try_single_instance(args) -> int | None:
     parser = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
     parser.add_argument('--world', '--scene')
     parser.add_argument('--studio', '--gallery', action='store_true')
+    parser.add_argument('--tour', action='store_true')
     options, _ = parser.parse_known_args(args)
-    if not options.world and not options.studio and args:
+    if not options.world and not options.studio and not options.tour and args:
         return None
     result = stage_ipc_detailed('status')
     if result.status == 'not_running':
@@ -1315,10 +1314,168 @@ def _try_single_instance(args) -> int | None:
         return _report_ipc(result, 'stage', prefix='lull')
     if result.data.get('mode') != 'studio':
         return None
-    for command in ([f'world {options.world}', 'raise'] if options.world else ['raise']):
+    commands = ['raise']
+    if options.world:
+        commands.append(f'world {options.world}')
+    if options.studio:
+        commands.append('gallery open')
+    if options.tour:
+        commands.append('tour open')
+    for command in commands:
         result = stage_ipc_detailed(command)
         if result.status != 'ok':
             return _report_ipc(result, 'stage', prefix='lull')
+    return 0
+
+
+def diagnostics_cmd(args) -> int:
+    from .diagnostics import collect_diagnostics, copy_to_clipboard, save_diagnostics
+
+    parser = argparse.ArgumentParser(prog='lull diagnostics')
+    parser.add_argument('--copy', action='store_true', help='Copy report to system clipboard')
+    parser.add_argument('--save', action='store_true', help='Save report to ~/.cache/lull/lull-diagnostics.txt')
+    parser.add_argument('--json', action='store_true', help='Format report as JSON')
+    options = parser.parse_args(args)
+
+    report = collect_diagnostics(as_json=options.json)
+    print(report, end='' if report.endswith('\n') else '\n')
+    if options.save:
+        saved = save_diagnostics(report)
+        print(f'Saved diagnostics to {saved}', file=sys.stderr)
+    if options.copy:
+        ok, detail = copy_to_clipboard(report)
+        if ok:
+            print(f'Copied diagnostics to clipboard ({detail})', file=sys.stderr)
+        else:
+            print(f'Could not copy diagnostics to clipboard: {detail}', file=sys.stderr)
+            if not options.save:
+                return 1
+    return 0
+
+
+def playlist_cmd(args) -> int:
+    parser = argparse.ArgumentParser(prog='lull playlist')
+    parser.add_argument('action', choices=('list', 'show', 'set'), nargs='?', default='show')
+    parser.add_argument('name', nargs='?', default=None)
+    options = parser.parse_args(args)
+
+    if options.action == 'list':
+        current = load_settings()['playlist']
+        for name in VALID_PLAYLISTS:
+            marker = '*' if name == current else ' '
+            print(f'{marker} {name}')
+        return 0
+    if options.action == 'show':
+        print(load_settings()['playlist'])
+        return 0
+    if not options.name or options.name not in VALID_PLAYLISTS:
+        raise ValueError(f'Unknown playlist {options.name!r}; valid: {", ".join(VALID_PLAYLISTS)}')
+    save_studio_settings({'playlist': options.name})
+    send_ipc(f'playlist {options.name}', 'lull-stage.sock')
+    send_ipc(f'playlist {options.name}', 'lull-wallpaper.sock')
+    print(f'lull playlist: {options.name}')
+    return 0
+
+
+def favorites_cmd(args) -> int:
+    parser = argparse.ArgumentParser(prog='lull favorites')
+    parser.add_argument('action', choices=('list', 'add', 'remove'), nargs='?', default='list')
+    parser.add_argument('world', nargs='?', default=None)
+    options = parser.parse_args(args)
+
+    settings = load_settings()
+    favs = list(settings.get('favorites') or [])
+    if options.action == 'list':
+        for wid in favs:
+            print(wid)
+        return 0
+    if not options.world:
+        parser.error(f'{options.action} requires a world ID')
+    wid = options.world.strip()
+    if options.action == 'add':
+        if wid not in favs:
+            favs.append(wid)
+            save_studio_settings({'favorites': favs})
+            send_ipc(f'favorites {",".join(favs)}', 'lull-stage.sock')
+        print(f'lull favorites: added {wid} ({len(favs)} total)')
+        return 0
+    # remove
+    if wid in favs:
+        favs = [item for item in favs if item != wid]
+        save_studio_settings({'favorites': favs})
+        send_ipc(f'favorites {",".join(favs)}', 'lull-stage.sock')
+    print(f'lull favorites: removed {wid} ({len(favs)} total)')
+    return 0
+
+
+def rotate_cmd(args) -> int:
+    parser = argparse.ArgumentParser(prog='lull rotate')
+    parser.add_argument('value', choices=('off', '5', '10', '20', '30', 'now'), nargs='?', default='now')
+    options = parser.parse_args(args)
+
+    if options.value == 'now':
+        res = stage_ipc_detailed('next')
+        if res.status == 'ok':
+            print('lull rotate: advanced to next world')
+            return 0
+        return _report_ipc(res, 'stage', prefix='lull rotate')
+    minutes = 0 if options.value == 'off' else int(options.value)
+    save_studio_settings({'minutes': minutes})
+    send_ipc(f'minutes {minutes}', 'lull-stage.sock')
+    send_ipc(f'minutes {minutes}', 'lull-wallpaper.sock')
+    label = 'off' if minutes == 0 else f'every {minutes}m'
+    print(f'lull rotate: {label}')
+    return 0
+
+
+def _lull_idle_bin() -> str:
+    candidate = COMMANDS / 'lull-idle'
+    if candidate.is_file():
+        return str(candidate)
+    local = ROOT / 'lull-idle'
+    if local.is_file():
+        return str(local)
+    return 'lull-idle'
+
+
+def snooze_cmd(args) -> int:
+    parser = argparse.ArgumentParser(prog='lull snooze')
+    parser.add_argument('value', choices=('30', '60', '120', 'forever', 'off', 'status'), nargs='?', default='60')
+    options = parser.parse_args(args)
+
+    cmd = [_lull_idle_bin()]
+    if options.value == 'status':
+        cmd.append('--status')
+    elif options.value == 'off':
+        cmd.append('--resume')
+    elif options.value == 'forever':
+        cmd.extend(('--pause', 'forever'))
+    else:
+        cmd.extend(('--pause', options.value))
+    return subprocess.run(cmd, check=False).returncode
+
+
+def reset_cmd(args) -> int:
+    parser = argparse.ArgumentParser(prog='lull reset')
+    parser.add_argument('--yes', '-y', action='store_true', help='Confirm resetting preferences without prompting')
+    options = parser.parse_args(args)
+
+    if not options.yes:
+        if sys.stdin.isatty():
+            try:
+                reply = input('Reset Lull studio.toml and clear world_params.toml? [y/N] ').strip().lower()
+            except EOFError:
+                reply = ''
+            if reply not in ('y', 'yes'):
+                print('lull reset: cancelled')
+                return 0
+        else:
+            print('lull reset: re-run with --yes to confirm resetting preferences', file=sys.stderr)
+            return 1
+
+    target = reset_studio_settings()
+    send_ipc('reload', 'lull-stage.sock')
+    print(f'lull reset: restored defaults in {target} (custom worlds preserved)')
     return 0
 
 
@@ -1379,13 +1536,25 @@ def main(argv=None):
             wallpaper = argparse.ArgumentParser(prog='lull wallpaper')
             wallpaper.add_argument(
                 'action',
-                choices=('install', 'remove', 'status', 'diagnose', 'apply', 'start', 'restore', 'stop'),
+                choices=('install', 'remove', 'status', 'diagnose', 'apply', 'start', 'restore', 'stop', 'toggle'),
                 nargs='?',
                 default='status',
             )
             wallpaper.add_argument('world', nargs='?', default=None)
             options = wallpaper.parse_args(args[1:])
             return wallpaper_cmd(options.action, options.world)
+        if action == 'diagnostics':
+            return diagnostics_cmd(args[1:])
+        if action == 'playlist':
+            return playlist_cmd(args[1:])
+        if action == 'favorites':
+            return favorites_cmd(args[1:])
+        if action == 'rotate':
+            return rotate_cmd(args[1:])
+        if action == 'snooze':
+            return snooze_cmd(args[1:])
+        if action == 'reset':
+            return reset_cmd(args[1:])
         if action == 'lock-sync':
             from .lock_sync import lock_sync_cmd
             ls = argparse.ArgumentParser(prog='lull lock-sync')

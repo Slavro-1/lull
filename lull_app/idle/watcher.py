@@ -489,7 +489,9 @@ def conditions(sid, rt=None, *, ignore_pause=False):
     reasons = session.blockers(session.properties(sid) if sid else {})
     if rt is not None and not ignore_pause:
         rem = rt.paused_remaining()
-        if rem > 0:
+        if math.isinf(rem):
+            reasons.append('paused (until resumed)')
+        elif rem > 0:
             mins = max(1, math.ceil(rem / 60))
             reasons.append(f'paused ({mins}m remaining)')
     if not os.getenv('LULL_IDLE_NO_LID') and not lid_open():
@@ -832,6 +834,12 @@ def report(rt):
     print('Launcher:', state.get('terminal', term), '| lid open:', lid_open(), '| on charger:', on_ac(),
           '| charger-only:', state.get('charging_only', CHARGING_ONLY))
     reasons = conditions(sid, rt)
+    if rt is not None:
+        rem = rt.paused_remaining()
+        if math.isinf(rem):
+            print('Paused: until resumed')
+        elif rem > 0:
+            print(f'Paused: {max(1, math.ceil(rem / 60))}m remaining')
     print('Session / inhibitor checks:', ', '.join(reasons) or 'clear')
     advisory = session.kde_power_advisory(state.get('minutes', IDLE_MIN), state.get('charging_only', CHARGING_ONLY))
     if advisory:
@@ -897,18 +905,27 @@ def main():
                        ('resume', 'clear any active caffeine pause'),
                        ('trace', 'follow timestamped watcher and backend transitions')]:
         group.add_argument('--' + flag, action='store_true', help=desc)
-    group.add_argument('--pause', nargs='?', const=60.0, type=float, metavar='MINUTES',
-                       help='temporarily pause idle activation (default 60 minutes)')
+    group.add_argument('--pause', nargs='?', const='60', metavar='MINUTES|forever',
+                       help='temporarily pause idle activation (default 60 minutes, or forever/indefinite)')
     args = p.parse_args()
     if args.trace:
         os.makedirs(CACHE, exist_ok=True)
         os.execlp('tail', 'tail', '-n', '30', '-F', LOGF)
     if args.pause is not None:
-        if not math.isfinite(args.pause) or args.pause <= 0 or args.pause > 1440:
-            raise ValueError('--pause minutes must be between 1 and 1440')
+        raw_pause = str(args.pause).strip().lower()
         rt = runtime()
-        rt.pause(args.pause)
-        print(f'lull-idle: paused for {args.pause:g} minutes (use lull-idle --resume to cancel)')
+        if raw_pause in ('forever', 'indefinite'):
+            rt.pause_indefinite()
+            print('lull-idle: paused until resumed (use lull-idle --resume to cancel)')
+            return 0
+        try:
+            pause_min = float(raw_pause)
+        except ValueError as exc:
+            raise ValueError('--pause must be minutes (0.1 to 1440) or "forever"/"indefinite"') from exc
+        if not math.isfinite(pause_min) or pause_min < 0.1 or pause_min > 1440:
+            raise ValueError('--pause minutes must be between 0.1 and 1440 (or "forever"/"indefinite")')
+        rt.pause(pause_min)
+        print(f'lull-idle: paused for {pause_min:g} minutes (use lull-idle --resume to cancel)')
         return 0
     if args.resume:
         rt = runtime()

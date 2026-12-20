@@ -9,8 +9,8 @@ if not (source / 'lull_app').is_dir():
     source = Path('/usr/local/lib/lull')
 sys.path.insert(0, str(source))
 
-from lull_app.idle.watcher import main
+from lull_app.idle.watcher import cli
 
 
 if __name__ == '__main__':
-    sys.exit(main())
+    sys.exit(cli())

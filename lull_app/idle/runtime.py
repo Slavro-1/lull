@@ -60,11 +60,26 @@ class Runtime:
             return {}
 
     def pause(self, minutes):
-        until = time.time() + max(1.0, float(minutes)) * 60.0
+        mins = float(minutes)
+        if not (0 < mins <= 1440):
+            raise ValueError('pause minutes must be between 0.1 and 1440')
+        until = time.time() + max(0.1, mins) * 60.0
         tmp = self.path / 'paused.tmp'
         tmp.write_text(f'{until:.3f}\n')
         tmp.replace(self.path / 'paused_until')
         return until
+
+    def pause_indefinite(self):
+        tmp = self.path / 'paused.tmp'
+        tmp.write_text('indefinite\n')
+        tmp.replace(self.path / 'paused_until')
+
+    def is_paused_indefinite(self):
+        path = self.path / 'paused_until'
+        try:
+            return path.read_text().strip().lower() == 'indefinite'
+        except (FileNotFoundError, OSError):
+            return False
 
     def resume(self):
         (self.path / 'paused_until').unlink(missing_ok=True)
@@ -72,8 +87,14 @@ class Runtime:
     def paused_remaining(self):
         path = self.path / 'paused_until'
         try:
-            until = float(path.read_text().strip())
-        except (FileNotFoundError, ValueError, OSError):
+            raw = path.read_text().strip()
+        except (FileNotFoundError, OSError):
+            return 0.0
+        if raw.lower() == 'indefinite':
+            return float('inf')
+        try:
+            until = float(raw)
+        except ValueError:
             return 0.0
         rem = until - time.time()
         if rem <= 0:

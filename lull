@@ -17,12 +17,22 @@ Lull — Living Canvas: native OpenGL 4.6 ambient worlds, procedural soundscapes
 Stage & Studio:
   lull                         Start the fullscreen screensaver / native stage
   --studio                     Open Lull Studio (world browser, inspector, and audio mixer)
+  --tour / --no-tour           Force-open or suppress the Studio tour on launch
   --world NAME                 Start directly in a specific world
+  --order ORDER                World order (random, sequential, day_arc)
   --windowed                   Open in a resizable window instead of fullscreen
   --wallpaper [PRESET]         Apply a live desktop wallpaper preset
   wallpaper diagnose           Print X11 / Wayland wallpaper backend diagnostics
-  wallpaper apply [WORLD]      Start live OpenGL 4.6 wallpaper (wallpaper restore to stop)
-  --ambient [--stop]           Start or stop zero-GPU background ambient audio
+  wallpaper apply|toggle|stop  Start, toggle, or stop live OpenGL 4.6 wallpaper
+  --ambient [--stop|--toggle]  Start, stop, or toggle zero-GPU background ambient audio
+  playlist [list|show|set X]   List, show, or switch the active world playlist
+  favorites [list|add|remove]  List, add, or remove favorite worlds
+  rotate [off|5|10|20|30|now]  Set auto-rotation interval or advance immediately
+  snooze [30|60|120|forever|off|status]
+                               Pause or resume automatic idle launching
+  diagnostics [--copy] [--save] [--json]
+                               Print, save, or copy a privacy-scrubbed diagnostic report
+  reset [--yes]                Reset studio.toml and clear world_params.toml safely
   ctl <command>                Send a live control command to the running stage
   export [ARGS...]             Export a world frame (4K PNG) or silent MP4 clip
   lock-sync [status|apply|restore]
