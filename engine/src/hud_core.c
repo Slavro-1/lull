@@ -183,6 +183,7 @@ void fun_hud_set_gallery_open(FunHUD *hud, bool open) {
     if (open) {
         hud->palette_open = false;
         hud->help_open = false;
+        hud->tour_open = false;
         hud->first_run_hint_timer = 0.0f;
         hud->thumb_retry_timer = 0.0f;
         hud->focus_zone = (hud->width < 1020 && hud->compact_pane == 1) ? ZONE_INSPECTOR : ZONE_GRID;
@@ -205,6 +206,7 @@ void fun_hud_set_palette_open(FunHUD *hud, bool open) {
         hud->palette_query[0] = '\0';
         hud->palette_sel = 0;
         hud->help_open = false;
+        hud->tour_open = false;
         hud->first_run_hint_timer = 0.0f;
         fun_hud_set_gallery_open(hud, false);
         SDL_StartTextInput();
@@ -224,6 +226,7 @@ void fun_hud_set_help_open(FunHUD *hud, bool open) {
     if (open) {
         hud->first_run_hint_timer = 0.0f;
         hud->palette_open = false;
+        hud->tour_open = false;
         SDL_StopTextInput();
     }
     hud->dirty = true;
@@ -231,6 +234,25 @@ void fun_hud_set_help_open(FunHUD *hud, bool open) {
 
 bool fun_hud_is_help_open(const FunHUD *hud) {
     return hud ? hud->help_open : false;
+}
+
+void fun_hud_set_tour_open(FunHUD *hud, bool open) {
+    if (!hud) return;
+    hud->tour_open = open;
+    if (open) {
+        hud->tour_step = 0;
+        hud->first_run_hint_timer = 0.0f;
+        hud->palette_open = false;
+        hud->help_open = false;
+        hud->gallery_open = false;
+        hud->dragging_slider = -1;
+        SDL_StopTextInput();
+    }
+    hud->dirty = true;
+}
+
+bool fun_hud_is_tour_open(const FunHUD *hud) {
+    return hud ? hud->tour_open : false;
 }
 
 bool fun_hud_handle_tab(FunHUD *hud, bool shift) {
@@ -290,8 +312,10 @@ bool fun_hud_needs_glass_blur(const FunHUD *hud, const FunStudioControls *ctrl,
     if (hud->gallery_open || hud->gallery_anim > 0.01f) return true;
     if (hud->palette_open || hud->palette_anim > 0.01f) return true;
     if (hud->help_open || hud->help_anim > 0.01f) return true;
+    if (hud->tour_open || hud->tour_anim > 0.01f) return true;
     if (gpu && gpu->last_error[0] != '\0') return true;
     if (ctrl->zen_mode && hud->zen_anim > 0.99f) return false;
+    if (sys && sys->idle_paused_min != 0) return true;
     if (hud->first_run_hint_timer > 0.01f) return true;
     if (hud->toast_timer > 0.0f || hud->toast_anim > 0.01f) return true;
     if (hud->chrome_anim > 0.02f || (!ctrl->zen_mode && hud->chrome_idle_sec < 5.0f)) return true;
@@ -353,6 +377,129 @@ void hud_draw_pango_text(cairo_t *cr, const char *font_desc_str, const char *tex
     g_object_unref(layout);
 }
 
+void hud_draw_pango_wrapped(cairo_t *cr, const char *font_desc_str, const char *text, double x, double y,
+                            double max_w, PangoAlignment align, const float col[4], double alpha_mul, bool shadow) {
+    if (!text || !*text || alpha_mul <= 0.005) return;
+    PangoLayout *layout = pango_cairo_create_layout(cr);
+    PangoFontDescription *desc = pango_font_description_from_string(font_desc_str);
+    int fsz = pango_font_description_get_size(desc);
+    if (fsz > 0 && fsz < (int)(11.5 * PANGO_SCALE)) {
+        pango_font_description_set_absolute_size(desc, 11.5 * PANGO_SCALE);
+    }
+    pango_layout_set_font_description(layout, desc);
+    pango_layout_set_text(layout, text, -1);
+    if (max_w > 0) {
+        pango_layout_set_width(layout, (int)(max_w * PANGO_SCALE));
+        pango_layout_set_wrap(layout, PANGO_WRAP_WORD_CHAR);
+    }
+    pango_layout_set_spacing(layout, (int)(3.0 * PANGO_SCALE));
+    pango_layout_set_alignment(layout, align);
+
+    double sx = floor(x + 0.5), sy = floor(y + 0.5);
+    if (shadow) {
+        cairo_save(cr);
+        cairo_set_source_rgba(cr, 0.0, 0.0, 0.0, 0.42 * col[3] * alpha_mul);
+        cairo_move_to(cr, sx, sy + 2.0);
+        pango_cairo_show_layout(cr, layout);
+        cairo_restore(cr);
+    }
+
+    cairo_save(cr);
+    cairo_set_source_rgba(cr, col[0], col[1], col[2], col[3] * alpha_mul);
+    cairo_move_to(cr, sx, sy);
+    pango_cairo_show_layout(cr, layout);
+    cairo_restore(cr);
+
+    cairo_new_path(cr);
+    pango_font_description_free(desc);
+    g_object_unref(layout);
+}
+
+void hud_draw_lull_emblem(cairo_t *cr, float cx, float cy, float r, const FunUITheme *t, float alpha) {
+    if (!cr || !t || r <= 1.0f || alpha <= 0.005f) return;
+    cairo_save(cr);
+    cairo_translate(cr, cx, cy);
+
+    /* Warm atmospheric moon glow behind the crescent */
+    cairo_pattern_t *glow = cairo_pattern_create_radial(0.0, -0.14 * r, 0.0, 0.0, -0.14 * r, 1.08 * r);
+    cairo_pattern_add_color_stop_rgba(glow, 0.0, 0.99, 0.89, 0.71, 0.34 * alpha);
+    cairo_pattern_add_color_stop_rgba(glow, 0.50, t->accent[0], t->accent[1], t->accent[2], 0.12 * alpha);
+    cairo_pattern_add_color_stop_rgba(glow, 1.0, t->accent[0], t->accent[1], t->accent[2], 0.0);
+    cairo_set_source(cr, glow);
+    cairo_arc(cr, 0.0, -0.14 * r, 1.08 * r, 0.0, 2.0 * M_PI);
+    cairo_fill(cr);
+    cairo_pattern_destroy(glow);
+
+    /* Delicate astronomical meridian ring */
+    cairo_arc(cr, 0.0, -0.16 * r, 0.68 * r, 0.0, 2.0 * M_PI);
+    cairo_set_source_rgba(cr, t->accent[0], t->accent[1], t->accent[2], 0.22 * alpha);
+    cairo_set_line_width(cr, fmax(1.0, 0.036 * r));
+    cairo_stroke(cr);
+
+    /* Luminous golden crescent moon computed from exact circle-circle intersection */
+    double c1x = -0.05 * r, c1y = -0.19 * r, r1 = 0.49 * r;
+    double c2x =  0.14 * r, c2y = -0.29 * r, r2 = 0.39 * r;
+    double dx = c2x - c1x, dy = c2y - c1y;
+    double d = hypot(dx, dy);
+    double a1 = acos(fmax(-1.0, fmin(1.0, (r1 * r1 + d * d - r2 * r2) / (2.0 * r1 * d))));
+    double base = atan2(dy, dx);
+    double ang1_start = base + a1;
+    double ang1_end = base - a1 + 2.0 * M_PI;
+    double tx = c1x + r1 * cos(ang1_end), ty = c1y + r1 * sin(ang1_end);
+    double bx = c1x + r1 * cos(ang1_start), by = c1y + r1 * sin(ang1_start);
+    double ang2_top = atan2(ty - c2y, tx - c2x);
+    double ang2_bot = atan2(by - c2y, bx - c2x);
+
+    cairo_new_path(cr);
+    cairo_arc(cr, c1x, c1y, r1, ang1_start, ang1_end);
+    cairo_arc_negative(cr, c2x, c2y, r2, ang2_top, ang2_bot);
+    cairo_close_path(cr);
+
+    cairo_pattern_t *cgrad = cairo_pattern_create_linear(-0.45 * r, -0.65 * r, 0.45 * r, 0.25 * r);
+    cairo_pattern_add_color_stop_rgba(cgrad, 0.0, 1.00, 0.945, 0.824, alpha);
+    cairo_pattern_add_color_stop_rgba(cgrad, 0.48, t->accent[0], t->accent[1], t->accent[2], alpha);
+    cairo_pattern_add_color_stop_rgba(cgrad, 1.0, 0.788, 0.588, 0.322, alpha);
+    cairo_set_source(cr, cgrad);
+    cairo_fill(cr);
+    cairo_pattern_destroy(cgrad);
+
+    /* Cradled luminous pearl orb */
+    double ox = 0.16 * r, oy = -0.18 * r, orad = 0.115 * r;
+    cairo_pattern_t *oglow = cairo_pattern_create_radial(ox, oy, 0.0, ox, oy, orad * 2.5);
+    cairo_pattern_add_color_stop_rgba(oglow, 0.0, 1.0, 0.957, 0.859, 0.48 * alpha);
+    cairo_pattern_add_color_stop_rgba(oglow, 1.0, 1.0, 0.957, 0.859, 0.0);
+    cairo_set_source(cr, oglow);
+    cairo_arc(cr, ox, oy, orad * 2.5, 0.0, 2.0 * M_PI);
+    cairo_fill(cr);
+    cairo_pattern_destroy(oglow);
+
+    cairo_arc(cr, ox, oy, orad, 0.0, 2.0 * M_PI);
+    cairo_set_source_rgba(cr, 1.0, 0.957, 0.859, alpha);
+    cairo_fill(cr);
+
+    /* Serene horizon line + 2 reflection ripples */
+    cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
+    const double ry[3] = {0.34, 0.54, 0.72};
+    const double rw[3] = {0.82, 0.58, 0.35};
+    const double rl[3] = {0.080, 0.064, 0.052};
+    const double ra[3] = {0.96, 0.76, 0.50};
+    for (int i = 0; i < 3; ++i) {
+        double hw = rw[i] * r;
+        double y = ry[i] * r;
+        cairo_pattern_t *rgrad = cairo_pattern_create_linear(-hw, y, hw, y);
+        cairo_pattern_add_color_stop_rgba(rgrad, 0.0, t->accent[0], t->accent[1], t->accent[2], 0.18 * ra[i] * alpha);
+        cairo_pattern_add_color_stop_rgba(rgrad, 0.30, 0.97, 0.875, 0.69, 0.92 * ra[i] * alpha);
+        cairo_pattern_add_color_stop_rgba(rgrad, 0.50, 1.00, 0.949, 0.839, ra[i] * alpha);
+        cairo_pattern_add_color_stop_rgba(rgrad, 0.70, 0.97, 0.875, 0.69, 0.92 * ra[i] * alpha);
+        cairo_pattern_add_color_stop_rgba(rgrad, 1.0, t->accent[0], t->accent[1], t->accent[2], 0.18 * ra[i] * alpha);
+        cairo_set_source(cr, rgrad);
+        hud_line(cr, -hw, y, hw, y, fmax(1.0, rl[i] * r));
+        cairo_pattern_destroy(rgrad);
+    }
+
+    cairo_restore(cr);
+}
+
 void hud_upload_cairo_surface(FunHUD *hud) {
     cairo_surface_flush(hud->surface);
     const uint8_t *src = cairo_image_surface_get_data(hud->surface);
@@ -378,6 +525,99 @@ int fun_hud_handle_event(FunHUD *hud, const SDL_Event *ev, FunWorldCatalog *cat,
     if ((ev->type == SDL_KEYDOWN || ev->type == SDL_MOUSEBUTTONDOWN) && hud->first_run_hint_timer > 0.0f) {
         hud->first_run_hint_timer = 0.0f;
         hud->dirty = true;
+    }
+
+    /* Interactive First-Run Welcome Tour */
+    if (hud->tour_open && ctrl) {
+        if (ev->type == SDL_KEYDOWN) {
+            SDL_Keycode sym = ev->key.keysym.sym;
+            if (sym == SDLK_ESCAPE) {
+                ctrl->onboarding_completed = true;
+                ctrl->pending_onboarding_save = true;
+                fun_hud_set_tour_open(hud, false);
+                if (out_controls_changed) *out_controls_changed = true;
+            } else if (sym == SDLK_RIGHT || sym == SDLK_RETURN || sym == SDLK_KP_ENTER || sym == SDLK_SPACE) {
+                if (hud->tour_step < 3) {
+                    hud->tour_step++;
+                    hud->dirty = true;
+                } else {
+                    ctrl->onboarding_completed = true;
+                    ctrl->pending_onboarding_save = true;
+                    fun_hud_set_tour_open(hud, false);
+                    fun_hud_set_gallery_open(hud, true);
+                    if (out_controls_changed) *out_controls_changed = true;
+                }
+            } else if (sym == SDLK_LEFT || sym == SDLK_BACKSPACE) {
+                if (hud->tour_step > 0) {
+                    hud->tour_step--;
+                    hud->dirty = true;
+                }
+            }
+            return -1;
+        }
+        if (ev->type == SDL_MOUSEBUTTONDOWN && ev->button.button == SDL_BUTTON_LEFT) {
+            hud->mouse_x = (float)ev->button.x;
+            hud->mouse_y = (float)ev->button.y;
+            for (int i = hud->hit_count - 1; i >= 0; --i) {
+                RectHit *h = &hud->hits[i];
+                if (!hud_hovered(hud, h->x, h->y, h->w, h->h)) continue;
+                hud->dirty = true;
+                switch (h->kind) {
+                    case HIT_TOUR_SKIP:
+                        ctrl->onboarding_completed = true;
+                        ctrl->pending_onboarding_save = true;
+                        fun_hud_set_tour_open(hud, false);
+                        if (out_controls_changed) *out_controls_changed = true;
+                        return -1;
+                    case HIT_TOUR_BACK:
+                        if (hud->tour_step > 0) hud->tour_step--;
+                        return -1;
+                    case HIT_TOUR_NEXT:
+                        if (hud->tour_step < 3) {
+                            hud->tour_step++;
+                        } else {
+                            ctrl->onboarding_completed = true;
+                            ctrl->pending_onboarding_save = true;
+                            fun_hud_set_tour_open(hud, false);
+                            fun_hud_set_gallery_open(hud, true);
+                            if (out_controls_changed) *out_controls_changed = true;
+                        }
+                        return -1;
+                    case HIT_TOUR_DOT:
+                        if (h->arg >= 0 && h->arg <= 3) hud->tour_step = h->arg;
+                        return -1;
+                    case HIT_TOUR_PLAYLIST:
+                        hud_select_playlist(ctrl, h->arg);
+                        if (out_controls_changed) *out_controls_changed = true;
+                        return -1;
+                    case HIT_TOUR_ROTATE:
+                        ctrl->rotate_minutes = (float)h->arg;
+                        if (out_controls_changed) *out_controls_changed = true;
+                        return -1;
+                    case HIT_TOUR_IDLE_TOGGLE:
+                        ctrl->idle_enabled = !ctrl->idle_enabled;
+                        ctrl->pending_idle_save = true;
+                        if (out_controls_changed) *out_controls_changed = true;
+                        return -1;
+                    case HIT_TOUR_IDLE_DELAY:
+                        ctrl->idle_minutes = (float)h->arg;
+                        ctrl->idle_enabled = true;
+                        ctrl->pending_idle_save = true;
+                        if (out_controls_changed) *out_controls_changed = true;
+                        return -1;
+                    case HIT_TOUR_SOUND_TOGGLE:
+                        ctrl->sound_enabled = !ctrl->sound_enabled;
+                        if (ctrl->sound_auto && wm) ctrl->sound_preset = wm->sound_preset;
+                        if (out_controls_changed) *out_controls_changed = true;
+                        return -1;
+                    case HIT_TOUR_BACKDROP:
+                        return -1;
+                    default:
+                        break;
+                }
+            }
+            return -1;
+        }
     }
 
     /* Keyboard Shortcuts Help Overlay ('?' / F1) */
@@ -692,6 +932,28 @@ int fun_hud_handle_event(FunHUD *hud, const SDL_Event *ev, FunWorldCatalog *cat,
                             return hud_execute_palette_action(hud, hud->palette_match_arg[idx], cat, ctrl, wm, out_controls_changed);
                         }
                     }
+                } else if (h->kind == HIT_EMPTY_CURATED) {
+                    hud->active_category = 1;
+                    hud->focused_chip = 1;
+                    hud->focused_grid_pos = 0;
+                    hud->scroll_y = hud->scroll_target = 0.0f;
+                } else if (h->kind == HIT_EMPTY_FAV_CURRENT) {
+                    if (cat && h->arg >= 0 && h->arg < cat->count) {
+                        cat->items[h->arg].favorite = true;
+                        if (out_controls_changed) *out_controls_changed = true;
+                    }
+                } else if (h->kind == HIT_EMPTY_SHOW_ALL) {
+                    hud->active_category = 0;
+                    hud->focused_chip = 0;
+                    hud->focused_grid_pos = 0;
+                    hud->scroll_y = hud->scroll_target = 0.0f;
+                } else if (h->kind == HIT_PALETTE_CLEAR) {
+                    hud->palette_query[0] = '\0';
+                    hud->palette_sel = 0;
+                    hud_build_palette_matches(hud, cat);
+                } else if (h->kind == HIT_SNOOZE_RESUME) {
+                    fun_sys_idle_caffeine(0);
+                    fun_hud_show_notice(hud, "Auto-Idle Resumed", "Screensaver watcher is active again");
                 }
                 return -1;
             }

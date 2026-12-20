@@ -31,6 +31,16 @@ void fun_hud_show_toast(FunHUD *hud, const FunWorldMeta *meta) {
     hud->dirty = true;
 }
 
+void fun_hud_show_notice(FunHUD *hud, const char *title, const char *subtitle) {
+    if (!hud || !title || !*title) return;
+    snprintf(hud->toast_title, sizeof(hud->toast_title), "%s", title);
+    snprintf(hud->toast_sub, sizeof(hud->toast_sub), "%s", subtitle ? subtitle : "");
+    hud->toast_cat[0] = '\0';
+    hud->toast_width = toast_width(hud) / fmaxf(hud->scale, 0.001f);
+    hud->toast_timer = 3.2f;
+    hud->dirty = true;
+}
+
 static void draw_media_controls(FunHUD *hud, float x, float cy, float s, float ma, bool playing,
                                 const float accent[4], const float fg[4]) {
     cairo_t *cr = hud->cr;
@@ -131,55 +141,389 @@ static void museum_placard(Inspector *p, const FunWorldMeta *world, const FunStu
                 PANGO_ALIGN_LEFT, t->accent);
 }
 
+static void draw_keycap(cairo_t *cr, const FunUITheme *t, const char *key,
+                        float x, float cy, float w, float h, float s, float a) {
+    float y = roundf(cy - h * 0.5f);
+    hud_rounded_rect_path(cr, roundf(x) + 0.5f, y + 0.5f, roundf(w) - 1.0f, roundf(h) - 1.0f, 6.0f * s);
+    hud_ink(cr, t->accent, 0.12f * a);
+    cairo_fill_preserve(cr);
+    hud_ink(cr, t->accent, 0.36f * a);
+    cairo_set_line_width(cr, 1.0);
+    cairo_stroke(cr);
+
+    char font[96];
+    float fpx = fmaxf(10.5f, roundf(11.5f * s));
+    snprintf(font, sizeof font, "%s Medium %.0fpx", t->font_mono, fpx);
+    hud_draw_pango_text(cr, font, key, x + 2.0f * s, cy - fpx * 0.64f, w - 4.0f * s,
+                        PANGO_ALIGN_CENTER, t->accent, a, false);
+}
+
 static void draw_help_overlay(FunHUD *hud, float px, float py, float pw, float ph) {
     cairo_t *cr = hud->cr;
     const FunUITheme *t = &hud->theme;
-    float s = hud->scale, a = hud->help_anim;
-    float pad = fmaxf(18.0f, 26.0f * s);
-    Inspector p = {hud, cr, t, px + pad, py + pad, pw - 2 * pad, s, s, a, false};
+    float a = hud->help_anim;
+    /* Dim any underlying Gallery/Inspector UI and paint a clean obsidian modal backing so
+       nothing underneath bleeds through the shortcuts sheet. */
+    cairo_save(cr);
+    cairo_set_source_rgba(cr, 0.014, 0.016, 0.024, 0.62 * a);
+    cairo_rectangle(cr, 0, 0, hud->width, hud->height);
+    cairo_fill(cr);
+    float rad = fminf(24.0f, 24.0f * hud->scale);
+    hud_rounded_rect_path(cr, px, py, pw, ph, rad);
+    cairo_set_source_rgba(cr, 0.045, 0.050, 0.068, 0.96 * a);
+    cairo_fill_preserve(cr);
+    hud_ink(cr, t->glass_border, 0.72 * a);
+    cairo_set_line_width(cr, 1.0);
+    cairo_stroke(cr);
+    cairo_restore(cr);
+
+    /* Scale gracefully down to 640x400 */
+    float hs = fminf(hud->scale, fminf(pw / 720.0f, ph / 400.0f));
+    if (hs < 0.72f) hs = 0.72f;
+    float pad = fmaxf(16.0f, 24.0f * hs);
+    Inspector p = {hud, cr, t, px + pad, py + pad, pw - 2.0f * pad, hs, hs, a, false};
 
     hud_add_hit(hud, px, py, pw, ph, HIT_HELP_BACKDROP, 0);
-    float cy = hud_take(&p, 36);
-    hud_caption(&p, "Keyboard Shortcuts", p.x, cy, p.w - 40 * s, 22, "SemiBold", PANGO_ALIGN_LEFT, t->text_primary);
+    float cy = hud_take(&p, 34);
+    hud_caption(&p, "Keyboard Shortcuts", p.x, cy, p.w - 40.0f * hs, 21, "SemiBold", PANGO_ALIGN_LEFT, t->text_primary);
     overlay_close(&p, cy, HIT_HELP_CLOSE);
-    hud_rule(&p, hud_take(&p, 20));
+    hud_rule(&p, hud_take(&p, 16));
 
-    static const char *const kLeft[][2] = {
-        {"G", "Browse Gallery"},
-        {"/", "Command Palette"},
-        {"←  →  Space", "Prev / Next world"},
-        {"Tab / Arrows", "Navigate & select"},
-        {"C", "Toggle Clock"},
-        {"A", "Toggle Sound"},
+    typedef struct { const char *key; const char *desc; } ShortcutItem;
+    static const ShortcutItem kNav[] = {
+        {"G",         "Gallery"},
+        {"/ · ^K",    "Command Palette"},
+        {"Tab",       "Switch pane"},
+        {"← → Space", "Prev / Next world"},
+        {"Backspace", "World history"},
+        {"S",         "Favorite card"},
+        {"1–3",       "Inspector tabs"},
     };
-    static const char *const kRight[][2] = {
-        {"I", "Museum Placard"},
-        {"L", "World Lab"},
-        {"H", "Hide UI (Zen)"},
-        {"F", "Fullscreen"},
-        {"?  /  F1", "Shortcuts"},
-        {"Esc  /  Q", "Close / Quit"},
+    static const ShortcutItem kCanvas[] = {
+        {"A", "Ambient sound"},
+        {"C", "Toggle clock"},
+        {"N", "Cycle Amber watch"},
+        {"M", "Media pill"},
+        {"T", "Focus timer"},
     };
-    float col_gap = 28 * s;
-    float col_w = (p.w - col_gap) * 0.5f;
-    float row_h = fmaxf(28.0f, 32.0f * s);
-    float base_y = p.y + 4 * s;
-    float key_w = fminf(col_w * 0.50f, 128 * s);
-    for (int i = 0; i < 6; ++i) {
-        float ry = roundf(base_y + i * row_h + row_h * 0.5f);
-        for (int col = 0; col < 2; ++col) {
-            float cx = p.x + col * (col_w + col_gap);
-            const char *k = col ? kRight[i][0] : kLeft[i][0];
-            const char *v = col ? kRight[i][1] : kLeft[i][1];
-            hud_caption(&p, k, cx, ry, key_w, 12.5, "Mono", PANGO_ALIGN_LEFT, t->accent);
-            hud_caption(&p, v, cx + key_w + 6 * s, ry, col_w - key_w - 6 * s, 13.5, "Medium",
-                        PANGO_ALIGN_LEFT, t->text_primary);
+    static const ShortcutItem kTools[] = {
+        {"I",       "Museum placard"},
+        {"L",       "World Lab"},
+        {"H",       "Zen mode"},
+        {"F",       "Fullscreen"},
+        {"R",       "Reload shaders"},
+        {"? · F1",  "Shortcuts"},
+        {"Esc · Q", "Close / Quit"},
+    };
+    const char *group_titles[3] = {"Navigation", "Canvas & Mood", "Overlays & Tools"};
+    const ShortcutItem *groups[3] = {kNav, kCanvas, kTools};
+    const int counts[3] = {7, 5, 7};
+    const float col_fracs[3] = {0.39f, 0.29f, 0.32f};
+
+    float col_gap = fmaxf(14.0f, 22.0f * hs);
+    float usable_w = p.w - 2.0f * col_gap;
+    float foot_h = 34.0f * hs;
+    float avail_h = fmaxf(120.0f, (py + ph - pad - foot_h) - p.y - 24.0f * hs);
+    float row_h = fminf(34.0f * hs, avail_h / 7.0f);
+    float cap_h = fminf(24.0f * hs, row_h - 4.0f);
+    float head_y = roundf(p.y + 10.0f * hs);
+    float list_y = head_y + 16.0f * hs;
+
+    float cx = p.x;
+    for (int g = 0; g < 3; ++g) {
+        float col_w = usable_w * col_fracs[g];
+        hud_caption(&p, group_titles[g], cx, head_y, col_w, 13.5f, "SemiBold", PANGO_ALIGN_LEFT, t->accent);
+        float cap_w = fminf(col_w * 0.44f, (g == 0 ? 94.0f : (g == 1 ? 40.0f : 72.0f)) * hs);
+        if (cap_w < 30.0f) cap_w = 30.0f;
+        for (int i = 0; i < counts[g]; ++i) {
+            float ry = roundf(list_y + i * row_h + row_h * 0.5f);
+            draw_keycap(cr, t, groups[g][i].key, cx, ry, cap_w, cap_h, hs, a);
+            hud_caption(&p, groups[g][i].desc, cx + cap_w + 9.0f * hs, ry,
+                        col_w - cap_w - 9.0f * hs, 13.0f, "Medium", PANGO_ALIGN_LEFT, t->text_primary);
         }
+        cx += col_w + col_gap;
     }
-    float foot_y = py + ph - pad - 10 * s;
-    hud_rule(&p, foot_y - 18 * s);
-    hud_caption(&p, "Press Esc or click outside to close", p.x, foot_y, p.w, 12.5, "Regular",
+
+    float foot_y = py + ph - pad - 8.0f * hs;
+    hud_rule(&p, foot_y - 16.0f * hs);
+    hud_caption(&p, "Press Esc, ?, or click outside to close", p.x, foot_y, p.w, 12.5f, "Regular",
                 PANGO_ALIGN_CENTER, t->text_secondary);
+}
+
+static void draw_tour_chip(FunHUD *hud, float x, float y, float w, float h, float ts, float a,
+                           const char *label, bool active, int hit_kind, int hit_arg) {
+    cairo_t *cr = hud->cr;
+    const FunUITheme *t = &hud->theme;
+    bool hot = hud_hovered(hud, x, y, w, h);
+    hud_rounded_rect_path(cr, x + 0.5f, y + 0.5f, w - 1.0f, h - 1.0f, h * 0.5f);
+    hud_ink(cr, active ? t->accent : t->text_primary, (active ? 0.22f : (hot ? 0.13f : 0.065f)) * a);
+    cairo_fill_preserve(cr);
+    hud_ink(cr, (active || hot) ? t->accent : t->text_primary, (active ? 0.72f : (hot ? 0.42f : 0.16f)) * a);
+    cairo_set_line_width(cr, active ? 1.2 : 1.0);
+    cairo_stroke(cr);
+
+    char font[96];
+    float fpx = fmaxf(12.0f, roundf(13.0f * ts));
+    snprintf(font, sizeof font, "%s %s %.0fpx", t->font_display, active ? "SemiBold" : "Medium", fpx);
+    hud_draw_pango_text(cr, font, label, x + 4.0f * ts, y + (h - fpx * 1.25f) * 0.5f, w - 8.0f * ts,
+                        PANGO_ALIGN_CENTER, active ? t->accent : t->text_primary, a, false);
+    hud_add_hit(hud, x, y, w, h, hit_kind, hit_arg);
+}
+
+static void draw_tour_toggle(FunHUD *hud, float x, float y, float w, float h, float ts, float a,
+                             const char *label, const char *sub, bool on, int hit_kind) {
+    cairo_t *cr = hud->cr;
+    const FunUITheme *t = &hud->theme;
+    bool hot = hud_hovered(hud, x, y, w, h);
+    hud_rounded_rect_path(cr, x + 0.5f, y + 0.5f, w - 1.0f, h - 1.0f, 12.0f * ts);
+    hud_ink(cr, t->text_primary, (hot ? 0.11f : 0.06f) * a);
+    cairo_fill_preserve(cr);
+    hud_ink(cr, on ? t->accent : t->text_primary, (on ? 0.38f : 0.14f) * a);
+    cairo_set_line_width(cr, 1.0);
+    cairo_stroke(cr);
+
+    char font[96];
+    float fpx = fmaxf(12.5f, roundf(14.5f * ts));
+    snprintf(font, sizeof font, "%s SemiBold %.0fpx", t->font_display, fpx);
+    hud_draw_pango_text(cr, font, label, x + 14.0f * ts, y + (sub ? 9.0f * ts : (h - fpx * 1.25f) * 0.5f),
+                        w - 74.0f * ts, PANGO_ALIGN_LEFT, t->text_primary, a, false);
+    if (sub) {
+        float spx = fmaxf(11.5f, roundf(12.2f * ts));
+        snprintf(font, sizeof font, "%s Regular %.0fpx", t->font_display, spx);
+        hud_draw_pango_text(cr, font, sub, x + 14.0f * ts, y + 28.0f * ts, w - 74.0f * ts,
+                            PANGO_ALIGN_LEFT, t->text_secondary, 0.88f * a, false);
+    }
+
+    float sw = 40.0f * ts, sh = 22.0f * ts;
+    float sx = x + w - sw - 14.0f * ts, sy = y + (h - sh) * 0.5f;
+    hud_rounded_rect_path(cr, sx, sy, sw, sh, sh * 0.5f);
+    hud_ink(cr, on ? t->accent : t->text_primary, (on ? 1.0f : 0.28f) * a);
+    cairo_fill(cr);
+    float knob = 16.0f * ts;
+    float kx = sx + (on ? sw - knob - 3.0f * ts : 3.0f * ts);
+    float ky = sy + (sh - knob) * 0.5f;
+    hud_rounded_rect_path(cr, kx, ky, knob, knob, knob * 0.5f);
+    hud_ink(cr, on ? t->glass_tint : t->text_primary, (on ? 1.35f : 1.0f) * a);
+    cairo_fill(cr);
+
+    hud_add_hit(hud, x, y, w, h, hit_kind, 0);
+}
+
+static void draw_tour_overlay(FunHUD *hud, const FunStudioControls *ctrl, float px, float py, float pw, float ph) {
+    cairo_t *cr = hud->cr;
+    const FunUITheme *t = &hud->theme;
+    float a = hud->tour_anim;
+    float ts = fminf(hud->scale, fminf(pw / 520.0f, ph / 410.0f));
+    if (ts < 0.72f) ts = 0.72f;
+    float pad = fmaxf(18.0f, 28.0f * ts);
+    float ix = px + pad, iw = pw - 2.0f * pad;
+    char font[96];
+
+    hud_add_hit(hud, px, py, pw, ph, HIT_TOUR_BACKDROP, 0);
+
+    /* Top bar: 4 step progress dots on left + subtle Skip button on right */
+    float top_cy = py + pad + 10.0f * ts;
+    float dx = ix;
+    for (int i = 0; i < 4; ++i) {
+        bool cur = (hud->tour_step == i);
+        float dw = (cur ? 22.0f : 8.0f) * ts;
+        float dh = 8.0f * ts;
+        hud_rounded_rect_path(cr, dx, top_cy - dh * 0.5f, dw, dh, dh * 0.5f);
+        hud_ink(cr, cur ? t->accent : t->text_primary, (cur ? 0.96f : (i < hud->tour_step ? 0.45f : 0.22f)) * a);
+        cairo_fill(cr);
+        hud_add_hit(hud, dx - 4.0f * ts, top_cy - 12.0f * ts, dw + 8.0f * ts, 24.0f * ts, HIT_TOUR_DOT, i);
+        dx += dw + 8.0f * ts;
+    }
+
+    float skip_w = 56.0f * ts, skip_h = 26.0f * ts;
+    float skip_x = ix + iw - skip_w, skip_y = top_cy - skip_h * 0.5f;
+    bool skip_hot = hud_hovered(hud, skip_x, skip_y, skip_w, skip_h);
+    if (skip_hot) {
+        hud_rounded_rect_path(cr, skip_x, skip_y, skip_w, skip_h, skip_h * 0.5f);
+        hud_ink(cr, t->text_primary, 0.09f * a);
+        cairo_fill(cr);
+    }
+    snprintf(font, sizeof font, "%s Medium %.0fpx", t->font_display, fmaxf(12.0f, roundf(13.0f * ts)));
+    hud_draw_pango_text(cr, font, "Skip", skip_x, skip_y + 5.0f * ts, skip_w, PANGO_ALIGN_CENTER,
+                        skip_hot ? t->accent : t->text_secondary, 0.90f * a, false);
+    hud_add_hit(hud, skip_x, skip_y, skip_w, skip_h, HIT_TOUR_SKIP, 0);
+
+    float body_y = py + pad + 34.0f * ts;
+    float foot_h = 44.0f * ts;
+    float foot_y = py + ph - pad - foot_h;
+
+    if (hud->tour_step == 0) {
+        /* Step 0 — Welcome to Lull */
+        hud_draw_lull_emblem(cr, px + pw * 0.5f, body_y + 52.0f * ts, 40.0f * ts, t, a);
+
+        snprintf(font, sizeof font, "%s SemiBold %.0fpx", t->font_serif, fmaxf(22.0f, roundf(30.0f * ts)));
+        hud_draw_pango_text(cr, font, "Welcome to Lull", ix, body_y + 104.0f * ts, iw, PANGO_ALIGN_CENTER,
+                            t->text_primary, a, false);
+
+        snprintf(font, sizeof font, "%s Regular %.0fpx", t->font_display, fmaxf(13.0f, roundf(14.5f * ts)));
+        hud_draw_pango_wrapped(cr, font,
+                               "24 live OpenGL worlds, bespoke timepieces, and gentle soundscapes — built for calm focus on Linux.",
+                               ix + 14.0f * ts, body_y + 152.0f * ts, iw - 28.0f * ts,
+                               PANGO_ALIGN_CENTER, t->text_secondary, 0.92f * a, false);
+
+        float pill_w = fminf(iw, 316.0f * ts), pill_h = 30.0f * ts;
+        float pill_x = px + (pw - pill_w) * 0.5f, pill_y = fminf(foot_y - pill_h - 20.0f * ts, body_y + 224.0f * ts);
+        hud_rounded_rect_path(cr, pill_x, pill_y, pill_w, pill_h, pill_h * 0.5f);
+        hud_ink(cr, t->accent, 0.10f * a);
+        cairo_fill_preserve(cr);
+        hud_ink(cr, t->accent, 0.28f * a);
+        cairo_set_line_width(cr, 1.0);
+        cairo_stroke(cr);
+        snprintf(font, sizeof font, "%s Medium %.0fpx", t->font_display, fmaxf(11.5f, roundf(12.2f * ts)));
+        hud_draw_pango_text(cr, font, "Audio starts quiet · Press Esc anytime to skip",
+                            pill_x + 8.0f * ts, pill_y + 7.5f * ts, pill_w - 16.0f * ts,
+                            PANGO_ALIGN_CENTER, t->accent, 0.95f * a, false);
+    } else if (hud->tour_step == 1) {
+        /* Step 1 — Mood & Rotation */
+        snprintf(font, sizeof font, "%s SemiBold %.0fpx", t->font_serif, fmaxf(20.0f, roundf(26.0f * ts)));
+        hud_draw_pango_text(cr, font, "Set your rhythm", ix, body_y + 6.0f * ts, iw, PANGO_ALIGN_LEFT,
+                            t->text_primary, a, false);
+        snprintf(font, sizeof font, "%s Regular %.0fpx", t->font_display, fmaxf(12.5f, roundf(14.0f * ts)));
+        hud_draw_pango_wrapped(cr, font, "Choose a curated playlist and how often worlds drift.",
+                               ix, body_y + 44.0f * ts, iw, PANGO_ALIGN_LEFT, t->text_secondary, 0.90f * a, false);
+
+        snprintf(font, sizeof font, "%s SemiBold %.0fpx", t->font_display, fmaxf(12.0f, roundf(12.5f * ts)));
+        hud_draw_pango_text(cr, font, "PLAYLIST", ix, body_y + 84.0f * ts, iw, PANGO_ALIGN_LEFT, t->accent, 0.90f * a, false);
+
+        static const char *const kPlNames[5] = {"All worlds", "Day Arc", "Deep Work", "Late Night", "Calm Focus"};
+        static const char *const kPlIds[5]   = {"all",        "day_arc", "deep_work", "late_night", "calm_focus"};
+        static const int         kPlIdx[5]   = {0,            2,         3,           4,            5};
+        float chip_h = fmaxf(30.0f, 34.0f * ts), cgap = 8.0f * ts;
+        float row1_w = (iw - 2.0f * cgap) / 3.0f;
+        float py1 = body_y + 106.0f * ts;
+        for (int i = 0; i < 5; ++i) {
+            int row = i / 3, col = i % 3;
+            float cw = (row == 0) ? row1_w : (iw - cgap) * 0.5f;
+            float cx = ix + col * (cw + cgap);
+            float cy = py1 + row * (chip_h + cgap);
+            bool active = (i == 1 && ctrl->day_arc) || (!ctrl->day_arc && !strcmp(ctrl->playlist, kPlIds[i]));
+            if (i == 0 && !ctrl->day_arc && (!ctrl->playlist[0] || !strcmp(ctrl->playlist, "all"))) active = true;
+            draw_tour_chip(hud, cx, cy, cw, chip_h, ts, a, kPlNames[i], active, HIT_TOUR_PLAYLIST, kPlIdx[i]);
+        }
+
+        float ry_lbl = py1 + 2.0f * (chip_h + cgap) + 12.0f * ts;
+        snprintf(font, sizeof font, "%s SemiBold %.0fpx", t->font_display, fmaxf(12.0f, roundf(12.5f * ts)));
+        hud_draw_pango_text(cr, font, "AUTO-ROTATE", ix, ry_lbl, iw, PANGO_ALIGN_LEFT, t->accent, 0.90f * a, false);
+
+        static const char *const kRotLabels[4] = {"Off", "5m", "10m", "20m"};
+        static const int         kRotVals[4]   = {0, 5, 10, 20};
+        float rw = (iw - 3.0f * cgap) / 4.0f;
+        float ry = ry_lbl + 22.0f * ts;
+        int cur_rot = (int)roundf(ctrl->rotate_minutes);
+        for (int i = 0; i < 4; ++i) {
+            draw_tour_chip(hud, ix + i * (rw + cgap), ry, rw, chip_h, ts, a,
+                           kRotLabels[i], cur_rot == kRotVals[i], HIT_TOUR_ROTATE, kRotVals[i]);
+        }
+    } else if (hud->tour_step == 2) {
+        /* Step 2 — Effortless Auto-Idle */
+        snprintf(font, sizeof font, "%s SemiBold %.0fpx", t->font_serif, fmaxf(20.0f, roundf(26.0f * ts)));
+        hud_draw_pango_text(cr, font, "Activate automatically", ix, body_y + 6.0f * ts, iw, PANGO_ALIGN_LEFT,
+                            t->text_primary, a, false);
+        snprintf(font, sizeof font, "%s Regular %.0fpx", t->font_display, fmaxf(12.5f, roundf(14.0f * ts)));
+        hud_draw_pango_wrapped(cr, font,
+                               "Launch Lull when you step away. Videos, games, and Snooze mode pause it automatically.",
+                               ix, body_y + 44.0f * ts, iw, PANGO_ALIGN_LEFT, t->text_secondary, 0.90f * a, false);
+
+        draw_tour_toggle(hud, ix, body_y + 102.0f * ts, iw, 54.0f * ts, ts, a,
+                         "Enable Auto-Idle screensaver",
+                         ctrl->idle_enabled ? "Armed when you step away" : "Manual launch only",
+                         ctrl->idle_enabled, HIT_TOUR_IDLE_TOGGLE);
+
+        float dy_lbl = body_y + 174.0f * ts;
+        snprintf(font, sizeof font, "%s SemiBold %.0fpx", t->font_display, fmaxf(12.0f, roundf(12.5f * ts)));
+        hud_draw_pango_text(cr, font, "IDLE DELAY", ix, dy_lbl, iw, PANGO_ALIGN_LEFT, t->accent,
+                            (ctrl->idle_enabled ? 0.90f : 0.45f) * a, false);
+
+        static const char *const kDelLabels[5] = {"5m", "10m", "13m", "15m", "30m"};
+        static const int         kDelVals[5]   = {5, 10, 13, 15, 30};
+        float cgap = 8.0f * ts, chip_h = fmaxf(30.0f, 34.0f * ts);
+        float dw = (iw - 4.0f * cgap) / 5.0f;
+        int cur_del = (int)roundf(ctrl->idle_minutes > 0 ? ctrl->idle_minutes : 13.0f);
+        float chip_a = ctrl->idle_enabled ? a : a * 0.50f;
+        for (int i = 0; i < 5; ++i) {
+            draw_tour_chip(hud, ix + i * (dw + cgap), dy_lbl + 22.0f * ts, dw, chip_h, ts, chip_a,
+                           kDelLabels[i], ctrl->idle_enabled && cur_del == kDelVals[i],
+                           HIT_TOUR_IDLE_DELAY, kDelVals[i]);
+        }
+    } else {
+        /* Step 3 — Ready to drift */
+        snprintf(font, sizeof font, "%s SemiBold %.0fpx", t->font_serif, fmaxf(20.0f, roundf(26.0f * ts)));
+        hud_draw_pango_text(cr, font, "Everything within reach", ix, body_y + 6.0f * ts, iw, PANGO_ALIGN_LEFT,
+                            t->text_primary, a, false);
+
+        static const char *const kKeys[4][2] = {
+            {"G", "Gallery"},
+            {"/", "Search"},
+            {"H", "Zen Mode"},
+            {"?", "All Shortcuts"},
+        };
+        float kgap = 10.0f * ts;
+        float kw = (iw - kgap) * 0.5f, kh = 42.0f * ts;
+        float ky0 = body_y + 54.0f * ts;
+        for (int i = 0; i < 4; ++i) {
+            float kx = ix + (i % 2) * (kw + kgap);
+            float ky = ky0 + (i / 2) * (kh + kgap);
+            hud_rounded_rect_path(cr, kx + 0.5f, ky + 0.5f, kw - 1.0f, kh - 1.0f, 10.0f * ts);
+            hud_ink(cr, t->text_primary, 0.055f * a);
+            cairo_fill_preserve(cr);
+            hud_ink(cr, t->text_primary, 0.13f * a);
+            cairo_set_line_width(cr, 1.0);
+            cairo_stroke(cr);
+            draw_keycap(cr, t, kKeys[i][0], kx + 10.0f * ts, ky + kh * 0.5f, 30.0f * ts, 24.0f * ts, ts, a);
+            snprintf(font, sizeof font, "%s Medium %.0fpx", t->font_display, fmaxf(12.5f, roundf(14.0f * ts)));
+            hud_draw_pango_text(cr, font, kKeys[i][1], kx + 48.0f * ts, ky + (kh - 16.0f * ts) * 0.5f,
+                                kw - 56.0f * ts, PANGO_ALIGN_LEFT, t->text_primary, a, false);
+        }
+
+        float ty = ky0 + 2.0f * (kh + kgap) + 8.0f * ts;
+        draw_tour_toggle(hud, ix, ty, iw, 52.0f * ts, ts, a,
+                         "Gentle ambient soundscape",
+                         ctrl->sound_enabled ? "Playing world-matched audio" : "Off · opt in anytime",
+                         ctrl->sound_enabled, HIT_TOUR_SOUND_TOGGLE);
+
+        snprintf(font, sizeof font, "%s Regular %.0fpx", t->font_display, fmaxf(11.5f, roundf(12.2f * ts)));
+        hud_draw_pango_text(cr, font, "Replay this tour anytime in System → Welcome tour",
+                            ix, ty + 62.0f * ts, iw, PANGO_ALIGN_CENTER, t->text_secondary, 0.78f * a, false);
+    }
+
+    /* Footer: Back button (steps 1-3) + Primary champagne-gold Next/Enter Studio button */
+    hud_ink(cr, t->text_primary, 0.12f * a);
+    hud_line(cr, ix, floorf(foot_y - 10.0f * ts) + 0.5f, ix + iw, floorf(foot_y - 10.0f * ts) + 0.5f, 1.0);
+
+    float btn_h = fmaxf(34.0f, 38.0f * ts);
+    float btn_y = foot_y + (foot_h - btn_h) * 0.5f;
+    if (hud->tour_step > 0) {
+        float bw = 92.0f * ts;
+        bool bhot = hud_hovered(hud, ix, btn_y, bw, btn_h);
+        hud_rounded_rect_path(cr, ix + 0.5f, btn_y + 0.5f, bw - 1.0f, btn_h - 1.0f, btn_h * 0.5f);
+        hud_ink(cr, t->text_primary, (bhot ? 0.14f : 0.07f) * a);
+        cairo_fill_preserve(cr);
+        hud_ink(cr, t->text_primary, (bhot ? 0.30f : 0.16f) * a);
+        cairo_set_line_width(cr, 1.0);
+        cairo_stroke(cr);
+        snprintf(font, sizeof font, "%s Medium %.0fpx", t->font_display, fmaxf(12.5f, roundf(13.5f * ts)));
+        hud_draw_pango_text(cr, font, "← Back", ix, btn_y + (btn_h - 16.0f * ts) * 0.5f, bw,
+                            PANGO_ALIGN_CENTER, bhot ? t->accent : t->text_primary, a, false);
+        hud_add_hit(hud, ix, btn_y, bw, btn_h, HIT_TOUR_BACK, 0);
+    }
+
+    const char *next_lbl = (hud->tour_step < 3) ? "Next  →" : "Enter Studio";
+    float nw = (hud->tour_step < 3 ? 118.0f : 148.0f) * ts;
+    float nx = ix + iw - nw;
+    bool nhot = hud_hovered(hud, nx, btn_y, nw, btn_h);
+    hud_rounded_rect_path(cr, nx, btn_y, nw, btn_h, btn_h * 0.5f);
+    hud_ink(cr, t->accent, (nhot ? 1.00f : 0.90f) * a);
+    cairo_fill(cr);
+    const float dark[4] = {0.06f, 0.055f, 0.045f, 1.0f};
+    snprintf(font, sizeof font, "%s SemiBold %.0fpx", t->font_display, fmaxf(12.5f, roundf(14.0f * ts)));
+    hud_draw_pango_text(cr, font, next_lbl, nx, btn_y + (btn_h - 16.5f * ts) * 0.5f, nw,
+                        PANGO_ALIGN_CENTER, dark, a, false);
+    hud_add_hit(hud, nx, btn_y, nw, btn_h, HIT_TOUR_NEXT, 0);
 }
 
 static void gpu_flamebar(Inspector *p, const FunPassProfile *profile) {
@@ -299,6 +643,18 @@ void fun_hud_render(FunHUD *hud, FunPipeline *pipe, FunWorldCatalog *cat, int cu
     hud->help_anim += (target_h - hud->help_anim) * fminf(1.0f, (float)dt * 14.0f);
     if (fabsf(target_h - hud->help_anim) < 0.002f) hud->help_anim = target_h;
 
+    float target_tour = hud->tour_open ? 1.0f : 0.0f;
+    hud->tour_anim += (target_tour - hud->tour_anim) * fminf(1.0f, (float)dt * 12.0f);
+    if (fabsf(target_tour - hud->tour_anim) < 0.002f) hud->tour_anim = target_tour;
+
+    if (hud->reset_confirm_timer > 0.0f) {
+        hud->reset_confirm_timer -= (float)dt;
+        if (hud->reset_confirm_timer <= 0.0f) {
+            hud->reset_confirm_timer = 0.0f;
+            hud->dirty = true;
+        }
+    }
+
     if (hud->gallery_open && hud->thumb_retry_timer > 0.0f) {
         hud->thumb_retry_timer -= (float)dt;
         if (hud->thumb_retry_timer <= 0.0f) {
@@ -313,7 +669,8 @@ void fun_hud_render(FunHUD *hud, FunPipeline *pipe, FunWorldCatalog *cat, int cu
 
     bool crossfading = (pipe->crossfade > 0.02f);
     bool help_active = (hud->help_open || hud->help_anim > 0.02f);
-    bool overlay_quiet = (hud->gallery_open || hud->palette_open || ctrl->lab_open || ctrl->placard_open || help_active || ctrl->zen_mode);
+    bool tour_active = (hud->tour_open || hud->tour_anim > 0.02f);
+    bool overlay_quiet = (hud->gallery_open || hud->palette_open || ctrl->lab_open || ctrl->placard_open || help_active || tour_active || ctrl->zen_mode);
     if (hud->first_run_hint_timer > 0.0f) {
         if (overlay_quiet) hud->first_run_hint_timer = 0.0f;
         else hud->first_run_hint_timer = fmaxf(0.0f, hud->first_run_hint_timer - (float)dt);
@@ -323,7 +680,7 @@ void fun_hud_render(FunHUD *hud, FunPipeline *pipe, FunWorldCatalog *cat, int cu
                      : 0.0f;
 
     hud->chrome_idle_sec += (float)dt;
-    float target_c = (!hud->gallery_open && !ctrl->zen_mode && !help_active && hud->chrome_idle_sec < 5.0f && !pipe->output_fbo) ? 1.0f : 0.0f;
+    float target_c = (!hud->gallery_open && !ctrl->zen_mode && !help_active && !tour_active && hud->chrome_idle_sec < 5.0f && !pipe->output_fbo) ? 1.0f : 0.0f;
     hud->chrome_anim += (target_c - hud->chrome_anim) * fminf(1.0f, (float)dt * 8.0f);
     if (fabsf(target_c - hud->chrome_anim) < 0.002f) hud->chrome_anim = target_c;
 
@@ -450,7 +807,7 @@ void fun_hud_render(FunHUD *hud, FunPipeline *pipe, FunWorldCatalog *cat, int cu
     float drift_x = sys ? roundf(sys->burnin_dx) : 0.0f;
     float drift_y = sys ? roundf(sys->burnin_dy) : 0.0f;
     bool studio_overlay = !ctrl->zen_mode && !hud->gallery_open && g <= 0.02f &&
-                          !hud->palette_open && hud->palette_anim <= 0.02f && !help_active;
+                          !hud->palette_open && hud->palette_anim <= 0.02f && !help_active && !tour_active;
     bool show_lab = studio_overlay && ctrl->lab_open;
     bool show_placard = studio_overlay && !show_lab && ctrl->placard_open && wm && !crossfading;
 
@@ -466,7 +823,7 @@ void fun_hud_render(FunHUD *hud, FunPipeline *pipe, FunWorldCatalog *cat, int cu
     hud->last_frame = pipe->frame_index;
 
     /* Adaptive Frosted Obsidian / Ivory Media Pill backdrop */
-    float media_alpha = (1.0f - g * 2.0f) * hud_vis * hud->media_vis_anim;
+    float media_alpha = (1.0f - fmaxf(g, hud->tour_anim) * 2.0f) * hud_vis * hud->media_vis_anim;
     bool show_media_pill = sys && sys->media_active && media_alpha > 0.02f;
     float mp_w = 442 * s, mp_h = 74 * s;
     float mp_x = (clock_visible && clk_zone == FUN_CLOCK_BOTTOM_LEFT ? W - mp_w - 44*s : 44*s) + drift_x;
@@ -517,7 +874,7 @@ void fun_hud_render(FunHUD *hud, FunPipeline *pipe, FunWorldCatalog *cat, int cu
     }
 
     /* Pomodoro Focus Pill backdrop (top-right when active & gallery closed) */
-    float focus_alpha = (1.0f - g * 2.0f) * hud_vis;
+    float focus_alpha = (1.0f - fmaxf(g, hud->tour_anim) * 2.0f) * hud_vis;
     bool show_focus_pill = ctrl->focus_active && focus_alpha > 0.02f;
     float fp_w = 150.0f * s, fp_h = 62.0f * s;
     float fp_x = (clock_visible && clk_zone == FUN_CLOCK_TOP_RIGHT ? 44*s : W - fp_w - 44*s) + drift_x;
@@ -526,6 +883,29 @@ void fun_hud_render(FunHUD *hud, FunPipeline *pipe, FunWorldCatalog *cat, int cu
         fun_pipeline_draw_glass_panel(pipe, fp_x, fp_y, fp_w, fp_h, pill_radius, hud->theme.pill_tint,
                                       hud->theme.glass_border, focus_alpha, 0.75f,
                                       hud->theme.glass_refract * s * 0.6f);
+    }
+
+    /* Snooze Auto-Idle status pill (compact frosted amber pill near top-right; click to resume) */
+    int snooze_min = sys ? sys->idle_paused_min : 0;
+    float snooze_alpha = (1.0f - fmaxf(g, hud->tour_anim) * 2.0f) * hud_vis;
+    bool show_snooze_pill = (snooze_min != 0) && !ctrl->zen_mode && !hud->gallery_open &&
+                            !help_active && !tour_active && !hud->palette_open &&
+                            !pipe->output_fbo && snooze_alpha > 0.02f;
+    float sn_w = fmaxf(124.0f, 138.0f * s), sn_h = fmaxf(30.0f, 34.0f * s);
+    float sn_x = W - sn_w - fmaxf(18.0f, 32.0f * s) + drift_x;
+    float sn_y = fmaxf(18.0f, 28.0f * s) + drift_y;
+    if (clock_visible && clk_zone == FUN_CLOCK_TOP_RIGHT) {
+        sn_y = H - sn_h - fmaxf(18.0f, 30.0f * s) - (hud->chrome_anim > 0.02f ? qb_h + 10.0f * s : 0.0f);
+    } else {
+        if (hud->chrome_anim > 0.02f) sn_y = fmaxf(sn_y, qb_y + qb_h + 10.0f * s);
+        if (show_focus_pill && fp_x > W * 0.5f) sn_y = fmaxf(sn_y, fp_y + fp_h + 10.0f * s);
+    }
+    if (show_snooze_pill) {
+        float sn_tint[4] = {0.14f, 0.10f, 0.045f, 0.78f};
+        float sn_border[4] = {hud->theme.accent[0], hud->theme.accent[1], hud->theme.accent[2], 0.45f};
+        fun_pipeline_draw_glass_panel(pipe, sn_x, sn_y, sn_w, sn_h, pill_radius, sn_tint,
+                                      sn_border, snooze_alpha * 0.94f, 0.62f,
+                                      hud->theme.glass_refract * s * 0.45f);
     }
 
     /* World Switch Toast backdrop (bottom-center; stacks cleanly above first-run hint when visible) */
@@ -574,9 +954,9 @@ void fun_hud_render(FunHUD *hud, FunPipeline *pipe, FunWorldCatalog *cat, int cu
         }
     }
 
-    /* Keyboard Shortcuts Help Overlay backdrop */
-    float help_w = fminf(600.0f * fmaxf(0.85f, s), W - 32.0f);
-    float help_h = fminf(344.0f * fmaxf(0.85f, s), H - 32.0f);
+    /* Keyboard Shortcuts Help Overlay backdrop (~780x430 scaled, responsive down to 640x400) */
+    float help_w = fminf(780.0f * fmaxf(0.85f, s), W - 24.0f);
+    float help_h = fminf(430.0f * fmaxf(0.85f, s), H - 24.0f);
     float help_x = floorf((W - help_w) * 0.5f);
     float help_y = floorf((H - help_h) * 0.5f + (1.0f - hud->help_anim) * 16.0f * s);
     if (hud->help_anim > 0.01f) {
@@ -585,6 +965,20 @@ void fun_hud_render(FunHUD *hud, FunPipeline *pipe, FunWorldCatalog *cat, int cu
         tint[3] = 1.0f - (1.0f - tint[3]) * 0.20f;
         fun_pipeline_draw_glass_panel(pipe, help_x, help_y, help_w, help_h, fminf(24.0f, 24.0f * s),
                                       tint, hud->theme.glass_border, hud->help_anim,
+                                      hud->theme.glass_shadow, hud->theme.glass_refract * s);
+    }
+
+    /* Interactive First-Run Welcome Tour floating glass card (~540x430 scaled) */
+    float tour_w = fminf(540.0f * fmaxf(0.85f, s), W - 28.0f);
+    float tour_h = fminf(430.0f * fmaxf(0.85f, s), H - 28.0f);
+    float tour_x = floorf((W - tour_w) * 0.5f);
+    float tour_y = floorf((H - tour_h) * 0.5f + (1.0f - hud->tour_anim) * 18.0f * s);
+    if (hud->tour_anim > 0.01f) {
+        float tint[4];
+        memcpy(tint, hud->theme.glass_tint, sizeof tint);
+        tint[3] = 1.0f - (1.0f - tint[3]) * 0.18f;
+        fun_pipeline_draw_glass_panel(pipe, tour_x, tour_y, tour_w, tour_h, fminf(26.0f, 26.0f * s),
+                                      tint, hud->theme.glass_border, hud->tour_anim,
                                       hud->theme.glass_shadow, hud->theme.glass_refract * s);
     }
 
@@ -617,7 +1011,7 @@ void fun_hud_render(FunHUD *hud, FunPipeline *pipe, FunWorldCatalog *cat, int cu
                      (ctrl->clock_subtle ? 0x200 : 0))
                   : -1;
     bool anim_moving = (g != hud->last_gallery_anim) || (hud->palette_anim != hud->last_palette_anim) ||
-                       (hud->help_anim != hud->last_help_anim) ||
+                       (hud->help_anim != hud->last_help_anim) || (hud->tour_anim != hud->last_tour_anim) ||
                        (fabsf(hint_alpha - hud->last_hint_alpha) > 0.005f) ||
                        (crossfading != hud->had_crossfade) ||
                        (hud->toast_anim != hud->last_toast_anim) ||
@@ -673,9 +1067,10 @@ void fun_hud_render(FunHUD *hud, FunPipeline *pipe, FunWorldCatalog *cat, int cu
             hud->telemetry_gpu_ms = fun_pipeline_finish_gpu_ms(pipe);
         }
     }
-    bool drift_changed = (show_media_pill || show_focus_pill) &&
+    bool drift_changed = (show_media_pill || show_focus_pill || show_snooze_pill) &&
                          (drift_x != hud->last_burnin_dx || drift_y != hud->last_burnin_dy);
-    bool need_redraw = refresh_telemetry || overlay_changed || drift_changed || hud->dirty || anim_moving || clock_key != hud->last_clock ||
+    bool snooze_changed = (show_snooze_pill != hud->had_snooze_pill) || (snooze_min != hud->last_snooze_min);
+    bool need_redraw = refresh_telemetry || overlay_changed || drift_changed || snooze_changed || hud->dirty || anim_moving || clock_key != hud->last_clock ||
                        media_changed || show_focus_pill != hud->had_focus || has_err != hud->had_error ||
                        has_err || orbital_tick || (clock_visible && min_tick) || (need_sec && sec_tick);
     if (need_redraw) {
@@ -695,7 +1090,7 @@ void fun_hud_render(FunHUD *hud, FunPipeline *pipe, FunWorldCatalog *cat, int cu
         cairo_font_options_destroy(fo);
 
         /* A. Adaptive-Luminance Bespoke & Multi-Style Clock */
-        float clock_a = (1.0f - g * 1.6f) * hud_vis;
+        float clock_a = (1.0f - fmaxf(g, hud->tour_anim) * 1.6f) * hud_vis;
         if (clock_visible && !show_lab && clock_a > 0.01f) {
             hud_clock_hud(hud, ctrl, sys, wm, clk_zone, clock_a);
         }
@@ -823,6 +1218,26 @@ void fun_hud_render(FunHUD *hud, FunPipeline *pipe, FunWorldCatalog *cat, int cu
                             hud->theme.text_primary, fa, false);
         }
 
+        /* C2. Snooze Auto-Idle Status Pill */
+        if (show_snooze_pill) {
+            float sa = snooze_alpha;
+            bool sn_hot = hud_hovered(hud, sn_x, sn_y, sn_w, sn_h);
+            float dot_x = sn_x + 16.0f * s, dot_y = sn_y + sn_h * 0.5f;
+            hud_halo(cr, dot_x, dot_y, 9.0f * s, hud->theme.accent, 0.45f * sa);
+            cairo_arc(cr, dot_x, dot_y, 3.2f * s, 0.0, 2.0 * M_PI);
+            hud_ink(cr, hud->theme.accent, sa);
+            cairo_fill(cr);
+
+            char sn_lbl[48], sn_f[96];
+            if (snooze_min < 0) snprintf(sn_lbl, sizeof sn_lbl, "Snoozed · ∞");
+            else snprintf(sn_lbl, sizeof sn_lbl, "Snoozed · %dm", snooze_min);
+            snprintf(sn_f, sizeof sn_f, "%s Medium %.1fpx", hud->theme.font_display, fmaxf(11.5f, 12.2f * s));
+            hud_draw_pango_text(cr, sn_f, sn_lbl, sn_x + 26.0f * s, sn_y + (sn_h - 14.0f * s) * 0.5f,
+                                sn_w - 34.0f * s, PANGO_ALIGN_LEFT,
+                                sn_hot ? hud->theme.text_primary : hud->theme.accent, sa, false);
+            hud_add_hit(hud, sn_x, sn_y, sn_w, sn_h, HIT_SNOOZE_RESUME, 0);
+        }
+
         /* D. World Switch Toast Content */
         if (hud->toast_anim > 0.01f) {
             char tf[96], sf[96];
@@ -948,13 +1363,21 @@ void fun_hud_render(FunHUD *hud, FunPipeline *pipe, FunWorldCatalog *cat, int cu
             draw_help_overlay(hud, help_x, help_y, help_w, help_h);
         }
 
+        /* I. Interactive First-Run Welcome Tour */
+        if (hud->tour_anim > 0.02f) {
+            draw_tour_overlay(hud, ctrl, tour_x, tour_y, tour_w, tour_h);
+        }
+
         hud->last_clock = clock_key;
         hud->had_media = show_media_pill;
         hud->had_focus = show_focus_pill;
+        hud->had_snooze_pill = show_snooze_pill;
+        hud->last_snooze_min = snooze_min;
         hud->had_error = has_err;
         hud->last_gallery_anim = g;
         hud->last_palette_anim = hud->palette_anim;
         hud->last_help_anim = hud->help_anim;
+        hud->last_tour_anim = hud->tour_anim;
         hud->last_hint_alpha = hint_alpha;
         hud->had_crossfade = crossfading;
         hud->last_toast_anim = hud->toast_anim;
@@ -992,7 +1415,7 @@ void fun_hud_render(FunHUD *hud, FunPipeline *pipe, FunWorldCatalog *cat, int cu
     }
 
     /* Only composite Cairo overlay texture if anything could be visible (zero draw in Zen Mode!) */
-    if (hud_vis > 0.005f || g > 0.005f || hud->palette_anim > 0.005f || hud->help_anim > 0.005f || has_err) {
+    if (hud_vis > 0.005f || g > 0.005f || hud->palette_anim > 0.005f || hud->help_anim > 0.005f || hud->tour_anim > 0.005f || has_err) {
         fun_pipeline_draw_quad_tex(pipe, hud->overlay_tex, 0.0f, 0.0f, W, H, 1.0f, 0.0f);
     }
 }

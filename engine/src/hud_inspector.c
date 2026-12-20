@@ -146,6 +146,15 @@ bool hud_activate(FunHUD *hud, Target t, FunStudioControls *c, FunWorldMeta *wm,
             break;
         case PICK_PLAYLIST: hud_select_playlist(c, arg); break;
         case ROTATE: c->rotate_minutes = arg; break;
+        case ORDER: {
+            static const char *const kOrders[] = {"random", "sequential", "day_arc"};
+            if (arg >= 0 && arg < 3) {
+                snprintf(c->order, sizeof c->order, "%s", kOrders[arg]);
+            }
+            break;
+        }
+        case ROTATE_NOW: c->pending_rotate_now = true; break;
+        case START_SAVER: c->pending_start_saver = true; break;
         case PACING:
             c->pacing_mode = arg;
             c->ultra_fps = arg == FUN_PACING_ULTRA;
@@ -167,7 +176,43 @@ bool hud_activate(FunHUD *hud, Target t, FunStudioControls *c, FunWorldMeta *wm,
         case EXPORT_4K: c->pending_export_4k = true; break;
         case EXPORT_MP4: c->pending_export_mp4 = true; break;
         case WALLPAPER: c->pending_wallpaper_toggle = true; break;
-        case CAFFEINE: fun_sys_idle_caffeine(arg); return false;
+        case CAFFEINE:
+            fun_sys_idle_caffeine(arg);
+            if (arg == 0) {
+                fun_hud_show_notice(hud, "Auto-Idle Resumed", "Screensaver watcher is active again");
+            } else if (arg < 0) {
+                fun_hud_show_notice(hud, "Auto-Idle Snoozed", "Paused until resumed (settings kept)");
+            } else {
+                char sub[64];
+                snprintf(sub, sizeof sub, "Paused for %d min (settings kept)", arg);
+                fun_hud_show_notice(hud, "Auto-Idle Snoozed", sub);
+            }
+            return false;
+        case AMBIENT_BG: c->pending_ambient_toggle = true; break;
+        case OPEN_TOUR: c->pending_open_tour = true; break;
+        case OPEN_HELP:
+            fun_hud_set_help_open(hud, true);
+            return false;
+        case COPY_DIAGNOSTICS: c->pending_copy_diagnostics = true; break;
+        case RESET_ALL_PREFS:
+            if (hud->reset_confirm_timer > 0.0f) {
+                hud->reset_confirm_timer = 0.0f;
+                c->pending_reset_all_prefs = true;
+                break;
+            }
+            hud->reset_confirm_timer = 5.0f;
+            return false;
+        case OPEN_LAB:
+            c->lab_open = true;
+            fun_hud_set_gallery_open(hud, false);
+            break;
+        case BROWSE_FAVS:
+            hud->active_category = 0;
+            hud->focused_chip = 0;
+            hud->compact_pane = 0;
+            hud->focus_zone = ZONE_GRID;
+            hud->scroll_y = hud->scroll_target = 0.0f;
+            return false;
         case IDLE_ENABLE:
             c->idle_enabled = !c->idle_enabled;
             c->pending_idle_save = true;
@@ -176,9 +221,6 @@ bool hud_activate(FunHUD *hud, Target t, FunStudioControls *c, FunWorldMeta *wm,
             c->idle_minutes = (float)arg;
             c->idle_enabled = true;
             c->pending_idle_save = true;
-            break;
-        case CLASSIC_SETTINGS:
-            c->pending_open_classic_settings = true;
             break;
         case ADV_TOGGLE:
             if (arg >= 0 && arg < 3) hud->adv_open[arg] = !hud->adv_open[arg];
@@ -568,6 +610,60 @@ static bool adv_row(Inspector *p, int tab_idx) {
     return open;
 }
 
+static void action_pair(Inspector *p, const char *l1, Control a1, int arg1,
+                        const char *l2, Control a2, int arg2) {
+    const FunUITheme *t = p->theme;
+    float s = p->s, gap = 10.0f * s, h = 36.0f * s;
+    float cy = hud_take(p, 48);
+    float bw = (p->w - gap) * 0.5f;
+    const char *labels[2] = {l1, l2};
+    const Control acts[2] = {a1, a2};
+    const int args[2] = {arg1, arg2};
+    for (int i = 0; i < 2; ++i) {
+        float bx = p->x + i * (bw + gap);
+        bool hot = target(p, bx, cy, bw, h, acts[i], args[i], 0);
+        hud_fill(p, bx, cy - h * 0.5f, bw, h, 10.0f * s, hot ? t->accent : t->text_primary,
+                 hot ? 0.19f : 0.075f);
+        hud_rounded_rect_path(p->cr, roundf(bx) + 0.5f, roundf(cy - h * 0.5f) + 0.5f,
+                              roundf(bw) - 1.0f, roundf(h) - 1.0f, 10.0f * s);
+        hud_ink(p->cr, hot ? t->accent : t->text_primary, (hot ? 0.45f : 0.14f) * p->alpha);
+        cairo_set_line_width(p->cr, 1.0);
+        cairo_stroke(p->cr);
+        hud_caption(p, labels[i], bx + 4 * s, cy, bw - 8 * s, 14, "Medium", PANGO_ALIGN_CENTER,
+                    hot ? t->accent : t->text_primary);
+    }
+}
+
+static void full_pill_button(Inspector *p, const char *label, const char *sub,
+                             Control action, int arg, bool warn) {
+    const FunUITheme *t = p->theme;
+    static const float kWarnCol[4] = {0.97f, 0.52f, 0.36f, 1.0f};
+    const float *accent = warn ? kWarnCol : t->accent;
+    float s = p->s;
+    float row_h = sub ? 56.0f : 44.0f;
+    float h = (sub ? 48.0f : 36.0f) * s;
+    float cy = hud_take(p, row_h);
+    bool hot = target(p, p->x, cy, p->w, h, action, arg, 0);
+    hud_fill(p, p->x, cy - h * 0.5f, p->w, h, 11.0f * s,
+             (warn || hot) ? accent : t->text_primary,
+             warn ? (hot ? 0.26f : 0.18f) : (hot ? 0.16f : 0.075f));
+    hud_rounded_rect_path(p->cr, roundf(p->x) + 0.5f, roundf(cy - h * 0.5f) + 0.5f,
+                          roundf(p->w) - 1.0f, roundf(h) - 1.0f, 11.0f * s);
+    hud_ink(p->cr, (warn || hot) ? accent : t->text_primary,
+            (warn ? 0.65f : (hot ? 0.45f : 0.14f)) * p->alpha);
+    cairo_set_line_width(p->cr, 1.0);
+    cairo_stroke(p->cr);
+    if (sub) {
+        hud_caption(p, label, p->x + 14 * s, cy - 9 * s, p->w - 28 * s, 14.5, "SemiBold", PANGO_ALIGN_LEFT,
+                    (warn || hot) ? accent : t->text_primary);
+        hud_caption(p, sub, p->x + 14 * s, cy + 10 * s, p->w - 28 * s, 12.5, "Regular", PANGO_ALIGN_LEFT,
+                    t->text_secondary);
+    } else {
+        hud_caption(p, label, p->x + 12 * s, cy, p->w - 24 * s, 14.5, warn ? "SemiBold" : "Medium",
+                    PANGO_ALIGN_CENTER, (warn || hot) ? accent : t->text_primary);
+    }
+}
+
 static void scene_page(Inspector *p, const FunWorldMeta *world, const FunStudioControls *c, const FunLiveState *sys) {
     char value[160];
 
@@ -605,20 +701,7 @@ static void scene_page(Inspector *p, const FunWorldMeta *world, const FunStudioC
         hud_button(p, sf_cy, "Fresh seed", FRESH_SEED, 0);
     }
 
-    /* 3. Export */
-    hud_section(p, "Export", false);
-    float ex_cy = hud_take(p, 42);
-    Inspector ex_left = *p;
-    ex_left.w -= 106*p->s;
-    hud_button(&ex_left, ex_cy, "4K PNG", EXPORT_4K, 0);
-    hud_button(p, ex_cy, "15s MP4", EXPORT_MP4, 0);
-    if (c->lab_notice[0]) {
-        hud_note(p, c->lab_notice, hud_take(p, 30), p->w);
-    } else {
-        hud_note(p, "MP4 export is video-only (silent H.264).", hud_take(p, 26), p->w);
-    }
-
-    /* 4. Collapsed Advanced drawer */
+    /* 3. Collapsed Advanced drawer (Bloom, Sunlight, Touch, Weather, Terrarium, Audio capture, Export, World Lab) */
     if (adv_row(p, 0)) {
         snprintf(value, sizeof value, "%.0f%%", c->bloom_mul*100);
         hud_fader(p, "Bloom", value, c->bloom_mul/2, 1);
@@ -641,6 +724,16 @@ static void scene_page(Inspector *p, const FunWorldMeta *world, const FunStudioC
         hud_toggle(p, "System audio capture", "React to PipeWire desktop audio", AUDIO_REACTIVE, c->audio_reactive);
         snprintf(value, sizeof value, "%.0f%%", c->audio_gain*100);
         hud_fader(p, "Music response", value, c->audio_gain/2.5f, 2);
+
+        hud_rule(p, hud_take(p, 22));
+        action_pair(p, "4K PNG", EXPORT_4K, 0, "15s MP4", EXPORT_MP4, 0);
+        if (c->lab_notice[0]) {
+            hud_caption(p, c->lab_notice, p->x, hud_take(p, 26), p->w, 13.5, "Regular",
+                        PANGO_ALIGN_LEFT, p->theme->accent);
+        } else {
+            hud_note(p, "MP4 export is video-only (silent H.264).", hud_take(p, 24), p->w);
+        }
+        full_pill_button(p, "Open World Lab (L)", NULL, OPEN_LAB, 0, false);
     }
 }
 
@@ -684,8 +777,45 @@ static void look_page(Inspector *p, const FunWorldMeta *world, const FunStudioCo
 }
 
 static void system_page(Inspector *p, const FunStudioControls *c, const FunWorldCatalog *cat, const FunLiveState *sys) {
-    /* 1. Auto-Idle Screensaver */
-    hud_section(p, "Auto-idle screensaver", true);
+    /* 1. Rotation & playlists (first-class everyday workflow) */
+    hud_section(p, "Rotation & playlists", true);
+    picker(p, PICK_PLAYLIST, "Mood playlist", moods[current_choice(PICK_PLAYLIST, c, cat)], sys);
+    bool empty_favs = (!strcmp(c->playlist, "favorites") && c->playlist_world_count == 0);
+    if (empty_favs) {
+        float fc = hud_take(p, 38);
+        hud_note(p, "No favorites yet · star worlds in Browse", fc, p->w - 86 * p->s);
+        float bw = 78 * p->s, bh = 28 * p->s, bx = p->x + p->w - bw;
+        bool bhot = target(p, bx, fc, bw, bh, BROWSE_FAVS, 0, 0);
+        hud_fill(p, bx, fc - bh * 0.5f, bw, bh, bh * 0.5f, p->theme->accent, bhot ? 0.24f : 0.12f);
+        hud_caption(p, "Browse", bx, fc, bw, 13, "Medium", PANGO_ALIGN_CENTER, p->theme->accent);
+    } else {
+        int wc = c->playlist_world_count > 0 ? c->playlist_world_count : (cat ? cat->count : 24);
+        char rnote[128];
+        if (c->rotate_minutes > 0.5f) {
+            int rem = (int)ceil(fmax(0.0, c->rotation_remaining_sec));
+            if (rem > 0) {
+                int rm = rem / 60, rs = rem % 60;
+                if (rm > 0) snprintf(rnote, sizeof rnote, "%d world%s · Next in %dm %02ds", wc, wc == 1 ? "" : "s", rm, rs);
+                else snprintf(rnote, sizeof rnote, "%d world%s · Next in %ds", wc, wc == 1 ? "" : "s", rs);
+            } else {
+                snprintf(rnote, sizeof rnote, "%d world%s · Rotating every %dm", wc, wc == 1 ? "" : "s", (int)roundf(c->rotate_minutes));
+            }
+        } else {
+            snprintf(rnote, sizeof rnote, "%d world%s · Manual switching", wc, wc == 1 ? "" : "s");
+        }
+        hud_note(p, rnote, hud_take(p, 24), p->w);
+    }
+    options(p, "Rotate every", ROTATE, (int)roundf(c->rotate_minutes),
+            (Choice[]){{"Off",0,NULL},{"5m",5,NULL},{"10m",10,NULL},{"20m",20,NULL},{"30m",30,NULL}}, 5);
+    int cur_order = 0;
+    if (!strcmp(c->order, "sequential")) cur_order = 1;
+    else if (!strcmp(c->order, "day_arc")) cur_order = 2;
+    options(p, "Order", ORDER, cur_order,
+            (Choice[]){{"Random",0,NULL},{"Sequential",1,NULL},{"Day Arc",2,NULL}}, 3);
+    action_pair(p, "Rotate now", ROTATE_NOW, 0, "Start saver", START_SAVER, 0);
+
+    /* 2. Auto-idle & snooze (frictionless caffeine mode — never mutates idle_enabled) */
+    hud_section(p, "Auto-idle & snooze", false);
     hud_toggle(p, "Enable auto-idle", "Launch screensaver after inactivity", IDLE_ENABLE, c->idle_enabled);
     int cur_delay = (int)roundf(c->idle_minutes > 0 ? c->idle_minutes : (sys && sys->idle_minutes > 0 ? sys->idle_minutes : 13));
     float saved_alpha = p->alpha;
@@ -693,21 +823,30 @@ static void system_page(Inspector *p, const FunStudioControls *c, const FunWorld
     options(p, "Idle delay", IDLE_DELAY, cur_delay,
             (Choice[]){{"5m",5,NULL},{"10m",10,NULL},{"13m",13,NULL},{"15m",15,NULL},{"30m",30,NULL}}, 5);
     p->alpha = saved_alpha;
-    char status[96];
-    bool paused = sys && sys->idle_paused_min > 0;
-    if (paused) snprintf(status, sizeof status, "Paused  ·  %d min left", sys->idle_paused_min);
+
+    char status[112];
+    bool snoozed = sys && sys->idle_paused_min != 0;
+    if (sys && sys->idle_paused_min < 0)
+        snprintf(status, sizeof status, "Snoozed · Until resumed (settings kept)");
+    else if (sys && sys->idle_paused_min > 0)
+        snprintf(status, sizeof status, "Snoozed · %d min left (settings kept)", sys->idle_paused_min);
     else if (c->idle_enabled)
         snprintf(status, sizeof status, "Armed after %d min of inactivity", cur_delay);
-    else snprintf(status, sizeof status, "Disabled · screensaver stays manual");
-    float cy = hud_take(p, 54);
-    hud_label(p, "Watcher status", cy-10*p->s, p->w-108*p->s);
-    hud_note(p, status, cy+10*p->s, p->w-108*p->s);
-    if (!c->idle_enabled && !paused) p->alpha = saved_alpha * 0.45f;
-    hud_button(p, cy, paused ? "Resume" : "Pause 1h", CAFFEINE, paused ? 0 : 60);
-    p->alpha = saved_alpha;
+    else
+        snprintf(status, sizeof status, "Disabled · screensaver stays manual");
+    hud_caption(p, status, p->x, hud_take(p, 26), p->w, 13.5, "Regular", PANGO_ALIGN_LEFT,
+                snoozed ? p->theme->accent : p->theme->text_secondary);
 
-    /* 2. Playback */
-    hud_section(p, "Playback", false);
+    int snooze_bucket = 0;
+    if (sys && sys->idle_paused_min < 0) snooze_bucket = -1;
+    else if (sys && sys->idle_paused_min > 90) snooze_bucket = 120;
+    else if (sys && sys->idle_paused_min > 40) snooze_bucket = 60;
+    else if (sys && sys->idle_paused_min > 0) snooze_bucket = 30;
+    options(p, "Snooze", CAFFEINE, snooze_bucket,
+            (Choice[]){{"Off",0,NULL},{"30m",30,NULL},{"1h",60,NULL},{"2h",120,NULL},{"∞",-1,NULL}}, 5);
+
+    /* 3. Desktop & performance (zero features stranded in tray) */
+    hud_section(p, "Desktop & performance", false);
     int hz = c->display_hz >= 30 ? c->display_hz : 60;
     char silent[24], whisper[24], ultra[24];
     snprintf(silent, sizeof silent, "%d Hz", hz >= 120 ? hz/3 : 30);
@@ -715,25 +854,29 @@ static void system_page(Inspector *p, const FunStudioControls *c, const FunWorld
     snprintf(ultra, sizeof ultra, "%d Hz", hz >= 100 ? hz : 120);
     options(p, NULL, PACING, c->pacing_mode, (Choice[]){
         {"Silent",FUN_PACING_SILENT,silent}, {"Whisper",FUN_PACING_WHISPER,whisper}, {"Ultra",FUN_PACING_ULTRA,ultra}}, 3);
-    options(p, "Rotate", ROTATE, (int)c->rotate_minutes,
-            (Choice[]){{"Off",0,NULL},{"5m",5,NULL},{"10m",10,NULL},{"20m",20,NULL}}, 4);
-    picker(p, PICK_PLAYLIST, "Mood playlist", moods[current_choice(PICK_PLAYLIST, c, cat)], sys);
-
-    /* 3. Desktop */
-    hud_section(p, "Desktop", false);
     const char *wp_note = c->wallpaper_status_line[0]
                         ? c->wallpaper_status_line
                         : (c->wallpaper_active ? "Active on desktop" : "Set this world as desktop background");
     hud_toggle(p, "Live desktop wallpaper", wp_note, WALLPAPER, c->wallpaper_active);
-    float cl_cy = hud_take(p, 46);
-    float cl_w = p->w;
-    bool cl_hot = target(p, p->x, cl_cy, cl_w, 36*p->v, CLASSIC_SETTINGS, 0, 0);
-    hud_fill(p, p->x, cl_cy - 18*p->v, cl_w, 36*p->v, 10*p->s, p->theme->text_primary, cl_hot ? 0.14f : 0.065f);
-    hud_caption(p, "Classic Terminal & Diagnostics…", p->x + 12*p->s, cl_cy, cl_w - 34*p->s, 14.5,
-                "Medium", PANGO_ALIGN_LEFT, cl_hot ? p->theme->accent : p->theme->text_primary);
-    chevron(p, p->x + cl_w - 14*p->s, cl_cy, 1);
+    const char *amb_note = c->ambient_active
+                         ? "Playing in background"
+                         : "Keep soundscape running after closing Studio";
+    hud_toggle(p, "Background ambient audio", amb_note, AMBIENT_BG, c->ambient_active);
 
-    /* 4. Collapsed Advanced drawer */
+    /* 4. Help & maintenance */
+    hud_section(p, "Help & maintenance", false);
+    action_pair(p, "Welcome tour", OPEN_TOUR, 0, "Shortcuts (?)", OPEN_HELP, 0);
+    full_pill_button(p, "Copy Scrubbed Diagnostics", "Anonymized system report for bug reports",
+                     COPY_DIAGNOSTICS, 0, false);
+    bool confirming_reset = (p->hud->reset_confirm_timer > 0.0f);
+    full_pill_button(p, confirming_reset ? "Click again to confirm reset" : "Reset preferences",
+                     NULL, RESET_ALL_PREFS, 0, confirming_reset);
+    if (c->status_notice[0]) {
+        hud_caption(p, c->status_notice, p->x, hud_take(p, 28), p->w, 13.5, "Medium",
+                    PANGO_ALIGN_LEFT, p->theme->accent);
+    }
+
+    /* 5. Collapsed Advanced drawer */
     if (adv_row(p, 2)) {
         hud_toggle(p, "Battery auto-eco", "Drop to Silent on battery", BATTERY_ECO, c->battery_auto_eco);
         options(p, "Quiet fan ceiling", QUIET_FANS, c->quiet_rpm_ceiling,
@@ -749,6 +892,7 @@ static void system_page(Inspector *p, const FunStudioControls *c, const FunWorld
         }
         hud_toggle(p, "Ambilight sync", "Stream 4x2 color grid", AMBILIGHT, c->ambilight_enabled);
         hud_toggle(p, "UI micro-clicks", "Subtle tactile toggle sound", UI_CLICKS, c->ui_clicks);
+        full_pill_button(p, "Open World Lab (L)", NULL, OPEN_LAB, 0, false);
     }
 }
 

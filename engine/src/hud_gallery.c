@@ -99,8 +99,19 @@ static const PaletteAction kPaletteActions[] = {
     {"Focus Timer: 25 min",           "Start a 25-minute calm Pomodoro ring", 10},
     {"Focus Timer: 50 min",           "Start a 50-minute deep-work session", 11},
     {"Toggle Local Weather",          "Live Open-Meteo precipitation & temperature", 12},
-    {"Open Lull Gallery",    "Browse all 24 worlds & studio inspector", 13},
+    {"Open Lull Gallery",             "Browse all 24 worlds & studio inspector", 13},
     {"Zen Mode (Hide UI)",            "Hide all overlays cleanly (press H to restore)", 14},
+    {"Rotate: Next World",            "Advance to the next world in the active playlist", 15},
+    {"Snooze Auto-Idle: 1 hour",      "Pause screensaver watcher for 60 minutes", 16},
+    {"Snooze Auto-Idle: Until resumed","Pause screensaver watcher indefinitely", 17},
+    {"Resume Auto-Idle",              "Re-arm screensaver watcher immediately", 18},
+    {"Start Screensaver Now",         "Launch fullscreen Lull screensaver immediately", 19},
+    {"Toggle Background Ambient Audio","Start or stop headless background soundscape", 20},
+    {"Replay Welcome Tour",           "Walk through mood playlists, auto-idle & shortcuts", 21},
+    {"Copy Scrubbed Diagnostics",     "Copy anonymized system report to clipboard", 22},
+    {"Playlist: Deep Work",           "Switch rotation playlist to Deep Work", 23},
+    {"Playlist: Late Night",          "Switch rotation playlist to Late Night", 24},
+    {"Playlist: Favorites",           "Switch rotation playlist to your starred worlds", 25},
 };
 #define PALETTE_ACTION_COUNT ((int)(sizeof(kPaletteActions) / sizeof(kPaletteActions[0])))
 
@@ -135,6 +146,29 @@ int hud_execute_palette_action(FunHUD *hud, int action_id, FunWorldCatalog *cat,
         case 12: ctrl->weather_enabled = !ctrl->weather_enabled; ctrl->show_weather = ctrl->weather_enabled; break;
         case 13: fun_hud_set_palette_open(hud, false); fun_hud_set_gallery_open(hud, true); if (changed) *changed = false; return -1;
         case 14: fun_hud_set_palette_open(hud, false); ctrl->zen_mode = !ctrl->zen_mode; return -1;
+        case 15: ctrl->pending_rotate_now = true; break;
+        case 16:
+            fun_sys_idle_caffeine(60);
+            fun_hud_show_notice(hud, "Auto-Idle Snoozed", "Paused for 1 hour (settings kept)");
+            if (changed) *changed = false;
+            break;
+        case 17:
+            fun_sys_idle_caffeine(-1);
+            fun_hud_show_notice(hud, "Auto-Idle Snoozed", "Paused until resumed (settings kept)");
+            if (changed) *changed = false;
+            break;
+        case 18:
+            fun_sys_idle_caffeine(0);
+            fun_hud_show_notice(hud, "Auto-Idle Resumed", "Screensaver watcher is active again");
+            if (changed) *changed = false;
+            break;
+        case 19: ctrl->pending_start_saver = true; break;
+        case 20: ctrl->pending_ambient_toggle = true; break;
+        case 21: ctrl->pending_open_tour = true; break;
+        case 22: ctrl->pending_copy_diagnostics = true; break;
+        case 23: hud_select_playlist(ctrl, 3); break;
+        case 24: hud_select_playlist(ctrl, 4); break;
+        case 25: hud_select_playlist(ctrl, 1); break;
         default: if (changed) *changed = false; break;
     }
     fun_hud_set_palette_open(hud, false);
@@ -427,22 +461,8 @@ void hud_gallery(FunHUD *hud, FunPipeline *pipe, FunWorldCatalog *cat, int curre
     float header_y = y;
     float py;
     if (!compact) {
-        // Three offset fine orbits form the gallery mark.
-        cairo_save(cr);
-        cairo_translate(cr, x + 18 * s, header_y + 52 * s);
-        cairo_rotate(cr, -0.48);
-        hud_ink(cr, t->accent, a);
-        cairo_set_line_width(cr, 1.6 * s);
-        for (int j = -1; j <= 1; j++) {
-            cairo_save(cr);
-            cairo_translate(cr, 8 * j * s, 0);
-            cairo_scale(cr, 0.53, 1);
-            cairo_new_sub_path(cr);
-            cairo_arc(cr, 0, 0, 17 * s, 0, 2 * M_PI);
-            cairo_restore(cr);
-            cairo_stroke(cr);
-        }
-        cairo_restore(cr);
+        /* Iconic Lull crescent & horizon emblem */
+        hud_draw_lull_emblem(cr, x + 22 * s, header_y + 52 * s, 21 * s, t, a);
         snprintf(font, sizeof font, "%s SemiBold %.1fpx", t->font_display, 30 * s);
         hud_draw_pango_text(cr, font, "Lull — Living Canvas", x + 52 * s, header_y + 32 * s, w - 260 * s,
                             PANGO_ALIGN_LEFT, t->text_primary, a, false);
@@ -562,10 +582,80 @@ void hud_gallery(FunHUD *hud, FunPipeline *pipe, FunWorldCatalog *cat, int curre
     if (hud->focused_grid_pos >= n) hud->focused_grid_pos = n > 0 ? n - 1 : 0;
 
     if (!n) {
-        const char *empty = hud->active_category == 2 ? "No favorites yet · click ☆ or press S on any card" : "No worlds in this collection";
-        snprintf(font, sizeof font, "%s Medium %.1fpx", t->font_display, fmaxf(14.0f, 20.0f * s));
-        hud_draw_pango_text(cr, font, empty, x, (top + bottom) / 2 - 14 * s, w, PANGO_ALIGN_CENTER, t->text_secondary, a,
-                            false);
+        float mid_y = (top + bottom) * 0.5f;
+        float btn_h = fmaxf(34.0f, 38.0f * s);
+        if (hud->active_category == 2) {
+            /* Subtle star emblem medallion */
+            float er = 26.0f * s;
+            float ecx = x + w * 0.5f, ecy = mid_y - 68.0f * s;
+            hud_halo(cr, ecx, ecy, er * 1.9f, t->accent, 0.16f * a);
+            cairo_arc(cr, ecx, ecy, er, 0.0, 2.0 * M_PI);
+            hud_ink(cr, t->accent, 0.10f * a);
+            cairo_fill_preserve(cr);
+            hud_ink(cr, t->accent, 0.34f * a);
+            cairo_set_line_width(cr, 1.2 * s);
+            cairo_stroke(cr);
+            snprintf(font, sizeof font, "%s SemiBold %.1fpx", t->font_display, 24.0f * s);
+            hud_draw_pango_text(cr, font, "★", ecx - er, ecy - 14.0f * s, er * 2.0f, PANGO_ALIGN_CENTER,
+                                t->accent, 0.92f * a, false);
+
+            snprintf(font, sizeof font, "%s SemiBold %.1fpx", t->font_display, fmaxf(16.0f, 21.0f * s));
+            hud_draw_pango_text(cr, font, "No favorite worlds yet", x, mid_y - 26.0f * s, w, PANGO_ALIGN_CENTER,
+                                t->text_primary, a, false);
+            snprintf(font, sizeof font, "%s Regular %.1fpx", t->font_display, fmaxf(12.5f, 14.5f * s));
+            hud_draw_pango_text(cr, font, "Star any world to build your personal rotation.", x, mid_y + 4.0f * s, w,
+                                PANGO_ALIGN_CENTER, t->text_secondary, 0.88f * a, false);
+
+            float b1w = fminf(164.0f * s, (w - 24.0f * s) * 0.45f);
+            float b2w = fminf(216.0f * s, (w - 24.0f * s) * 0.55f);
+            float bgap = 12.0f * s;
+            float by = mid_y + 38.0f * s;
+            bool stack = (b1w + b2w + bgap > w - 16.0f * s);
+            float b1x = stack ? (x + (w - b1w) * 0.5f) : (x + (w - (b1w + b2w + bgap)) * 0.5f);
+            float b2x = stack ? (x + (w - b2w) * 0.5f) : (b1x + b1w + bgap);
+            float b2y = stack ? (by + btn_h + 10.0f * s) : by;
+
+            bool hot1 = hud_hovered(hud, b1x, by, b1w, btn_h);
+            hud_rounded_rect_path(cr, b1x, by, b1w, btn_h, btn_h * 0.5f);
+            hud_ink(cr, t->text_primary, (hot1 ? 0.16f : 0.08f) * a);
+            cairo_fill_preserve(cr);
+            hud_ink(cr, hot1 ? t->accent : t->text_primary, (hot1 ? 0.48f : 0.20f) * a);
+            cairo_set_line_width(cr, 1.0);
+            cairo_stroke(cr);
+            snprintf(font, sizeof font, "%s Medium %.1fpx", t->font_display, fmaxf(12.5f, 13.5f * s));
+            hud_draw_pango_text(cr, font, "Browse Curated", b1x, by + (btn_h - 16.0f * s) * 0.5f, b1w,
+                                PANGO_ALIGN_CENTER, hot1 ? t->accent : t->text_primary, a, false);
+            hud_add_hit(hud, b1x, by, b1w, btn_h, HIT_EMPTY_CURATED, 0);
+
+            bool hot2 = hud_hovered(hud, b2x, b2y, b2w, btn_h);
+            hud_rounded_rect_path(cr, b2x, b2y, b2w, btn_h, btn_h * 0.5f);
+            hud_ink(cr, t->accent, (hot2 ? 0.28f : 0.16f) * a);
+            cairo_fill_preserve(cr);
+            hud_ink(cr, t->accent, (hot2 ? 0.80f : 0.48f) * a);
+            cairo_set_line_width(cr, 1.1);
+            cairo_stroke(cr);
+            snprintf(font, sizeof font, "%s SemiBold %.1fpx", t->font_display, fmaxf(12.5f, 13.5f * s));
+            hud_draw_pango_text(cr, font, "★ Favorite Current World", b2x, b2y + (btn_h - 16.0f * s) * 0.5f, b2w,
+                                PANGO_ALIGN_CENTER, t->accent, a, false);
+            hud_add_hit(hud, b2x, b2y, b2w, btn_h, HIT_EMPTY_FAV_CURRENT, current);
+        } else {
+            snprintf(font, sizeof font, "%s SemiBold %.1fpx", t->font_display, fmaxf(15.0f, 19.0f * s));
+            hud_draw_pango_text(cr, font, "No worlds in this collection", x, mid_y - 26.0f * s, w, PANGO_ALIGN_CENTER,
+                                t->text_primary, 0.92f * a, false);
+            float bw = fminf(178.0f * s, w - 32.0f * s);
+            float bx = x + (w - bw) * 0.5f, by = mid_y + 12.0f * s;
+            bool hot = hud_hovered(hud, bx, by, bw, btn_h);
+            hud_rounded_rect_path(cr, bx, by, bw, btn_h, btn_h * 0.5f);
+            hud_ink(cr, t->accent, (hot ? 0.26f : 0.14f) * a);
+            cairo_fill_preserve(cr);
+            hud_ink(cr, t->accent, (hot ? 0.78f : 0.42f) * a);
+            cairo_set_line_width(cr, 1.0);
+            cairo_stroke(cr);
+            snprintf(font, sizeof font, "%s SemiBold %.1fpx", t->font_display, fmaxf(12.5f, 13.5f * s));
+            hud_draw_pango_text(cr, font, "Show All Worlds", bx, by + (btn_h - 16.0f * s) * 0.5f, bw,
+                                PANGO_ALIGN_CENTER, t->accent, a, false);
+            hud_add_hit(hud, bx, by, bw, btn_h, HIT_EMPTY_SHOW_ALL, 0);
+        }
         return;
     }
     if (extent > 1) {
@@ -642,9 +732,27 @@ void hud_draw_command_palette(FunHUD *hud, const FunWorldCatalog *cat, int curre
     int max_rows = (int)floorf((ph - (ry - py) - 18 * s) / row_h);
     if (max_rows > hud->palette_match_count) max_rows = hud->palette_match_count;
     if (max_rows == 0) {
-        snprintf(font, sizeof font, "%s Regular %.1fpx", t->font_display, 14.0 * s);
-        hud_draw_pango_text(cr, font, "No matching worlds or commands", in_x, ry + 20 * s, in_w, PANGO_ALIGN_CENTER,
-                        t->text_secondary, a * 0.80f, false);
+        char msg[112];
+        if (hud->palette_query[0]) snprintf(msg, sizeof msg, "No matches for \"%s\"", hud->palette_query);
+        else snprintf(msg, sizeof msg, "No matching worlds or commands");
+        snprintf(font, sizeof font, "%s Medium %.1fpx", t->font_display, 14.5 * s);
+        hud_draw_pango_text(cr, font, msg, in_x, ry + 26 * s, in_w, PANGO_ALIGN_CENTER,
+                            t->text_secondary, a * 0.88f, false);
+        if (hud->palette_query[0]) {
+            float cw = 128.0f * s, ch = 32.0f * s;
+            float cx = in_x + (in_w - cw) * 0.5f, cy = ry + 60.0f * s;
+            bool hot_c = hud_hovered(hud, cx, cy, cw, ch);
+            hud_rounded_rect_path(cr, cx, cy, cw, ch, ch * 0.5f);
+            hud_ink(cr, t->accent, (hot_c ? 0.25f : 0.13f) * a);
+            cairo_fill_preserve(cr);
+            hud_ink(cr, t->accent, (hot_c ? 0.72f : 0.42f) * a);
+            cairo_set_line_width(cr, 1.0);
+            cairo_stroke(cr);
+            snprintf(font, sizeof font, "%s SemiBold %.1fpx", t->font_display, 12.5 * s);
+            hud_draw_pango_text(cr, font, "Clear search", cx, cy + (ch - 14.5f * s) * 0.5f, cw,
+                                PANGO_ALIGN_CENTER, t->accent, a, false);
+            hud_add_hit(hud, cx, cy, cw, ch, HIT_PALETTE_CLEAR, 0);
+        }
         return;
     }
 

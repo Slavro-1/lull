@@ -22,11 +22,12 @@
    Keep offscreen targets in order so keyboard focus can reveal them. */
 typedef enum {
     NO_LIST, TUNE, RESET, SUN, TOUCH, WEATHER, SOUND, AUDIO_REACTIVE, CLOCK, FORMAT, SUBTLE, AMBER,
-    VINYL, MEDIA, FOCUS, ZEN, ROTATE, PACING, DISPLAYS, WALLPAPER, CAFFEINE,
-    PICK_SOUND, PICK_LAYER2, PICK_FACE, PICK_POSITION, PICK_PLAYLIST, PICK_COMPANION,
+    VINYL, MEDIA, FOCUS, ZEN, ROTATE, ORDER, ROTATE_NOW, START_SAVER, PACING, DISPLAYS, WALLPAPER,
+    CAFFEINE, AMBIENT_BG, OPEN_TOUR, OPEN_HELP, COPY_DIAGNOSTICS, RESET_ALL_PREFS, OPEN_LAB,
+    BROWSE_FAVS, PICK_SOUND, PICK_LAYER2, PICK_FACE, PICK_POSITION, PICK_PLAYLIST, PICK_COMPANION,
     OPEN_LIST, TERRARIUM, FRESH_SEED, ROOM_LIGHT, AMBILIGHT, QUIET_FANS,
     BATTERY_ECO, UI_CLICKS, LAB_SPLIT, FORK_WORLD, EXPORT_4K, EXPORT_MP4,
-    IDLE_ENABLE, IDLE_DELAY, CLASSIC_SETTINGS, ADV_TOGGLE
+    IDLE_ENABLE, IDLE_DELAY, ADV_TOGGLE
 } Control;
 
 typedef enum { ZONE_CHIPS = 0, ZONE_GRID = 1, ZONE_INSPECTOR = 2 } FocusZone;
@@ -58,7 +59,12 @@ enum { SLIDER_PAIR_LUMA = 5, SLIDER_LAB_SPLIT, SLIDER_LAYER2_VOL };
 enum {
     HIT_PLACARD = 31, HIT_PLACARD_CLOSE, HIT_LAB_CLOSE, HIT_LAB_ACTION, HIT_LAB_SLIDER, HIT_LAB,
     HIT_HELP_OPEN = 35, HIT_COMPACT_PANE = 36, HIT_HELP_CLOSE = 37,
-    HIT_HELP_BACKDROP = 38, HIT_OPEN_SETTINGS = 39
+    HIT_HELP_BACKDROP = 38, HIT_OPEN_SETTINGS = 39,
+    HIT_TOUR_BACKDROP = 40, HIT_TOUR_SKIP = 41, HIT_TOUR_BACK = 42, HIT_TOUR_NEXT = 43,
+    HIT_TOUR_DOT = 44, HIT_TOUR_PLAYLIST = 45, HIT_TOUR_ROTATE = 46,
+    HIT_TOUR_IDLE_TOGGLE = 47, HIT_TOUR_IDLE_DELAY = 48, HIT_TOUR_SOUND_TOGGLE = 49,
+    HIT_EMPTY_CURATED = 50, HIT_EMPTY_FAV_CURRENT = 51, HIT_EMPTY_SHOW_ALL = 52,
+    HIT_PALETTE_CLEAR = 53, HIT_SNOOZE_RESUME = 54
 };
 
 typedef struct RectHit {
@@ -127,6 +133,15 @@ struct FunHUD {
     float first_run_hint_timer;
     float last_hint_alpha;
     bool  had_crossfade;
+
+    /* Interactive First-Run Welcome Tour */
+    bool  tour_open;
+    float tour_anim;
+    float last_tour_anim;
+    int   tour_step;
+    float reset_confirm_timer;
+    int   last_snooze_min;
+    bool  had_snooze_pill;
 
     /* Instant Command Palette ('/' or Ctrl+K) */
     bool  palette_open;
@@ -201,6 +216,9 @@ typedef struct {
 void hud_rounded_rect_path(cairo_t *cr, double x, double y, double w, double h, double r);
 void hud_draw_pango_text(cairo_t *cr, const char *font_desc_str, const char *text, double x, double y,
                             double max_w, PangoAlignment align, const float col[4], double alpha_mul, bool shadow);
+void hud_draw_pango_wrapped(cairo_t *cr, const char *font_desc_str, const char *text, double x, double y,
+                            double max_w, PangoAlignment align, const float col[4], double alpha_mul, bool shadow);
+void hud_draw_lull_emblem(cairo_t *cr, float cx, float cy, float r, const FunUITheme *t, float alpha);
 void hud_upload_cairo_surface(FunHUD *hud);
 void hud_add_hit(FunHUD *hud, float x, float y, float w, float h, int kind, int arg);
 void hud_ink(cairo_t *cr, const float col[4], double alpha);
