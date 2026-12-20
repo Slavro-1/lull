@@ -108,6 +108,102 @@ vec3 pottery(vec3 c, vec2 p, float t, float aa, float power) {
     return mix(c,stone,mask(d,aa));
 }
 
+float handSeg(vec2 p, float phase, float len, float back, float w0, float w1) {
+    float a = phase * 6.283185307;
+    vec2 d = vec2(sin(a), cos(a));
+    float t = clamp(dot(p, d), -back, len);
+    float f = clamp((t + back) / max(len + back, 1e-4), 0., 1.);
+    return length(p - d * t) - mix(w0, w1, f);
+}
+
+// Minimalist Japanese turned-cedar & brushed-brass wall timepiece mounted on
+// the limewashed plaster above the stoneware vase; catches warm lantern glow.
+vec3 wallClock(vec3 c, vec2 p, float aa, float day, float sun, float power, float plaster) {
+    vec2 ctr = vec2(-2.28, 7.26);
+    vec2 q = p - ctr;
+    float r = length(q);
+    float R = 0.85;
+    if (r > R + 0.36) return c;
+
+    // Warm directional light comes from the two paper lanterns on the right-below.
+    vec2 lightDir = normalize(vec2(0.84, -0.54));
+    vec2 shQ = q + lightDir * 0.10;
+    float shR = length(shQ);
+    float dropShadow = (1. - smoothstep(R - 0.03, R + 0.22, shR)) * (0.46 + 0.15 * power);
+    c *= 1. - dropShadow * smoothstep(R - 0.02, R + 0.04, r);
+
+    float outerMask = mask(r - R, aa);
+    if (outerMask <= 0.001) return c;
+
+    vec2 nrm = q / max(r, 1e-4);
+    float rimLit = dot(nrm, lightDir);
+
+    // Outer turned smoked-cedar bezel (0.765..0.85) with subtle grain and warm rim sheen.
+    float wGrain = fun_noise2(vec2(q.x * 38., q.y * 6.5)) - 0.5;
+    vec3 cedarBezel = vec3(0.062, 0.028, 0.013) * (0.78 + 0.24 * wGrain);
+    cedarBezel += vec3(0.16, 0.072, 0.024) * power * max(0., rimLit) * 0.78;
+    cedarBezel += vec3(0.048, 0.034, 0.022) * (0.35 + 0.65 * day + 0.5 * sun) * max(0., -nrm.y * 0.4 + rimLit * 0.6);
+
+    // Fine brushed-brass inner inlay collar (0.74..0.768).
+    float brassRing = mask(abs(r - 0.754) - 0.014, aa);
+    vec3 brass = vec3(0.46, 0.29, 0.12) * (0.44 + 0.45 * day + 0.48 * power)
+               + vec3(0.36, 0.20, 0.06) * power * pow(max(0., rimLit * 0.75 + 0.25), 2.5);
+
+    // Recessed matte warm washi-limestone dial face (r < 0.748), harmonized to room light.
+    float faceMask = mask(r - 0.748, aa);
+    float paperGrain = (fun_noise2(q * 64.) - 0.5) * 0.045 + plaster * 0.034;
+    vec3 dial = mix(vec3(0.24, 0.135, 0.082), vec3(0.45, 0.32, 0.21), 0.30 + 0.44 * day)
+              * (0.64 + 0.30 * power + 0.24 * sun + paperGrain);
+    // Soft ambient occlusion inside the proud cedar bezel, deeper on the lantern side.
+    float innerRim = smoothstep(0.50, 0.748, r);
+    float innerAO = innerRim * (0.22 + 0.26 * max(0., rimLit));
+    dial *= 1. - innerAO;
+    // Gentle warm wash across the dial toward the lanterns.
+    dial += vec3(0.12, 0.052, 0.015) * power * (0.5 + 0.5 * clamp(dot(q / R, lightDir), -1., 1.)) * 0.36;
+
+    // 12 inlaid dark-bronze/brass baton indices (longer/bolder at 12, 3, 6, 9).
+    float ang = atan(q.x, q.y);
+    float sector = 6.283185307 / 12.;
+    float idx = floor((ang + sector * 0.5) / sector);
+    float relA = ang - idx * sector;
+    vec2 radial = vec2(abs(relA) * r, r);
+    bool cardinal = (mod(idx + 12., 3.) < 0.5);
+    float tickLen = cardinal ? 0.105 : 0.056;
+    float tickW = cardinal ? 0.016 : 0.010;
+    float tickR = 0.665 - tickLen * 0.5;
+    float tickD = fun_sd_rounded_box(radial - vec2(0., tickR), vec2(tickW, tickLen * 0.5), tickW * 0.45);
+    float tickMask = mask(tickD, aa) * smoothstep(0.49, 0.54, r);
+    vec3 tickInk = mix(vec3(0.06, 0.032, 0.018), brass * 0.85, cardinal ? 0.35 : 0.22);
+    dial = mix(dial, tickInk, tickMask * 0.92);
+
+    // Hands driven live by u_Clock (hour, minute, second).
+    float sec = u_Clock.z;
+    float minute = u_Clock.y + sec / 60.;
+    float hour = mod(u_Clock.x, 12.) + minute / 60.;
+    vec2 shOff = lightDir * 0.026;
+
+    float hSh = min(handSeg(q + shOff, hour / 12., 0.40, 0.08, 0.024, 0.013),
+                    handSeg(q + shOff, minute / 60., 0.58, 0.11, 0.018, 0.009));
+    dial *= 1. - 0.34 * (1. - smoothstep(-aa * 2., aa * 3.5, hSh));
+
+    float hMask = mask(handSeg(q, hour / 12., 0.40, 0.08, 0.022, 0.011), aa);
+    float mMask = mask(handSeg(q, minute / 60., 0.58, 0.11, 0.016, 0.008), aa);
+    vec3 ironHand = vec3(0.036, 0.022, 0.015) + vec3(0.08, 0.04, 0.015) * power * max(0., rimLit);
+    dial = mix(dial, ironHand, max(hMask, mMask));
+
+    // Whisper-thin brushed-brass sweeping second needle + turned center pin.
+    float sMask = mask(handSeg(q, sec / 60., 0.63, 0.14, 0.0055, 0.0038), aa);
+    dial = mix(dial, brass * 1.15, sMask * 0.88);
+    float boss = mask(r - 0.044, aa);
+    float pin = mask(r - 0.020, aa);
+    dial = mix(dial, ironHand * 1.2, boss);
+    dial = mix(dial, brass * 1.18, pin);
+
+    vec3 body = mix(cedarBezel, dial, faceMask);
+    body = mix(body, brass, brassRing * 0.85);
+    return mix(c, body, outerMask);
+}
+
 void main() {
     vec2 p = vec2((v_UV.x-.5)*u_Resolution.x/u_Resolution.y, v_UV.y)*9.;
     p.x += 1.89*(1.-smoothstep(.56,1.22,u_Resolution.x/u_Resolution.y));
@@ -154,6 +250,7 @@ void main() {
     vec2 large = vec2(3.43,4.44);
     float pool = .55*gauss(length(q-small)*.48)+gauss(length(q-large)*.36);
     c += vec3(.32,.117,.028)*power*pool;
+    c = wallClock(c,q,aa,day,sun,power,plaster);
     c = lamp(c,q,small,vec2(.82,1.78),power*.86,.019*sin(.39*t)*wind,aa,1.);
     c = lamp(c,q,large,vec2(2.13,1.64),power,.026*sin(.31*t+1.)*wind,aa,0.);
     c = pottery(c,q,t*.29*wind,aa,power);

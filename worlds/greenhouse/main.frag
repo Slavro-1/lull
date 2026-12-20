@@ -1,5 +1,102 @@
 #version 460 core
 const vec2 size=vec2(1920,1080);
+const float tau=6.283185307;
+
+float clockHand(vec2 p,float phase,float extent,float back,float w0,float w1) {
+    vec2 d=vec2(sin(phase*tau),-cos(phase*tau));
+    float t=clamp(dot(p,d),-back,extent);
+    float f=clamp((t+back)/max(extent+back,1e-4),0.,1.);
+    return length(p-d*t)-mix(w0,w1,f);
+}
+
+// Victorian Kew-style cast-iron & aged-brass conservatory clock mounted on the
+// central roof-arch suspension rod above the hanging lantern.
+vec3 conservatoryClock(vec3 col,vec2 p,float day,float lamps,vec3 ambient,vec3 direct) {
+    vec2 ctr=vec2(960.,152.);
+    vec2 q=p-ctr;
+    float r=length(q);
+    float R=49.;
+    if(abs(q.x)>68. || abs(q.y)>80.) return col;
+
+    // Subtle cast-iron mounting collars gripping the central vertical lantern rod.
+    float topFinial=fun_sd_rounded_box(q-vec2(0.,-55.),vec2(5.2,8.5),2.4);
+    float botFinial=fun_sd_rounded_box(q-vec2(0.,55.),vec2(5.2,8.5),2.4);
+    float bracketMask=1.-smoothstep(-0.7,0.8,min(topFinial,botFinial));
+    vec3 ironCol=vec3(0.036,0.044,0.048)*(0.75+0.65*day)
+                +vec3(0.24,0.11,0.03)*lamps*smoothstep(-40.,65.,q.y)*0.6;
+    col=mix(col,ironCol,bracketMask);
+
+    // Soft atmospheric drop halo behind the iron bezel.
+    col*=1.-0.28*(1.-smoothstep(R-2.,R+11.,r));
+
+    float outerMask=1.-smoothstep(R-0.8,R+0.8,r);
+    if(outerMask<=0.001) return col;
+
+    vec2 nrm=q/max(r,1e-4);
+    float topSky=max(0.,-nrm.y*0.85-nrm.x*0.35);
+    float botLamp=max(0.,nrm.y*0.92);
+
+    // Outer cast-iron housing (43.5..49) + stepped antique-brass bezel (39.5..44).
+    vec3 housing=vec3(0.028,0.036,0.040)*(0.72+0.68*day)
+                +direct*topSky*0.20
+                +vec3(0.38,0.16,0.04)*lamps*botLamp*0.72;
+    vec3 brass=vec3(0.46,0.32,0.14)*(0.44+0.58*day)
+              +vec3(0.42,0.26,0.09)*direct*topSky*0.52
+              +vec3(0.56,0.26,0.06)*lamps*(0.32+0.82*botLamp);
+
+    float brassMask=1.-smoothstep(43.2,44.4,r);
+    float dialMask=1.-smoothstep(39.0,40.2,r);
+
+    // Milk-glass enamel dial: warmly honey-backlit at dusk/night, crisp ivory in daylight.
+    vec3 dayFace=vec3(0.84,0.82,0.75)*(ambient*0.85+direct*0.48+vec3(0.12));
+    vec3 nightFace=vec3(0.92,0.68,0.35)*(0.30+0.26*exp(-dot(q,q)/1900.));
+    vec3 dial=mix(nightFace,dayFace,day*0.78+0.08);
+    // Curved glass shading + inner bezel ambient occlusion.
+    dial*=1.-0.24*smoothstep(27.,40.,r);
+    float glassGlint=smoothstep(0.55,0.92,-q.x/40.*0.65-q.y/40.*0.75)*smoothstep(20.,38.,r);
+    dial+=mix(vec3(0.14,0.20,0.26),vec3(0.28,0.26,0.20),day)*glassGlint*0.26;
+
+    // Fine railway minute track & 12 Victorian hour batons.
+    float rail=1.-smoothstep(0.45,1.15,abs(r-35.2));
+    float ang=atan(q.x,-q.y);
+    float s60=tau/60.;
+    float rel60=ang-round(ang/s60)*s60;
+    float mTick=max(abs(rel60)*r-0.45,abs(r-33.1)-1.6);
+    float mTickMask=(1.-smoothstep(-0.4,0.6,mTick))*step(30.,r);
+
+    float s12=tau/12.;
+    float idx12=round(ang/s12);
+    float rel12=ang-idx12*s12;
+    bool card=(mod(idx12+12.,3.)<0.5);
+    float hLen=card?5.6:3.7;
+    float hW=card?1.30:0.85;
+    float hTick=max(abs(rel12)*r-hW,abs(r-(34.0-hLen*0.5))-hLen*0.5);
+    float hTickMask=(1.-smoothstep(-0.4,0.6,hTick))*step(25.,r);
+
+    vec3 ink=vec3(0.045,0.040,0.036);
+    dial=mix(dial,ink,max(rail*0.58,max(mTickMask*0.44,hTickMask*0.95)));
+
+    // Live Victorian tapered hands driven by u_Clock.
+    float sec=u_Clock.z;
+    float minute=u_Clock.y+sec/60.;
+    float hour=mod(u_Clock.x,12.)+minute/60.;
+    float hSh=min(clockHand(q-vec2(1.0,1.3),hour/12.,20.5,5.0,2.45,1.15),
+                  clockHand(q-vec2(1.0,1.3),minute/60.,30.0,7.0,1.85,0.85));
+    dial*=1.-0.24*(1.-smoothstep(-0.8,1.8,hSh));
+
+    float hM=1.-smoothstep(-0.45,0.55,clockHand(q,hour/12.,20.5,5.0,2.40,1.08));
+    float mM=1.-smoothstep(-0.45,0.55,clockHand(q,minute/60.,30.0,7.0,1.80,0.80));
+    dial=mix(dial,ink,max(hM,mM));
+
+    float sM=1.-smoothstep(-0.35,0.55,clockHand(q,sec/60.,31.5,8.2,0.56,0.40));
+    dial=mix(dial,vec3(0.56,0.22,0.07),sM*0.90);
+    dial=mix(dial,ink,1.-smoothstep(2.4,3.2,r));
+    dial=mix(dial,brass*1.2,1.-smoothstep(1.1,1.8,r));
+
+    vec3 face=mix(housing,brass,brassMask);
+    face=mix(face,dial,dialMask);
+    return mix(col,face,outerMask);
+}
 
 float pollen(vec2 p,float scale,float speed) {
     p+=vec2(sin(p.y*.013+u_Time*.4)*18.+u_Time*speed*.5,u_Time*speed);
@@ -83,10 +180,12 @@ void main() {
     float floorMask=smoothstep(685.,715.,p.y)*(1.-smoothstep(.73,.78,m.r));
     col*=1.-floorMask*bars*.38;
     col*=mix(.51,.76,day)*(1.-smoothstep(.7,.97,m.r)*.42);
+    float lamps=1.-.78*day;
+    vec2 clkP=(vec2(v_UV.x,1.-v_UV.y)+u_Parallax*(.28-.42)*3./size)*size;
+    col=conservatoryClock(col,clkP,day,lamps,ambient,direct);
     col+=beam*mix(vec3(.046,.095,.154),solar*.55,day);
     col+=vec3(.165,.069,.017)*pool*floorMask*(1.-day)*(.92-.48*bars);
     col+=mix(vec3(.042,.103,.17),solar*.43,day)*veil*(.46+.78*transmission);
-    float lamps=1.-.78*day;
     vec2 pair=vec2(abs(p.x-960.),p.y);
     vec3 glow=lampLight(pair,vec2(0,289),184.)+lampLight(pair,vec2(355,342),144.)+
               lampLight(pair,vec2(159,476),127.);

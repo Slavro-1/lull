@@ -100,6 +100,7 @@ int main(int argc, char *argv[]) {
     const QString shaderRoot = qtStudioDir + QStringLiteral("/shaders");
 
     QQmlApplicationEngine engine;
+    engine.addImageProvider(QStringLiteral("lull-art"), studio.mediaService()->createImageProvider());
     engine.rootContext()->setContextProperty(QStringLiteral("studio"), &studio);
     engine.rootContext()->setContextProperty(QStringLiteral("springClock"), &springClock);
     engine.rootContext()->setContextProperty(QStringLiteral("windowActivity"), &activityFilter);

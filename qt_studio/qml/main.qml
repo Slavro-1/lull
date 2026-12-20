@@ -32,6 +32,7 @@ Window {
     readonly property bool anySheetOpen: studio.activeSheet.length > 0
     readonly property bool showZenRecovery: studio.zenMode && (zenEdgeHovered || zenPillHovered)
     readonly property bool pointerOverChrome: (dockShell.visible && dockHovered)
+        || (nowPlayingCard.visible && nowPlayingCard.hovered)
         || (worldsSheet.visible && worldsSheet.hovered)
         || (soundSheet.visible && soundSheet.hovered)
         || (lookSheet.visible && lookSheet.hovered)
@@ -68,7 +69,7 @@ Window {
         || paletteSheet.visible
         || shortcutsSheet.visible
         || tourSheet.visible
-        || mediaSpring.value > 0.01
+        || nowPlayingCard.visible
         || toastSpring.value > 0.01
         || metricsSpring.value > 0.01
 
@@ -297,13 +298,6 @@ Window {
     }
 
     SpringValue {
-        id: mediaSpring
-        target: studio.mediaVisible ? 1.0 : 0.0
-        stiffness: 340
-        dampingRatio: 0.90
-    }
-
-    SpringValue {
         id: toastSpring
         target: studio.toastText.length > 0 ? 1.0 : 0.0
         stiffness: 420
@@ -509,7 +503,9 @@ Window {
             id: whisperBox
             width: whisperRow.implicitWidth + 24
             height: 38
-            x: studio.effectiveClockZone === "center" ? 20 : Math.round((win.width - width) * 0.5)
+            x: (studio.effectiveClockZone === "center" || studio.activeWorldId === "greenhouse")
+                ? 20
+                : Math.round((win.width - width) * 0.5)
             y: 18 - (1.0 - whisperSpring.value) * 10
             opacity: Math.max(0.0, Math.min(1.0, whisperSpring.value))
             visible: opacity > 0.01
@@ -616,61 +612,20 @@ Window {
         }
 
         /* =========================================================================
-           5. Guaranteed-Contrast Bottom-Left Liquid Glass Media Pill
+           5. Flagship Adaptive Now-Playing Surface (Live Artwork + Smart Placement)
            ========================================================================= */
-        Item {
-            id: mediaPill
-            width: Math.min(280, Math.max(210, mediaCol.implicitWidth + 28))
-            height: 54
-            x: 20 - (1.0 - mediaSpring.value) * 24
-            y: win.height - height - 22
-            opacity: Math.max(0.0, Math.min(1.0, mediaSpring.value))
-            visible: opacity > 0.01
-
-            LiquidGlass {
-                anchors.fill: parent
-                blurSource: sharedBlurTex
-                sharpSource: sharpSceneTex
-                sceneWidth: win.width
-                sceneHeight: win.height
-                originX: mediaPill.x
-                originY: mediaPill.y
-                glassRadius: 16
-                shadowPad: 38
-                tintColor: Qt.rgba(0.063, 0.078, 0.110, 0.56)
-                refractStrength: 3.6
-                shadowStrength: 0.78
-                reducedTransparency: win.reducedTrans
-            }
-
-            Column {
-                id: mediaCol
-                anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.verticalCenter: parent.verticalCenter
-                anchors.leftMargin: 14
-                anchors.rightMargin: 14
-                spacing: 2
-
-                Text {
-                    text: studio.mediaTitle
-                    color: "#FFFBF2"
-                    font.pixelSize: 13
-                    font.weight: Font.DemiBold
-                    elide: Text.ElideRight
-                    width: parent.width
-                    renderType: Text.NativeRendering
-                }
-                Text {
-                    text: studio.mediaArtist
-                    color: Qt.rgba(0.84, 0.85, 0.88, 0.78)
-                    font.pixelSize: 11
-                    elide: Text.ElideRight
-                    width: parent.width
-                    visible: text.length > 0
-                    renderType: Text.NativeRendering
-                }
-            }
+        NowPlayingCard {
+            id: nowPlayingCard
+            blurSource: sharedBlurTex
+            sharpSource: sharpSceneTex
+            sceneWidth: win.width
+            sceneHeight: win.height
+            reducedTransparency: win.reducedTrans
+            dockVisible: dockSpring.value > 0.05
+            dockWidth: dockShell.fullW
+            dockTopY: dockShell.y
+            leftSheetOpen: lookSheet.visible && lookSheet.anchorLeft
+            rightSheetOpen: (lookSheet.visible && !lookSheet.anchorLeft) || soundSheet.visible || labSheet.visible
         }
 
         /* =========================================================================
@@ -1151,9 +1106,12 @@ Window {
 
         Item {
             id: metricsPanel
+            readonly property bool placeLeft: studio.effectiveClockZone === "top_right"
             width: Math.min(372, win.width - 40)
             height: 144
-            x: win.width - width - 20 + (1.0 - metricsSpring.value) * 28
+            x: placeLeft
+                ? (20 - (1.0 - metricsSpring.value) * 28)
+                : (win.width - width - 20 + (1.0 - metricsSpring.value) * 28)
             y: 64
             opacity: Math.max(0.0, Math.min(1.0, metricsSpring.value))
             visible: opacity > 0.01

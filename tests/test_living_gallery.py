@@ -68,7 +68,7 @@ class LivingGalleryTests(unittest.TestCase):
             self.assertEqual(migrated['sound_preset'], 'auto')
             settings_file.write_text('version = 3\nworld = "hifi"\nclock_style = "nixie"\nsound_preset = "vinyl_jazz"\n')
             v3 = studio.load_settings()
-            self.assertEqual(v3['clock_style'], 'nixie')
+            self.assertEqual(v3['clock_style'], 'modern')
             self.assertEqual(v3['sound_preset'], 'vinyl_jazz')
 
     def test_world_plates_cache_is_scoped_and_invalidated_by_source(self):

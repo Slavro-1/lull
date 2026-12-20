@@ -7,6 +7,7 @@ import fcntl
 import hashlib
 from http.client import HTTPException
 import io
+import base64
 import json
 import math
 import os
@@ -321,7 +322,14 @@ def _fetch_art(url, target):
         return
     try:
         parsed = urlsplit(url)
-        if parsed.scheme == 'file' and parsed.netloc in ('', 'localhost'):
+        if parsed.scheme == 'data':
+            header, sep, payload = url.partition(',')
+            if not (sep and header.lower().startswith('data:image/') and header.lower().endswith(';base64')):
+                return
+            if len(payload) > 4 * ((MAX_ART_BYTES + 2) // 3):
+                return
+            source = io.BytesIO(base64.b64decode(payload, validate=True))
+        elif parsed.scheme == 'file' and parsed.netloc in ('', 'localhost'):
             local = Path(unquote(parsed.path))
             if not local.is_absolute() or not local.is_file():
                 return

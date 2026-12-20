@@ -92,6 +92,57 @@ Canvas {
             ctx.moveTo(4.6, 14.8)
             ctx.lineTo(15.4, 14.8)
             ctx.stroke()
+        } else if (iconName === "media_play") {
+            ctx.beginPath()
+            ctx.moveTo(6.8, 4.4)
+            ctx.lineTo(15.6, 10.0)
+            ctx.lineTo(6.8, 15.6)
+            ctx.closePath()
+            ctx.fill()
+        } else if (iconName === "media_pause") {
+            ctx.fillRect(5.6, 4.4, 3.1, 11.2)
+            ctx.fillRect(11.3, 4.4, 3.1, 11.2)
+        } else if (iconName === "media_prev") {
+            ctx.fillRect(4.3, 5.0, 2.1, 10.0)
+            ctx.beginPath()
+            ctx.moveTo(15.2, 5.0)
+            ctx.lineTo(7.4, 10.0)
+            ctx.lineTo(15.2, 15.0)
+            ctx.closePath()
+            ctx.fill()
+        } else if (iconName === "media_next") {
+            ctx.beginPath()
+            ctx.moveTo(4.8, 5.0)
+            ctx.lineTo(12.6, 10.0)
+            ctx.lineTo(4.8, 15.0)
+            ctx.closePath()
+            ctx.fill()
+            ctx.fillRect(13.6, 5.0, 2.1, 10.0)
+        } else if (iconName === "music_note") {
+            ctx.lineWidth = 1.75
+            ctx.beginPath()
+            ctx.moveTo(8.5, 14.2)
+            ctx.lineTo(8.5, 5.4)
+            ctx.lineTo(15.6, 4.2)
+            ctx.lineTo(15.6, 12.6)
+            ctx.stroke()
+            ctx.beginPath()
+            ctx.arc(6.6, 14.5, 2.1, 0, Math.PI * 2)
+            ctx.fill()
+            ctx.beginPath()
+            ctx.arc(13.7, 13.0, 2.1, 0, Math.PI * 2)
+            ctx.fill()
+        } else if (iconName === "clock") {
+            ctx.lineWidth = 1.65
+            ctx.beginPath()
+            ctx.arc(10.0, 10.0, 7.2, 0, Math.PI * 2)
+            ctx.stroke()
+            ctx.beginPath()
+            ctx.moveTo(10.0, 10.0)
+            ctx.lineTo(10.0, 5.8)
+            ctx.moveTo(10.0, 10.0)
+            ctx.lineTo(13.2, 11.6)
+            ctx.stroke()
         }
     }
 }

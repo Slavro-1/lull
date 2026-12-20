@@ -1,6 +1,8 @@
 """Unit tests for the Q2 Qt 6 Quick Studio binary, JSON-lines bridge, and launcher."""
 from __future__ import annotations
 
+import base64
+import io
 import json
 import os
 from pathlib import Path
@@ -8,8 +10,12 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
+
+from PIL import Image
 
 from lull_app import config_store, qt_bridge, studio
+from lull_app.gtk_studio.engine_bridge import LullEngineBridge
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -23,6 +29,82 @@ class TestQt6Studio(unittest.TestCase):
             p = ROOT / 'qt_studio' / 'shaders' / qsb
             self.assertTrue(p.is_file(), f'Missing compiled shader {p}')
             self.assertGreater(p.stat().st_size, 256)
+
+    def setUp(self) -> None:
+        config_home = self.enterContext(tempfile.TemporaryDirectory())
+        self.enterContext(patch.dict(os.environ, {'XDG_CONFIG_HOME': config_home}))
+
+    def test_native_catalog_clock_zones(self) -> None:
+        engine = LullEngineBridge(root=ROOT, enable_audio_synth=False)
+        self.addCleanup(engine.destroy)
+        catalog = engine.catalog()
+        self.assertEqual(len(catalog), 24)
+        self.assertEqual(
+            {world['id'] for world in catalog if world['clock_zone'] == 'diegetic'},
+            {'hifi', 'rainroom', 'observatory', 'alcove', 'cistern', 'greenhouse'},
+        )
+        overlays = [world for world in catalog if world['clock_zone'] != 'diegetic']
+        self.assertEqual(len(overlays), 18)
+        for world in overlays:
+            with self.subTest(world=world['id']):
+                self.assertIn(world['clock_zone'],
+                              {'top_left', 'top_right', 'bottom_left', 'bottom_right'})
+
+    def test_native_media_luma_with_clock_disabled(self) -> None:
+        engine = LullEngineBridge(root=ROOT, enable_audio_synth=False)
+        self.addCleanup(engine.destroy)
+        self.assertTrue(engine.select_world('iris', instant=True))
+        engine.set_look(show_clock=False, clock_style='auto', clock_pos='auto',
+                        clock_24h=True, clock_subtle=False, amber_mode='auto',
+                        vinyl_mood=True, room_light_auto=True, zen_mode=False)
+        status = engine.status()
+        self.assertEqual(status['world_id'], 'iris')
+        for key in ('media_luma_bl', 'media_luma_br'):
+            with self.subTest(field=key):
+                self.assertGreaterEqual(status[key], 0.0)
+                self.assertLessEqual(status[key], 1.0)
+
+    def test_retired_clock_styles_normalize_on_load(self) -> None:
+        cfg = config_store.studio_config_path()
+        cfg.parent.mkdir(parents=True, exist_ok=True)
+        version = config_store.DEFAULT_STUDIO_SETTINGS['version']
+        aliases = {
+            'split_tile': 'modern', 'ghost': 'minimal', 'aperture': 'orbital',
+            'nixie': 'modern', 'swiss': 'modern', 'horizon': 'minimal',
+            'monument': 'editorial', 'chrono': 'modern',
+        }
+        for legacy, expected in aliases.items():
+            with self.subTest(style=legacy):
+                cfg.write_text(f'version = {version}\nclock_style = "{legacy}"\n',
+                               encoding='utf-8')
+                self.assertEqual(config_store.load_studio_settings(cfg)['clock_style'], expected)
+
+    def test_fetch_art_decodes_inline_png(self) -> None:
+        original = io.BytesIO()
+        color = (40, 80, 120, 255)
+        Image.new('RGBA', (12, 8), color).save(original, format='PNG')
+        payload = base64.b64encode(original.getvalue()).decode('ascii')
+        cached = Path(os.environ['XDG_CONFIG_HOME']) / 'cover.png'
+        studio._fetch_art(f'data:image/png;base64,{payload}', cached)
+        with Image.open(cached) as art:
+            self.assertEqual(art.format, 'PNG')
+            self.assertEqual(art.size, (320, 320))
+            self.assertEqual(art.getpixel((160, 160)), color)
+
+    def test_now_playing_and_look_sheet_load_in_benchmark(self) -> None:
+        for component in ('components/NowPlayingCard.qml', 'sheets/LookSheet.qml'):
+            self.assertTrue((ROOT / 'qt_studio' / 'qml' / component).is_file(), component)
+        config_store.save_studio_settings({'show_clock': False})
+        self.assertFalse(config_store.load_studio_settings()['show_clock'])
+        result = subprocess.run(
+            [str(ROOT / 'qt_studio' / 'bin' / 'lull-studio'),
+             '--world', 'iris', '--no-tour', '--windowed', '--bench', '2'],
+            cwd=ROOT, capture_output=True, text=True, timeout=30,
+        )
+        output = result.stdout + result.stderr
+        self.assertEqual(result.returncode, 0, output)
+        self.assertRegex(result.stdout, r'(?m)^BENCH present_fps=\d+\.\d+')
+        self.assertNotRegex(output, r'(?m)^(?:QQmlApplicationEngine failed|.*\.qml:\d+)')
 
     def test_find_qt_studio_binary_and_gtk4_override(self) -> None:
         found = studio._find_qt_studio_binary()

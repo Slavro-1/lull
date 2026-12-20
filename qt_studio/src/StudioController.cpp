@@ -20,6 +20,8 @@
 #include <cmath>
 #include <sys/stat.h>
 
+extern "C" void lull_engine_set_studio_media_playing(int);
+
 namespace {
 
 QVariantMap makeItem(const QString &id, const QString &label, const QString &desc = QString(),
@@ -89,9 +91,19 @@ StudioController::StudioController(const QString &repoRoot,
                                    int tourOverride,
                                    QObject *parent)
     : QObject(parent),
+      m_media(new MediaService(this)),
       m_repoRoot(repoRoot),
       m_initialWorldArg(initialWorldArg),
       m_tourOverride(tourOverride) {
+    lull_engine_set_studio_media_playing(m_media->available() ? 0 : -1);
+    connect(this, &StudioController::settingsChanged, this, &StudioController::mediaChanged);
+    connect(m_media, &MediaService::progressChanged, this, &StudioController::mediaProgressChanged);
+    connect(m_media, &MediaService::changed, this, [this] {
+        lull_engine_set_studio_media_playing(m_media->available() ? int(mediaPlaying()) : -1);
+        emit mediaChanged();
+    });
+    connect(this, &StudioController::settingsChanged, this, &StudioController::effectiveClockZoneChanged);
+    connect(this, &StudioController::activeWorldChanged, this, &StudioController::effectiveClockZoneChanged);
     buildStaticCatalogs();
     m_lastRotateMs = QDateTime::currentMSecsSinceEpoch();
 
@@ -186,20 +198,12 @@ void StudioController::buildStaticCatalogs() {
     };
 
     m_clockStyles = {
-        makeItem(QStringLiteral("auto"), QStringLiteral("Auto"), QStringLiteral("Per-world signature"), QStringLiteral("✦")),
-        makeItem(QStringLiteral("orbital"), QStringLiteral("Orbital"), QStringLiteral("Radial solar dial"), QStringLiteral("◎")),
-        makeItem(QStringLiteral("seal"), QStringLiteral("Tategaki"), QStringLiteral("Vermilion ink seal"), QStringLiteral("時")),
-        makeItem(QStringLiteral("split_tile"), QStringLiteral("Split Tile"), QStringLiteral("Flip-clock plates"), QStringLiteral("09|41")),
-        makeItem(QStringLiteral("ghost"), QStringLiteral("Ghost"), QStringLiteral("Airy hairline outline"), QStringLiteral("09:41")),
-        makeItem(QStringLiteral("aperture"), QStringLiteral("Aperture"), QStringLiteral("Precision lens ring"), QStringLiteral("◌")),
-        makeItem(QStringLiteral("nixie"), QStringLiteral("Nixie"), QStringLiteral("Warm amber tubes"), QStringLiteral("09·41")),
-        makeItem(QStringLiteral("swiss"), QStringLiteral("Swiss"), QStringLiteral("Bauhaus grid dial"), QStringLiteral("┼")),
-        makeItem(QStringLiteral("horizon"), QStringLiteral("Horizon"), QStringLiteral("Solar arc timeline"), QStringLiteral("⌒")),
-        makeItem(QStringLiteral("editorial"), QStringLiteral("Editorial"), QStringLiteral("Fine serif numerals"), QStringLiteral("IX")),
-        makeItem(QStringLiteral("monument"), QStringLiteral("Monument"), QStringLiteral("Sculptural display"), QStringLiteral("09")),
-        makeItem(QStringLiteral("modern"), QStringLiteral("Modern"), QStringLiteral("Clean geometric sans"), QStringLiteral("9:41")),
-        makeItem(QStringLiteral("chrono"), QStringLiteral("Chrono"), QStringLiteral("Studio chronograph"), QStringLiteral("◷")),
-        makeItem(QStringLiteral("minimal"), QStringLiteral("Minimal"), QStringLiteral("Whisper typography"), QStringLiteral("09:41")),
+        makeItem(QStringLiteral("auto"), QStringLiteral("Auto"), QStringLiteral("World signature"), QStringLiteral("✦")),
+        makeItem(QStringLiteral("editorial"), QStringLiteral("Editorial"), QStringLiteral("Fine serif"), QStringLiteral("IX")),
+        makeItem(QStringLiteral("modern"), QStringLiteral("Modern"), QStringLiteral("Geometric sans"), QStringLiteral("09")),
+        makeItem(QStringLiteral("orbital"), QStringLiteral("Orbital"), QStringLiteral("Sweeping dial"), QStringLiteral("◎")),
+        makeItem(QStringLiteral("seal"), QStringLiteral("Tategaki"), QStringLiteral("Vertical seal"), QStringLiteral("時")),
+        makeItem(QStringLiteral("minimal"), QStringLiteral("Minimal"), QStringLiteral("Quiet whisper"), QStringLiteral("·")),
     };
 
     m_clockPositions = {
@@ -607,8 +611,24 @@ void StudioController::onCatalogLoaded() {
 void StudioController::onCanvasStatusUpdated() {
     if (!m_canvas) return;
     m_engineStatus = m_canvas->status();
+    QString wid = m_engineStatus.value("world_id").toString();
+    QString label = m_engineStatus.value("clock_label").toString();
+    if (!label.isEmpty()) for (auto &entry : m_catalog) {
+        auto world = entry.toMap();
+        if (world.value("id") != wid) continue;
+        if (world.value("clock_label") != label) {
+            world.insert("clock_label",label);
+            entry = world;
+            emit catalogChanged();
+            if (wid == m_activeWorldId) emit activeWorldChanged();
+        }
+        break;
+    }
     emit engineStatusChanged();
-    emit mediaChanged();
+    if (!m_media->available()) {
+        emit mediaChanged();
+        emit mediaProgressChanged();
+    }
 }
 
 void StudioController::pushAllStateToEngine() {
@@ -959,7 +979,6 @@ void StudioController::updateSettings(const QVariantMap &updates) {
     maybeClick();
     emit settingsChanged();
     emit activeWorldChanged();
-    emit mediaChanged();
     emit rotationChanged();
 }
 
@@ -1053,18 +1072,7 @@ bool StudioController::mediaVisible() const {
     }
     const QString mode = m_settings.value(QStringLiteral("media_mode"), QStringLiteral("playing")).toString();
     if (mode == QStringLiteral("off")) return false;
-    const bool active = m_engineStatus.value(QStringLiteral("media_active"), false).toBool();
-    const bool playing = m_engineStatus.value(QStringLiteral("media_playing"), false).toBool();
-    return active && (mode == QStringLiteral("always") || playing);
-}
-
-QString StudioController::mediaTitle() const {
-    const QString t = m_engineStatus.value(QStringLiteral("media_title")).toString();
-    return t.isEmpty() ? QStringLiteral("Playing") : t;
-}
-
-QString StudioController::mediaArtist() const {
-    return m_engineStatus.value(QStringLiteral("media_artist")).toString();
+    return mediaActive() && (mode == QStringLiteral("always") || mediaPlaying());
 }
 
 bool StudioController::audioDucked() const {
@@ -1219,4 +1227,90 @@ void StudioController::showToast(const QString &msg, int ms) {
     m_toastText = msg;
     emit toastChanged();
     m_toastTimer.start(ms);
+}
+
+bool StudioController::mediaActive() const {
+    return m_media->available() ? m_media->active != nullptr : m_engineStatus.value("media_active").toBool();
+}
+
+bool StudioController::mediaPlaying() const {
+    return m_media->available() ? (m_media->active && m_media->active->playbackStatus == "Playing") : m_engineStatus.value("media_playing").toBool();
+}
+
+bool StudioController::mediaHasArt() const {
+    return !m_media->artwork.isEmpty();
+}
+
+QString StudioController::mediaArtUrl() const {
+    return m_media->artwork;
+}
+
+QColor StudioController::mediaAccent() const {
+    return m_media->accent;
+}
+
+double StudioController::mediaDurationSec() const {
+    return m_media->active ? m_media->active->lengthUs / 1e6 : 0;
+}
+
+double StudioController::mediaPositionSec() const {
+    return m_media->active ? m_media->active->position() / 1e6 : 0;
+}
+
+bool StudioController::mediaHasDuration() const {
+    return mediaDurationSec() > 0;
+}
+
+double StudioController::mediaProgress() const {
+    return mediaHasDuration() ? mediaPositionSec()/mediaDurationSec() : (m_media->available() ? 0 : m_engineStatus.value("media_progress").toDouble());
+}
+
+QString StudioController::activeWorldClockLabel() const {
+    return activeWorldIsDiegetic() ? QStringLiteral("Built-in timepiece") : activeWorldEntry().value("clock_label").toString();
+}
+
+bool StudioController::activeWorldIsDiegetic() const {
+    return activeWorldEntry().value("clockZone") == QStringLiteral("diegetic");
+}
+
+QString StudioController::mediaAlbum() const {
+    return m_media->active ? m_media->active->album : QString();
+}
+
+QString StudioController::mediaPlayerName() const {
+    return m_media->active ? m_media->active->identity : QString();
+}
+
+QString StudioController::mediaTitle() const {
+    if (!m_media->available()) return m_engineStatus.value("media_title").toString();
+    return m_media->active ? m_media->active->title : QString();
+}
+
+QString StudioController::mediaArtist() const {
+    if (!m_media->available()) return m_engineStatus.value("media_artist").toString();
+    return m_media->active ? m_media->active->artist : QString();
+}
+
+bool StudioController::mediaCanPlayPause() const {
+    return m_media->active && m_media->active->canControl && (mediaPlaying() ? m_media->active->canPause : m_media->active->canPlay);
+}
+
+bool StudioController::mediaCanGoNext() const {
+    return m_media->active && m_media->active->canControl && m_media->active->canGoNext;
+}
+
+bool StudioController::mediaCanGoPrevious() const {
+    return m_media->active && m_media->active->canControl && m_media->active->canGoPrevious;
+}
+
+bool StudioController::mediaCanSeek() const {
+    return m_media->active && m_media->active->canControl && m_media->active->canSeek && mediaHasDuration() && !m_media->active->trackId.isEmpty();
+}
+
+double StudioController::sceneLumaBottomLeft() const {
+    return m_engineStatus.value("media_luma_bl", 0.15).toDouble();
+}
+
+double StudioController::sceneLumaBottomRight() const {
+    return m_engineStatus.value("media_luma_br", 0.15).toDouble();
 }

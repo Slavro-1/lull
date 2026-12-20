@@ -109,15 +109,15 @@ static FunClockStyle parse_clock_style(const char *s) {
     if (!s || !*s || strcmp(s, "auto") == 0 || strcmp(s, "signature") == 0) return FUN_CLOCK_STYLE_SIGNATURE;
     if (strcmp(s, "orbital") == 0) return FUN_CLOCK_STYLE_ORBITAL;
     if (strcmp(s, "seal") == 0) return FUN_CLOCK_STYLE_SEAL;
-    if (strcmp(s, "split_tile") == 0 || strcmp(s, "split") == 0) return FUN_CLOCK_STYLE_SPLIT_TILE;
-    if (strcmp(s, "ghost") == 0) return FUN_CLOCK_STYLE_GHOST;
-    if (strcmp(s, "aperture") == 0) return FUN_CLOCK_STYLE_APERTURE;
-    if (strcmp(s, "nixie") == 0) return FUN_CLOCK_STYLE_NIXIE;
-    if (strcmp(s, "swiss") == 0) return FUN_CLOCK_STYLE_SWISS;
-    if (strcmp(s, "horizon") == 0) return FUN_CLOCK_STYLE_HORIZON;
-    if (strcmp(s, "monument") == 0) return FUN_CLOCK_STYLE_MONUMENT;
+    if (strcmp(s, "split_tile") == 0 || strcmp(s, "split") == 0) return FUN_CLOCK_STYLE_MODERN;
+    if (strcmp(s, "ghost") == 0) return FUN_CLOCK_STYLE_MINIMAL;
+    if (strcmp(s, "aperture") == 0) return FUN_CLOCK_STYLE_ORBITAL;
+    if (strcmp(s, "nixie") == 0) return FUN_CLOCK_STYLE_MODERN;
+    if (strcmp(s, "swiss") == 0) return FUN_CLOCK_STYLE_MODERN;
+    if (strcmp(s, "horizon") == 0) return FUN_CLOCK_STYLE_MINIMAL;
+    if (strcmp(s, "monument") == 0) return FUN_CLOCK_STYLE_EDITORIAL;
     if (strcmp(s, "modern") == 0) return FUN_CLOCK_STYLE_MODERN;
-    if (strcmp(s, "chrono") == 0 || strcmp(s, "mono") == 0) return FUN_CLOCK_STYLE_CHRONO;
+    if (strcmp(s, "chrono") == 0 || strcmp(s, "mono") == 0) return FUN_CLOCK_STYLE_MODERN;
     if (strcmp(s, "minimal") == 0) return FUN_CLOCK_STYLE_MINIMAL;
     if (strcmp(s, "editorial") == 0) return FUN_CLOCK_STYLE_EDITORIAL;
     return FUN_CLOCK_STYLE_SIGNATURE;
@@ -179,7 +179,23 @@ static double mono_sec(void) {
     return (double)ts.tv_sec + (double)ts.tv_nsec * 1e-9;
 }
 
+/* The studio has one session-wide player selection shared by its renderers. */
+static gint studio_media_playing = -1;
+static gint studio_art_revision = 0;
+
+/* Positive revisions identify a PNG already committed by the artwork worker. */
+void lull_engine_set_studio_art_revision(int revision) {
+    g_atomic_int_set(&studio_art_revision, revision);
+}
+
+void lull_engine_set_studio_media_playing(int playing) {
+    g_atomic_int_set(&studio_media_playing, playing);
+}
+
 struct LullEngine {
+    int last_duck;
+    uint32_t last_luma_frame;
+    float media_luma_bl, media_luma_br;
     char worlds_dir[512];
     char shaders_dir[512];
     char theme_path[512];
@@ -246,6 +262,8 @@ LullEngine *lull_engine_create(const char *worlds_dir,
                                bool enable_audio_synth) {
     LullEngine *e = (LullEngine *)calloc(1, sizeof(LullEngine));
     if (!e) return NULL;
+    e->last_duck = -1;
+    e->media_luma_bl = e->media_luma_br = 0.15f;
     snprintf(e->worlds_dir, sizeof(e->worlds_dir), "%s", worlds_dir ? worlds_dir : "");
     snprintf(e->shaders_dir, sizeof(e->shaders_dir), "%s", shaders_dir ? shaders_dir : "");
     snprintf(e->theme_path, sizeof(e->theme_path), "%s", theme_path ? theme_path : "");
@@ -309,8 +327,8 @@ static void engine_load_active_world(LullEngine *e, int idx, bool instant) {
             fun_pipeline_load_sim_state(&e->pipe, &e->gpu, e->cat.items[idx].id);
         }
         e->last_error[0] = '\0';
+        e->last_luma_frame = 0;
         if (e->hud) {
-            e->hud->luma_sample_frame = 0;
             fun_hud_mark_dirty(e->hud);
         }
         if (e->audio && e->ctrl.sound_auto) {
@@ -466,11 +484,15 @@ static void fill_engine_globals(LullEngine *e, FunGlobalsUBO *g, int w, int h,
 }
 
 static void update_clock_luma(LullEngine *e, const FunWorldMeta *wm) {
+    uint32_t interval = (e->pipe.crossfade > 0.01f) ? 8 : 45;
+    if (e->last_luma_frame != 0 && (e->pipe.frame_index - e->last_luma_frame) < interval) return;
+
+    float blend = e->last_luma_frame ? 0.35f : 1.0f;
+    e->media_luma_bl += blend * (fun_pipeline_sample_luma(&e->pipe, 0.14f, 0.88f) - e->media_luma_bl);
+    e->media_luma_br += blend * (fun_pipeline_sample_luma(&e->pipe, 0.86f, 0.88f) - e->media_luma_br);
+    e->last_luma_frame = e->pipe.frame_index ? e->pipe.frame_index : 1;
     if (!e->hud || !e->ctrl.show_clock || e->ctrl.zen_mode) return;
     if (e->ctrl.clock_pos == FUN_CLOCK_POS_AUTO && wm && wm->clock_zone == FUN_CLOCK_DIEGETIC) return;
-    uint32_t interval = (e->pipe.crossfade > 0.01f) ? 8 : 45;
-    if (e->hud->luma_sample_frame != 0 && (e->pipe.frame_index - e->hud->luma_sample_frame) < interval) return;
-
     FunClockStyle style = hud_resolve_clock_style(&e->ctrl, wm);
     FunClockZone zone = hud_resolve_clock_zone(&e->ctrl, wm);
     float lx = (zone == FUN_CLOCK_TOP_RIGHT || zone == FUN_CLOCK_BOTTOM_RIGHT) ? 0.85f
@@ -504,7 +526,7 @@ static void update_clock_luma(LullEngine *e, const FunWorldMeta *wm) {
         e->hud->clock_low_contrast = target_lc;
         e->hud->dirty = true;
     }
-    e->hud->luma_sample_frame = e->pipe.frame_index ? e->pipe.frame_index : 1;
+
 }
 
 bool lull_engine_gl_render(LullEngine *e,
@@ -551,7 +573,6 @@ bool lull_engine_gl_render(LullEngine *e,
         e->last_sys_poll = now;
         fun_sys_update(&e->sys, e->world_elapsed, e->lat, e->lon);
         if (e->audio) {
-            fun_audio_set_external_duck(e->audio, e->sys.media_playing);
             if (e->ctrl.weather_enabled && e->sys.weather_valid) {
                 fun_audio_set_weather(e->audio, e->sys.weather_precip,
                                       fminf(1.0f, e->sys.weather_wind_kmh / 45.0f));
@@ -559,6 +580,12 @@ bool lull_engine_gl_render(LullEngine *e,
                 fun_audio_set_weather(e->audio, 0.0f, 0.0f);
             }
         }
+    }
+    int duck = g_atomic_int_get(&studio_media_playing);
+    if (duck < 0) duck = e->sys.media_playing;
+    if (e->audio && e->last_duck != duck) {
+        lull_engine_set_external_duck(e, duck);
+        e->last_duck = duck;
     }
 
     if (e->cur_idx >= 0 && e->cur_idx < e->cat.count && (now - e->last_reload_check > 0.75)) {
@@ -583,7 +610,20 @@ bool lull_engine_gl_render(LullEngine *e,
     e->para_x += (tx_p - e->para_x) * fminf(1.0f, (float)dt * 4.5f);
     e->para_y += (ty_p - e->para_y) * fminf(1.0f, (float)dt * 4.5f);
 
-    fun_pipeline_sync_album_art(&e->pipe, &e->sys);
+    if (g_atomic_int_get(&studio_media_playing) < 0) {
+        fun_pipeline_sync_album_art(&e->pipe, &e->sys);
+    } else {
+        int revision = g_atomic_int_get(&studio_art_revision);
+        if (revision == 0) {
+            e->pipe.has_album_art = false;
+        } else if (!e->pipe.has_album_art || e->pipe.album_art_mtime != (uint64_t)revision) {
+            FunLiveState art = {0};
+            art.media_active = true;
+            art.media_art_mtime = (uint64_t)revision;
+            g_snprintf(art.media_art_path, sizeof art.media_art_path, "%s/lull/album_art.png", g_get_user_cache_dir());
+            fun_pipeline_sync_album_art(&e->pipe, &art);
+        }
+    }
 
     bool want_amber = (e->ctrl.amber_mode == FUN_AMBER_ON) ||
                       (e->ctrl.amber_mode == FUN_AMBER_AUTO && (e->sys.hour >= 23 || e->sys.hour < 6));
@@ -684,7 +724,7 @@ const char *lull_engine_get_catalog_json(LullEngine *e) {
         g_string_append(e->catalog_json, ",\"clock_zone\":");
         json_append_escaped(e->catalog_json, clock_zone_name(m->clock_zone == FUN_CLOCK_DIEGETIC ? FUN_CLOCK_DIEGETIC : sp.zone));
         g_string_append(e->catalog_json, ",\"clock_label\":");
-        json_append_escaped(e->catalog_json, sp.label);
+        json_append_escaped(e->catalog_json, m->clock_zone == FUN_CLOCK_DIEGETIC ? "Built-in timepiece" : sp.label);
         g_string_append_printf(e->catalog_json,
                                ",\"audio_reactive\":%s,\"solar_reactive\":%s,\"has_compute\":%s,\"has_passes\":%s,\"favorite\":%s,\"params\":[",
                                m->audio_reactive ? "true" : "false",
@@ -810,9 +850,14 @@ void lull_engine_set_look(LullEngine *e,
                           bool room_light_auto,
                           bool zen_mode) {
     if (!e) return;
+    FunClockStyle style = parse_clock_style(clock_style);
+    FunClockPos pos = parse_clock_pos(clock_pos);
+    if (e->ctrl.show_clock != show_clock || e->ctrl.clock_style != style ||
+        e->ctrl.clock_pos != pos || e->ctrl.zen_mode != zen_mode)
+        e->last_luma_frame = 0;
     e->ctrl.show_clock = show_clock;
-    e->ctrl.clock_style = parse_clock_style(clock_style);
-    e->ctrl.clock_pos = parse_clock_pos(clock_pos);
+    e->ctrl.clock_style = style;
+    e->ctrl.clock_pos = pos;
     e->ctrl.clock_24h = clock_24h;
     e->ctrl.clock_subtle = clock_subtle;
     e->ctrl.amber_mode = parse_amber_mode(amber_mode);
@@ -820,7 +865,6 @@ void lull_engine_set_look(LullEngine *e,
     e->ctrl.room_light_auto = room_light_auto;
     e->ctrl.zen_mode = zen_mode;
     if (e->hud) {
-        e->hud->luma_sample_frame = 0;
         fun_hud_mark_dirty(e->hud);
     }
 }
@@ -908,6 +952,13 @@ const char *lull_engine_get_status_json(LullEngine *e) {
     json_append_escaped(e->status_json, e->gl_renderer);
     g_string_append(e->status_json, ",\"world_id\":");
     json_append_escaped(e->status_json, wid);
+    if (e->cur_idx >= 0 && e->cur_idx < e->cat.count) {
+        const FunWorldMeta *world = &e->cat.items[e->cur_idx];
+        FunClockSpec spec;
+        hud_resolve_signature_spec(world, &spec);
+        g_string_append(e->status_json, ",\"clock_label\":");
+        json_append_escaped(e->status_json, world->clock_zone == FUN_CLOCK_DIEGETIC ? "Built-in timepiece" : spec.label);
+    }
     g_string_append_printf(e->status_json,
                            ",\"width\":%d,\"height\":%d,\"gpu_ms\":%.3f,\"sim_ms\":%.3f,\"main_ms\":%.3f,\"bloom_ms\":%.3f,\"comp_ms\":%.3f",
                            e->pipe.width, e->pipe.height,
@@ -925,8 +976,8 @@ const char *lull_engine_get_status_json(LullEngine *e) {
                            e->sys.fan_rpm,
                            e->sys.on_battery ? "true" : "false");
     g_string_append_printf(e->status_json,
-                           ",\"media_active\":%s,\"media_playing\":%s,\"media_progress\":%.3f,\"media_title\":",
-                           e->sys.media_active ? "true" : "false",
+                           ",\"media_luma_bl\":%.3f,\"media_luma_br\":%.3f,\"media_active\":%s,\"media_playing\":%s,\"media_progress\":%.3f,\"media_title\":",
+                           e->media_luma_bl, e->media_luma_br, e->sys.media_active ? "true" : "false",
                            e->sys.media_playing ? "true" : "false",
                            e->sys.media_progress);
     json_append_escaped(e->status_json, e->sys.media_title);

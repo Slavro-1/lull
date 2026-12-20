@@ -68,7 +68,13 @@ def normalize_sound_preset(name, allow_auto=False, allow_none=False):
     raise ValueError(f'Unknown sound preset: {name!r}')
 
 
+_CLOCK_ALIASES = {'split_tile': 'modern', 'ghost': 'minimal', 'aperture': 'orbital', 'nixie': 'modern', 'swiss': 'modern', 'horizon': 'minimal', 'monument': 'editorial', 'chrono': 'modern'}
+
+
 def _normalize_studio_choices(settings):
+    style = settings["clock_style"]
+    if isinstance(style, str):
+        settings["clock_style"] = _CLOCK_ALIASES.get(style, style)
     settings['sound_preset'] = normalize_sound_preset(settings['sound_preset'], allow_auto=True)
     settings['sound_layer2'] = normalize_sound_preset(settings['sound_layer2'], allow_none=True)
     pacing = settings['pacing']

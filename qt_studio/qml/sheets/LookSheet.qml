@@ -5,9 +5,9 @@ import "../components"
 
 /* Bespoke Warm Optical Liquid Glass Look & Clocks Sheet:
    - Anchors dynamically OPPOSITE the active clock so you watch every change live
-   - Visual 14-face Clock Specimen Grid (replaces bland dropdown!)
-   - Interactive 5-point Spatial Placement Pad (miniature canvas diagram)
-   - Gliding Atmosphere segment pills + Per-World Scene Tuning + Fine Adjustments */
+   - Diegetic-aware Timepiece section: honors built-in world clocks cleanly and
+     curates a razor-sharp 6-face fallback grid for abstract & atmospheric worlds
+   - Interactive 5-point Spatial Placement Pad + Atmosphere + Per-World Scene Tuning */
 Item {
     id: sheet
 
@@ -27,6 +27,7 @@ Item {
     readonly property bool showClock: Boolean(studio.settings.show_clock !== undefined ? studio.settings.show_clock : true)
     readonly property string curClockStyle: String(studio.settings.clock_style || "auto")
     readonly property string curClockPos: String(studio.settings.clock_pos || "auto")
+    readonly property bool usingBuiltInClock: studio.activeWorldIsDiegetic && curClockPos === "auto"
     readonly property string curAmber: String(studio.settings.amber_mode || "auto")
     readonly property string curMedia: String(studio.settings.media_mode || "playing")
     readonly property real curBloom: Number(studio.settings.bloom !== undefined ? studio.settings.bloom : 1.0)
@@ -144,22 +145,113 @@ Item {
                             renderType: Text.NativeRendering
                         }
                         Text {
+                            visible: !sheet.usingBuiltInClock
                             text: sheet.showClock ? "Visible" : "Hidden"
                             color: "#D5D7DF"
                             font.pixelSize: 12
                             renderType: Text.NativeRendering
                         }
                         GlassSwitch {
+                            visible: !sheet.usingBuiltInClock
                             checked: sheet.showClock
                             onToggled: function(v) { studio.setSetting("show_clock", v) }
                         }
                     }
 
-                    /* Visual Clock Face Specimen Grid */
+                    /* Built-in / world-native clock status card (honors diegetic worlds cleanly) */
+                    Rectangle {
+                        width: parent.width
+                        height: builtInRow.implicitHeight + 22
+                        radius: 14
+                        visible: sheet.usingBuiltInClock
+                        color: Qt.rgba(0.965, 0.808, 0.569, 0.09)
+                        border.width: 1
+                        border.color: Qt.rgba(0.965, 0.808, 0.569, 0.28)
+
+                        RowLayout {
+                            id: builtInRow
+                            anchors.fill: parent
+                            anchors.margins: 11
+                            spacing: 10
+
+                            Rectangle {
+                                implicitWidth: 32
+                                implicitHeight: 32
+                                radius: 10
+                                color: Qt.rgba(0.965, 0.808, 0.569, 0.16)
+                                border.width: 1
+                                border.color: Qt.rgba(0.965, 0.808, 0.569, 0.34)
+                                DockIcon {
+                                    anchors.centerIn: parent
+                                    iconName: "clock"
+                                    iconSize: 16
+                                    iconColor: "#F6CE91"
+                                }
+                            }
+
+                            Column {
+                                Layout.fillWidth: true
+                                spacing: 2
+                                Text {
+                                    text: studio.activeWorldClockLabel || "Built-in timepiece"
+                                    color: "#FFFBF2"
+                                    font.pixelSize: 13
+                                    font.weight: Font.DemiBold
+                                    elide: Text.ElideRight
+                                    width: parent.width
+                                    renderType: Text.NativeRendering
+                                }
+                                Text {
+                                    text: "Integrated natively into this world"
+                                    color: Qt.rgba(0.84, 0.85, 0.88, 0.72)
+                                    font.pixelSize: 11
+                                    elide: Text.ElideRight
+                                    width: parent.width
+                                    renderType: Text.NativeRendering
+                                }
+                            }
+
+                            GlassButton {
+                                text: "Overlay"
+                                compact: true
+                                buttonHeight: 26
+                                fontSize: 11
+                                horizontalPadding: 10
+                                subtle: true
+                                onClicked: studio.updateSettings({ clock_pos: "top_left", show_clock: true })
+                            }
+                        }
+                    }
+
+                    /* Return-to-built-in banner if user added a manual corner overlay on a diegetic world */
+                    RowLayout {
+                        width: parent.width
+                        spacing: 8
+                        visible: studio.activeWorldIsDiegetic && sheet.curClockPos !== "auto"
+
+                        Text {
+                            text: "Showing extra corner overlay"
+                            color: Qt.rgba(0.84, 0.85, 0.88, 0.78)
+                            font.pixelSize: 12
+                            Layout.fillWidth: true
+                            renderType: Text.NativeRendering
+                        }
+                        GlassButton {
+                            text: "Use built-in"
+                            compact: true
+                            buttonHeight: 26
+                            fontSize: 11
+                            horizontalPadding: 10
+                            active: true
+                            onClicked: studio.setSetting("clock_pos", "auto")
+                        }
+                    }
+
+                    /* Curated 6-Face Fallback Specimen Grid (only when an overlay clock is active) */
                     Column {
                         width: parent.width
                         spacing: 10
-                        visible: sheet.showClock
+                        visible: !sheet.usingBuiltInClock && sheet.showClock
 
                         Grid {
                             width: parent.width
@@ -394,12 +486,12 @@ Item {
                     Column {
                         width: parent.width
                         spacing: 5
-                        Text { text: "Now playing pill"; color: "#D5D7DF"; font.pixelSize: 12; renderType: Text.NativeRendering }
+                        Text { text: "Now Playing"; color: "#D5D7DF"; font.pixelSize: 12; renderType: Text.NativeRendering }
                         GlassSegmentControl {
                             width: parent.width
                             options: [
                                 { id: "off", label: "Off" },
-                                { id: "playing", label: "Playing" },
+                                { id: "playing", label: "When Playing" },
                                 { id: "always", label: "Always" }
                             ]
                             currentValue: sheet.curMedia

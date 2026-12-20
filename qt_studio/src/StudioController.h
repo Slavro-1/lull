@@ -1,5 +1,6 @@
 #pragma once
 
+#include "MediaService.h"
 #include <QJsonObject>
 #include <QLocalServer>
 #include <QObject>
@@ -29,7 +30,7 @@ class StudioController : public QObject {
     Q_PROPERTY(bool activeWorldHasPasses READ activeWorldHasPasses NOTIFY activeWorldChanged)
     Q_PROPERTY(bool activeWorldFavorite READ activeWorldFavorite NOTIFY activeWorldChanged)
     Q_PROPERTY(QVariantList activeWorldParams READ activeWorldParams NOTIFY activeWorldChanged)
-    Q_PROPERTY(QString effectiveClockZone READ effectiveClockZone NOTIFY activeWorldChanged)
+    Q_PROPERTY(QString effectiveClockZone READ effectiveClockZone NOTIFY effectiveClockZoneChanged)
 
     Q_PROPERTY(QString activeSheet READ activeSheet WRITE setActiveSheet NOTIFY activeSheetChanged)
     Q_PROPERTY(bool zenMode READ zenMode WRITE setZenMode NOTIFY zenModeChanged)
@@ -46,6 +47,25 @@ class StudioController : public QObject {
     Q_PROPERTY(bool mediaVisible READ mediaVisible NOTIFY mediaChanged)
     Q_PROPERTY(QString mediaTitle READ mediaTitle NOTIFY mediaChanged)
     Q_PROPERTY(QString mediaArtist READ mediaArtist NOTIFY mediaChanged)
+    Q_PROPERTY(bool activeWorldIsDiegetic READ activeWorldIsDiegetic NOTIFY activeWorldChanged)
+    Q_PROPERTY(QString activeWorldClockLabel READ activeWorldClockLabel NOTIFY activeWorldChanged)
+    Q_PROPERTY(double sceneLumaBottomLeft READ sceneLumaBottomLeft NOTIFY engineStatusChanged)
+    Q_PROPERTY(double sceneLumaBottomRight READ sceneLumaBottomRight NOTIFY engineStatusChanged)
+    Q_PROPERTY(bool mediaActive READ mediaActive NOTIFY mediaChanged)
+    Q_PROPERTY(bool mediaPlaying READ mediaPlaying NOTIFY mediaChanged)
+    Q_PROPERTY(bool mediaHasArt READ mediaHasArt NOTIFY mediaChanged)
+    Q_PROPERTY(bool mediaHasDuration READ mediaHasDuration NOTIFY mediaChanged)
+    Q_PROPERTY(bool mediaCanPlayPause READ mediaCanPlayPause NOTIFY mediaChanged)
+    Q_PROPERTY(bool mediaCanGoNext READ mediaCanGoNext NOTIFY mediaChanged)
+    Q_PROPERTY(bool mediaCanGoPrevious READ mediaCanGoPrevious NOTIFY mediaChanged)
+    Q_PROPERTY(bool mediaCanSeek READ mediaCanSeek NOTIFY mediaChanged)
+    Q_PROPERTY(QString mediaAlbum READ mediaAlbum NOTIFY mediaChanged)
+    Q_PROPERTY(QString mediaPlayerName READ mediaPlayerName NOTIFY mediaChanged)
+    Q_PROPERTY(QString mediaArtUrl READ mediaArtUrl NOTIFY mediaChanged)
+    Q_PROPERTY(QColor mediaAccent READ mediaAccent NOTIFY mediaChanged)
+    Q_PROPERTY(double mediaProgress READ mediaProgress NOTIFY mediaProgressChanged)
+    Q_PROPERTY(double mediaPositionSec READ mediaPositionSec NOTIFY mediaProgressChanged)
+    Q_PROPERTY(double mediaDurationSec READ mediaDurationSec NOTIFY mediaChanged)
     Q_PROPERTY(bool audioDucked READ audioDucked NOTIFY engineStatusChanged)
 
     Q_PROPERTY(int playlistWorldCount READ playlistWorldCount NOTIFY rotationChanged)
@@ -109,6 +129,30 @@ public:
     bool mediaVisible() const;
     QString mediaTitle() const;
     QString mediaArtist() const;
+    MediaService *mediaService() const { return m_media; }
+    bool activeWorldIsDiegetic() const;
+    QString activeWorldClockLabel() const;
+    double sceneLumaBottomLeft() const;
+    double sceneLumaBottomRight() const;
+    bool mediaActive() const;
+    bool mediaPlaying() const;
+    bool mediaHasArt() const;
+    bool mediaHasDuration() const;
+    bool mediaCanPlayPause() const;
+    bool mediaCanGoNext() const;
+    bool mediaCanGoPrevious() const;
+    bool mediaCanSeek() const;
+    QString mediaAlbum() const;
+    QString mediaPlayerName() const;
+    QString mediaArtUrl() const;
+    QColor mediaAccent() const;
+    double mediaProgress() const;
+    double mediaPositionSec() const;
+    double mediaDurationSec() const;
+    Q_INVOKABLE void mediaPlayPause() { m_media->playPause(); }
+    Q_INVOKABLE void mediaPrevious() { m_media->previous(); }
+    Q_INVOKABLE void mediaNext() { m_media->next(); }
+    Q_INVOKABLE void mediaSeekFraction(double fraction) { m_media->seekFraction(fraction); }
     bool audioDucked() const;
 
     int playlistWorldCount() const;
@@ -174,6 +218,8 @@ signals:
     void speedChanged();
     void statusPillsChanged();
     void mediaChanged();
+    void effectiveClockZoneChanged();
+    void mediaProgressChanged();
     void rotationChanged();
     void toastChanged();
     void labNoticeChanged();
@@ -200,6 +246,7 @@ private:
     QVariantMap activeWorldEntry() const;
     double rotationRemainingSec() const;
 
+    MediaService *m_media;
     QString m_repoRoot;
     QString m_initialWorldArg;
     int m_tourOverride = -1;

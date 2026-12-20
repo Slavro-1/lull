@@ -4,6 +4,89 @@ float sq(float x) { return x*x; }
 float mask(float x, float w) { return smoothstep(-w,w,x); }
 float arch(vec2 p, float r) { return length(vec2(p.x,max(p.y,0.)))-r; }
 
+float dialHand(vec2 p, float phase, float len, float back, float w0, float w1) {
+    float a = phase * 6.283185307;
+    vec2 d = vec2(sin(a), cos(a));
+    float t = clamp(dot(p, d), -back, len);
+    float f = clamp((t + back) / max(len + back, 1e-4), 0., 1.);
+    return length(p - d * t) - mix(w0, w1, f);
+}
+
+// Monumental carved-stucco & aged-bronze architectural timepiece inlaid into
+// the front-left courtyard wall; reflects automatically in the pool below.
+vec3 wallDial(vec3 stucco, vec2 p, float width, vec3 dye, vec3 shade, float sun, float sky, float beam) {
+    vec2 ctr = vec2(-0.505, 0.395);
+    vec2 q = p - ctr;
+    float r = length(q);
+    float R = 0.162;
+    if (r > R + 0.032) return stucco;
+
+    vec2 lightDir = normalize(vec2(0.55 + 0.45 * beam, 0.78));
+    vec2 nrm = q / max(r, 1e-4);
+    float ndl = dot(nrm, lightDir);
+
+    // Carved circular stucco recess bevel (R-0.008 .. R+0.006): restrained stone relief, no artificial glow.
+    float bevelBand = exp2(-sq((r - R) / max(0.0038, width * 1.3)));
+    float inside = mask(R - r, width);
+    vec3 litEdge = stucco * 1.15 + dye * (0.14 + 0.22 * sun + 0.10 * sky);
+    stucco *= 1. - inside * (0.14 + 0.16 * smoothstep(R * 0.64, R, r) * max(0., ndl));
+    stucco += litEdge * bevelBand * max(0., -ndl) * 0.26;
+    stucco *= 1. - bevelBand * max(0., ndl) * 0.52;
+
+    if (inside <= 0.001) return stucco;
+
+    // Fine incised travertine/bronze chapter rings.
+    float outerTrack = mask(0.0014 - abs(r - 0.146), width);
+    float innerTrack = mask(0.0009 - abs(r - 0.114), width);
+    vec3 bronze = mix(vec3(0.11, 0.062, 0.036), vec3(0.46, 0.30, 0.16), 0.34 + 0.34 * sun + 0.18 * sky);
+    vec3 gilt = mix(vec3(0.30, 0.17, 0.085), vec3(0.72, 0.50, 0.26), 0.36 + 0.34 * sun + 0.18 * sky);
+    stucco = mix(stucco, bronze * 0.88, outerTrack * 0.58);
+    stucco = mix(stucco, bronze * 0.72, innerTrack * 0.30);
+
+    // 12 architectural inlaid bronze hour markers (bold at 12/3/6/9).
+    float ang = atan(q.x, q.y);
+    float sector = 6.283185307 / 12.;
+    float idx = floor((ang + sector * 0.5) / sector);
+    float relA = ang - idx * sector;
+    bool cardinal = (mod(idx + 12., 3.) < 0.5);
+    bool noon = (abs(mod(idx + 12., 12.)) < 0.5);
+    float tLen = cardinal ? 0.022 : 0.011;
+    float tW = cardinal ? 0.0028 : 0.0017;
+    float tMid = 0.132 - tLen * 0.5;
+    float dx = abs(relA) * r;
+    float dy = abs(r - tMid) - tLen * 0.5;
+    float tickD = noon
+        ? min(max(abs(dx - 0.0046) - 0.0020, dy), max(abs(dx + 0.0046) - 0.0020, dy))
+        : max(dx - tW, dy);
+    float tickMask = mask(-tickD, width) * smoothstep(0.095, 0.108, r);
+    stucco = mix(stucco, mix(bronze, gilt, cardinal ? 0.65 : 0.30), tickMask * 0.92);
+
+    // Architectural hands reading u_Clock with directional sun-cast shadow.
+    float sec = u_Clock.z;
+    float minute = u_Clock.y + sec / 60.;
+    float hour = mod(u_Clock.x, 12.) + minute / 60.;
+    vec2 shOff = lightDir * 0.0085;
+
+    float shD = min(dialHand(q + shOff, hour / 12., 0.076, 0.016, 0.0046, 0.0022),
+                    dialHand(q + shOff, minute / 60., 0.114, 0.021, 0.0034, 0.0015));
+    stucco *= 1. - 0.40 * (1. - smoothstep(-width, width * 2.5, shD));
+
+    float hMask = mask(-dialHand(q, hour / 12., 0.076, 0.016, 0.0044, 0.0020), width);
+    float mMask = mask(-dialHand(q, minute / 60., 0.114, 0.021, 0.0032, 0.0014), width);
+    vec3 handCol = mix(bronze * 0.72 + shade * 0.5, gilt, 0.36 + 0.30 * max(0., ndl));
+    stucco = mix(stucco, handCol, max(hMask, mMask));
+
+    // Slender copper-gilt sweeping second needle + domed bronze center boss.
+    float sMask = mask(-dialHand(q, sec / 60., 0.124, 0.028, 0.0011, 0.0008), width);
+    stucco = mix(stucco, gilt * 1.08, sMask * 0.90);
+
+    float boss = mask(0.0105 - r, width);
+    float spec = pow(max(0., dot(normalize(vec3(q / 0.011, sqrt(max(0.01, 1. - dot(q / 0.011, q / 0.011))))),
+                                 normalize(vec3(lightDir, 0.75)))), 14.);
+    stucco = mix(stucco, bronze * 0.95 + gilt * (0.35 + 0.65 * spec), boss);
+    return stucco;
+}
+
 float caustic(vec2 p, float t) {
     vec2 a = p*vec2(39.,77.);
     a += 1.75*sin(a.yx*.58+vec2(.52,-.31)*t)+sin(a*.74+.38*t);
@@ -81,6 +164,7 @@ void main() {
         vec3 stucco = mix(reveal,wall,mask(d,width));
         stucco += dye*.26*exp(-abs(d)*290.)*(.26+sun+facing);
         stucco *= grain*(.63+.37*smoothstep(-.01,.12,p.y/scale));
+        if (i == 0) stucco = wallDial(stucco, p, width, dye, shade, sun, sky, beam);
         stucco += vec3(.17,.21,.16)*bounce*(.22+.75*sky);
         // Inset waterline courses with a narrow bullnose catching the light.
         float course = p.y/scale;
