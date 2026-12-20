@@ -6,6 +6,7 @@ VERSION	lib/lull/VERSION
 lull_app/__init__.py	lib/lull/lull_app/__init__.py
 lull_app/ambilight.py	lib/lull/lull_app/ambilight.py
 lull_app/config_store.py	lib/lull/lull_app/config_store.py
+lull_app/diagnostics.py	lib/lull/lull_app/diagnostics.py
 lull_app/hardware.py	lib/lull/lull_app/hardware.py
 lull_app/idle/__init__.py	lib/lull/lull_app/idle/__init__.py
 lull_app/idle/runtime.py	lib/lull/lull_app/idle/runtime.py
@@ -18,6 +19,8 @@ lull_app/settings.py	lib/lull/lull_app/settings.py
 lull_app/studio.py	lib/lull/lull_app/studio.py
 lull_app/tray.py	lib/lull/lull_app/tray.py
 lull_app/version.py	lib/lull/lull_app/version.py
+assets/icons/lull.svg	share/icons/hicolor/scalable/apps/lull.svg
+assets/icons/lull-symbolic.svg	share/icons/hicolor/scalable/apps/lull-symbolic.svg
 engine/bin/lull-stage	lib/lull/engine/bin/lull-stage
 engine/ui_theme.toml	lib/lull/engine/ui_theme.toml
 engine/shaders/common.glsl	lib/lull/engine/shaders/common.glsl

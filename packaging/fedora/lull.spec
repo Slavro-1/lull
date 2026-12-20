@@ -76,6 +76,8 @@ python3 -I installer/install_files.py validate
 %{_prefix}/lib/lull/
 %{_datadir}/applications/lull.desktop
 %{_datadir}/icons/hicolor/scalable/apps/lull.svg
+%{_datadir}/icons/hicolor/scalable/apps/lull-symbolic.svg
+%{_datadir}/icons/hicolor/scalable/status/lull-symbolic.svg
 %{_datadir}/metainfo/io.github.slavro_1.lull.metainfo.xml
 %{_datadir}/doc/lull/copyright
 

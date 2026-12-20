@@ -85,17 +85,31 @@ def remove_autostart() -> bool:
         return False
 
 
-def _idle_paused_minutes() -> int:
+def _idle_paused_state() -> tuple[int, bool]:
+    """Return (remaining_minutes, is_indefinite). (0, False) when armed."""
     try:
         from .idle import session as _idle_session
         from .idle.runtime import Runtime
         kind = _idle_session.session_type()
         display = os.environ.get('WAYLAND_DISPLAY' if kind == 'wayland' else 'DISPLAY', '')
         rt = Runtime('/'.join((kind, display)))
+        if rt.is_paused_indefinite():
+            return -1, True
         rem = rt.paused_remaining()
-        return int(math.ceil(rem / 60.0)) if rem > 0 else 0
-    except Exception:
-        return 0
+        if math.isinf(rem):
+            return -1, True
+        return (int(math.ceil(rem / 60.0)), False) if rem > 0 else (0, False)
+    except Exception as exc:
+        print(f'lull-tray: failed to read idle pause state: {exc}', file=sys.stderr)
+        return 0, False
+
+
+def _snooze_label(minutes: int, indefinite: bool) -> str:
+    if indefinite or minutes < 0:
+        return 'Snooze Auto-Idle (Until resumed)'
+    if minutes > 0:
+        return f'Snooze Auto-Idle ({minutes}m left)'
+    return 'Snooze Auto-Idle'
 
 
 def _spawn_detached(cmd: list[str]) -> None:
@@ -134,54 +148,45 @@ def _acquire_instance_lock():
 
 
 def render_tray_image(size: int = 64) -> tuple[int, int, bytes]:
-    """Paint the triple-orbit emblem and serialize its pixels for SNI."""
+    """Paint the crisp monochrome symbolic crescent-horizon mark for SNI."""
     import cairo
 
     surface = cairo.ImageSurface(cairo.FORMAT_ARGB32, size, size)
     ctx = cairo.Context(surface)
-    ctx.scale(size / 64, size / 64)
-    ctx.translate(32, 32)
-    disc = cairo.RadialGradient(-5, -6, 0, -5, -6, 33)
-    disc.add_color_stop_rgb(0, 29 / 255, 35 / 255, 50 / 255)
-    disc.add_color_stop_rgb(0.68, 14 / 255, 18 / 255, 26 / 255)
-    disc.add_color_stop_rgb(1, 8 / 255, 10 / 255, 15 / 255)
-    ctx.arc(0, 0, 28.8, 0, math.tau)
-    ctx.set_source(disc)
-    ctx.fill_preserve()
-    ctx.set_source_rgba(226 / 255, 196 / 255, 141 / 255, 200 / 255)
-    ctx.set_line_width(1.6)
-    ctx.stroke()
+    ctx.scale(size / 16.0, size / 16.0)
+    # Use a single pure monochrome tone (#f0f0f0) so r == g == b on every non-transparent pixel.
+    tone = 0xF0 / 255.0
 
-    rx, ry = 21.76, 9.28
-    for angle, color, width, node in (
-        (-28, (238, 212, 160, 235), 2.1, 0.25),
-        (32, (214, 178, 114, 215), 2, 2.35),
-        (92, (246, 226, 186, 185), 1.8, 4.45),
-    ):
-        ctx.save()
-        ctx.rotate(math.radians(angle))
-        ctx.save()
-        ctx.scale(rx, ry)
-        ctx.arc(0, 0, 1, 0, math.tau)
-        ctx.restore()
-        ctx.set_source_rgba(*(channel / 255 for channel in color))
-        ctx.set_line_width(width)
-        ctx.stroke()
-        ctx.arc(rx * math.cos(node), ry * math.sin(node), 2.3, 0, math.tau)
-        ctx.set_source_rgb(1, 243 / 255, 214 / 255)
+    # Crescent silhouette on the 16x16 grid matching assets/icons/lull-symbolic.svg
+    ctx.push_group()
+    ctx.set_source_rgba(tone, tone, tone, 1.0)
+    ctx.arc(8.0, 5.2, 4.1, 0, math.tau)
+    ctx.fill()
+    ctx.set_operator(cairo.OPERATOR_CLEAR)
+    ctx.arc(9.8, 4.5, 3.2, 0, math.tau)
+    ctx.fill()
+    ctx.pop_group_to_source()
+    ctx.paint()
+
+    # Small companion orb
+    ctx.set_operator(cairo.OPERATOR_OVER)
+    ctx.set_source_rgba(tone, tone, tone, 1.0)
+    ctx.arc(9.2, 5.0, 1.15, 0, math.tau)
+    ctx.fill()
+
+    def rounded_rect(x, y, w, h, r, alpha=1.0):
+        ctx.new_sub_path()
+        ctx.arc(x + w - r, y + r, r, -math.pi / 2, 0)
+        ctx.arc(x + w - r, y + h - r, r, 0, math.pi / 2)
+        ctx.arc(x + r, y + h - r, r, math.pi / 2, math.pi)
+        ctx.arc(x + r, y + r, r, math.pi, 3 * math.pi / 2)
+        ctx.close_path()
+        ctx.set_source_rgba(tone, tone, tone, alpha)
         ctx.fill()
-        ctx.restore()
 
-    core = cairo.RadialGradient(0, 0, 0, 0, 0, 9.7)
-    core.add_color_stop_rgb(0, 1, 248 / 255, 230 / 255)
-    core.add_color_stop_rgb(0.55, 230 / 255, 195 / 255, 126 / 255)
-    core.add_color_stop_rgba(1, 230 / 255, 195 / 255, 126 / 255, 0)
-    ctx.arc(0, 0, 9.7, 0, math.tau)
-    ctx.set_source(core)
-    ctx.fill()
-    ctx.arc(0, 0, 3.8, 0, math.tau)
-    ctx.set_source_rgb(1, 244 / 255, 216 / 255)
-    ctx.fill()
+    # Calm horizon bar and reflection ripple
+    rounded_rect(2.0, 10.0, 12.0, 1.6, 0.8, 1.0)
+    rounded_rect(4.5, 13.0, 7.0, 1.5, 0.75, 0.72)
 
     surface.flush()
     data = surface.get_data()
@@ -192,14 +197,17 @@ def render_tray_image(size: int = 64) -> tuple[int, int, bytes]:
         for (pixel,) in struct.iter_unpack('=I', data[row * stride:row * stride + size * 4]):
             alpha = pixel >> 24
             pixels.append(alpha)
-            for shift in (16, 8, 0):
-                channel = (pixel >> shift) & 255
-                pixels.append(min(255, (channel * 255 + alpha // 2) // alpha) if alpha else 0)
+            if alpha:
+                # Keep exact monochrome equality r == g == b after un-premultiplying
+                red = (pixel >> 16) & 255
+                mono = min(255, (red * 255 + alpha // 2) // alpha)
+                pixels.extend((mono, mono, mono))
+            else:
+                pixels.extend((0, 0, 0))
     return size, size, bytes(pixels)
 
 
 SOUND_LAYER2_CHOICES = (('none', 'Off'), *config_store.SOUND_PRESET_ITEMS)
-SOUND_LAYER2_LABELS = dict(SOUND_LAYER2_CHOICES)
 PACING_CHOICES = tuple((mode, mode.title()) for mode in config_store.PACING_MODES)
 
 SNI = 'org.kde.StatusNotifierItem'
@@ -252,7 +260,7 @@ class Tray:
             'Title': self.variant('s', 'Lull'),
             'Status': self.variant('s', 'Active'),
             'WindowId': self.variant('u', 0),
-            'IconName': self.variant('s', 'lull'),
+            'IconName': self.variant('s', 'lull-symbolic'),
             'IconPixmap': self.variant('a(iiay)', [pixmap]),
             'ToolTip': self.variant('(sa(iiay)ss)', (
                 '', [], 'Lull', 'Living Canvas — Ambient Studio, Wallpaper & Soundscapes')),
@@ -294,14 +302,19 @@ class Tray:
         }
         pacing = self.add_item('Pacing', submenu=True)
         self.pacing_choices = {
-            key: self.add_item(label, partial(self.set_preference, 'pacing', key, f'pacing {key}'),
+            key: self.add_item(label, partial(self.set_preference, 'pacing', key, f'pacing {key}', False, True),
                                parent=pacing, toggle='radio')
             for key, label in PACING_CHOICES
         }
         self.add_item()
         self.wallpaper = self.add_item('Live Desktop Wallpaper: Off', self.toggle_wallpaper)
         self.ambient = self.add_item('Background Ambient Audio: Off', self.toggle_ambient_fresh)
-        self.idle = self.add_item('Pause Auto-Idle (1 hour)', self.toggle_idle)
+        self.snooze = self.add_item('Snooze Auto-Idle', submenu=True)
+        self.add_item('30 minutes', partial(self.snooze_idle, '30'), parent=self.snooze)
+        self.add_item('1 hour', partial(self.snooze_idle, '60'), parent=self.snooze)
+        self.add_item('2 hours', partial(self.snooze_idle, '120'), parent=self.snooze)
+        self.add_item('Until resumed', partial(self.snooze_idle, 'forever'), parent=self.snooze)
+        self.add_item('Resume Auto-Idle', partial(self.snooze_idle, 'resume'), parent=self.snooze)
         self.add_item()
         self.add_item('Quit Tray', loop.quit)
         self.refresh_preferences()
@@ -355,9 +368,8 @@ class Tray:
 
     def refresh(self):
         self.refresh_preferences()
-        minutes = _idle_paused_minutes()
-        idle_label = f'Resume Auto-Idle ({minutes} min left)' if minutes else 'Pause Auto-Idle (1 hour)'
-        self.set_item_properties([(self.idle, 'label', 's', idle_label)])
+        minutes, indefinite = _idle_paused_state()
+        self.set_item_properties([(self.snooze, 'label', 's', _snooze_label(minutes, indefinite))])
         self.probe_status('wallpaper')
         self.probe_status('ambient')
 
@@ -407,26 +419,37 @@ class Tray:
     def toggle_wallpaper(self):
         self.probe_status('wallpaper', toggle=True)
 
-    def toggle_idle(self):
-        if _idle_paused_minutes():
+    def snooze_idle(self, choice):
+        if choice == 'resume':
             self.launch('lull-idle', '--resume')
+            self.set_item_properties([(self.snooze, 'label', 's', _snooze_label(0, False))])
+        elif choice == 'forever':
+            self.launch('lull-idle', '--pause', 'forever')
+            self.set_item_properties([(self.snooze, 'label', 's', _snooze_label(-1, True))])
         else:
-            self.launch('lull-idle', '--pause', '60')
+            mins = int(choice)
+            self.launch('lull-idle', '--pause', str(mins))
+            self.set_item_properties([(self.snooze, 'label', 's', _snooze_label(mins, False))])
 
     def toggle_sound(self):
         checked = not config_store.load_studio_settings()['sound_enabled']
         self.set_preference('sound_enabled', checked, f'sound {"on" if checked else "off"}', True)
 
-    def set_preference(self, key, value, command, ambient=False):
+    def set_preference(self, key, value, command, ambient=False, wallpaper=False):
         try:
             config_store.save_studio_settings({key: value})
         except OSError as exc:
-            print(f'lull-tray: {exc}', file=sys.stderr)
+            print(f'lull-tray: failed to save {key}: {exc}', file=sys.stderr)
 
         def send():
-            config_store.send_ipc(command, 'lull-stage.sock', timeout=IPC_TIMEOUT)
-            if ambient:
-                config_store.send_ipc(command, 'lull-ambient.sock', timeout=IPC_TIMEOUT)
+            try:
+                config_store.send_ipc(command, 'lull-stage.sock', timeout=IPC_TIMEOUT)
+                if ambient:
+                    config_store.send_ipc(command, 'lull-ambient.sock', timeout=IPC_TIMEOUT)
+                if wallpaper:
+                    config_store.send_ipc(command, 'lull-wallpaper.sock', timeout=IPC_TIMEOUT)
+            except Exception as exc:
+                print(f'lull-tray: failed to send IPC "{command}": {exc}', file=sys.stderr)
 
         self.control_worker.submit(send)
         self.refresh_preferences()
@@ -543,14 +566,22 @@ def main(argv=None) -> int:
         print(f'lull-tray: PyGObject and PyCairo are required ({exc})', file=sys.stderr)
         return 2
     if args.check:
-        center = (height // 2 * width + width // 2) * 4
         layout = tray.variant('(ia{sv}av)', tray.layout(0, -1, []))
+        opaque_count = 0
+        monochrome_ok = True
+        for off in range(0, len(pixels), 4):
+            a, r, g, b = pixels[off], pixels[off + 1], pixels[off + 2], pixels[off + 3]
+            if a > 0:
+                opaque_count += 1
+                if not (r == g == b):
+                    monochrome_ok = False
+                    break
         if ((width, height) != (64, 64) or len(pixels) != width * height * 4
-                or pixels[:4] != bytes(4) or pixels[center:center + 4] != bytes((255, 255, 244, 216))
+                or pixels[:4] != bytes(4) or opaque_count == 0 or not monochrome_ok
                 or not layout.unpack()[2] or len(tray.interfaces.interfaces) != 2):
             print('lull-tray: icon or menu validation failed', file=sys.stderr)
             return 1
-        print(f'lull-tray: OK (backend=gio-sni, icon={width}x{height}, menu_items={len(tray.children[0])})')
+        print(f'lull-tray: OK (backend=gio-sni, icon={width}x{height}, opaque={opaque_count}, menu_items={len(tray.children[0])})')
         return 0
 
     lock = _acquire_instance_lock()

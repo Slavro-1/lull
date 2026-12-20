@@ -237,7 +237,7 @@ def shortcuts_cmd(action: str = 'status') -> int:
                 'Type=Application\n'
                 f'Name={title}\n'
                 f'Exec={exec_cmd}\n'
-                'Icon=preferences-desktop-screensaver\n'
+                'Icon=lull\n'
                 'NoDisplay=true\n'
                 'Categories=Utility;\n'
             )

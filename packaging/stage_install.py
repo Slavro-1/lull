@@ -22,7 +22,28 @@ Icon=lull
 Categories=Graphics;2DGraphics;
 Keywords=screensaver;wallpaper;ambient;shader;opengl;lull;living canvas;soundscape;
 Terminal=false
-StartupWMClass=lull-stage
+StartupWMClass=lull
+Actions=Studio;Saver;Wallpaper;Ambient;Snooze;
+
+[Desktop Action Studio]
+Name=Open Lull Studio
+Exec={prefix}/bin/lull --studio
+
+[Desktop Action Saver]
+Name=Start Screensaver Now
+Exec={prefix}/bin/lull --saver
+
+[Desktop Action Wallpaper]
+Name=Toggle Live Wallpaper
+Exec={prefix}/bin/lull wallpaper toggle
+
+[Desktop Action Ambient]
+Name=Toggle Ambient Soundscape
+Exec={prefix}/bin/lull --ambient --toggle
+
+[Desktop Action Snooze]
+Name=Snooze Auto-Idle (1 hour)
+Exec={prefix}/bin/lull-idle --pause 60
 """
 
 
@@ -70,6 +91,15 @@ def stage(destdir: Path, prefix: str, include_desktop: bool = True, doc_dir: boo
                 base / 'share' / 'icons' / 'hicolor' / 'scalable' / 'apps' / 'lull.svg',
                 0o644,
             )
+
+        symbolic_src = ROOT / 'assets' / 'icons' / 'lull-symbolic.svg'
+        if symbolic_src.is_file():
+            for category in ('apps', 'status'):
+                install_file(
+                    symbolic_src,
+                    base / 'share' / 'icons' / 'hicolor' / 'scalable' / category / 'lull-symbolic.svg',
+                    0o644,
+                )
 
         meta_src = ROOT / 'packaging' / 'io.github.slavro_1.lull.metainfo.xml'
         if meta_src.is_file():

@@ -36,7 +36,28 @@ Icon=lull
 Categories=Graphics;2DGraphics;
 Keywords=screensaver;wallpaper;ambient;shader;opengl;lull;living canvas;soundscape;
 Terminal=false
-StartupWMClass=lull-stage
+StartupWMClass=lull
+Actions=Studio;Saver;Wallpaper;Ambient;Snooze;
+
+[Desktop Action Studio]
+Name=Open Lull Studio
+Exec={prefix}/bin/lull --studio
+
+[Desktop Action Saver]
+Name=Start Screensaver Now
+Exec={prefix}/bin/lull --saver
+
+[Desktop Action Wallpaper]
+Name=Toggle Live Wallpaper
+Exec={prefix}/bin/lull wallpaper toggle
+
+[Desktop Action Ambient]
+Name=Toggle Ambient Soundscape
+Exec={prefix}/bin/lull --ambient --toggle
+
+[Desktop Action Snooze]
+Name=Snooze Auto-Idle (1 hour)
+Exec={prefix}/bin/lull-idle --pause 60
 """
 
 

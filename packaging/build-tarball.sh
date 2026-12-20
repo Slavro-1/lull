@@ -68,18 +68,31 @@ for sub in ('bin', 'lib/lull'):
             mode = 0o755 if (os.access(src, os.X_OK) or sub == 'bin') else 0o644
             plan.append((prefix / rel, src, None, mode))
 
-exec_cmd = quote_desktop_exec(str(prefix / 'bin' / 'lull-config'))
+def rewrite_exec(raw_value: str) -> str:
+    parts = raw_value.strip().split()
+    if not parts:
+        return raw_value
+    exe = Path(parts[0]).name
+    if exe in ('lull', 'lull-config', 'lull-idle', 'lull-tray'):
+        parts[0] = quote_desktop_exec(str(prefix / 'bin' / exe))
+    return ' '.join(parts)
+
 desktop_src = (here / 'share' / 'applications' / 'lull.desktop').read_text(encoding='utf-8')
 desktop_lines = []
 for line in desktop_src.splitlines():
     if line.startswith('Exec='):
-        desktop_lines.append(f'Exec={exec_cmd}')
+        desktop_lines.append('Exec=' + rewrite_exec(line[5:]))
     elif line.startswith('TryExec='):
         desktop_lines.append(f'TryExec={prefix / "bin" / "lull-config"}')
     else:
         desktop_lines.append(line)
 plan.append((xdg_data / 'applications' / 'lull.desktop', None, ('\n'.join(desktop_lines) + '\n').encode('utf-8'), 0o644))
-for rel in ('icons/hicolor/scalable/apps/lull.svg', 'metainfo/io.github.slavro_1.lull.metainfo.xml'):
+for rel in (
+    'icons/hicolor/scalable/apps/lull.svg',
+    'icons/hicolor/scalable/apps/lull-symbolic.svg',
+    'icons/hicolor/scalable/status/lull-symbolic.svg',
+    'metainfo/io.github.slavro_1.lull.metainfo.xml',
+):
     src = here / 'share' / rel
     if src.is_file():
         plan.append((xdg_data / rel, src, None, 0o644))
