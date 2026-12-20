@@ -205,6 +205,7 @@ int run_headless(const AppArgs *a) {
         return 1;
     }
     pipe.output_fbo = egl.out_fbo;
+    pipe.headless_mode = true;
 
     FunHUD *hud = (a->with_gallery || a->with_palette || a->with_placard || a->with_lab || a->clock_set)
                 ? fun_hud_create(a->theme_path, W, H) : NULL;

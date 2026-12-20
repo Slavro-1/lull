@@ -8,10 +8,17 @@ PKGS    := sdl2 gl egl gbm cairo pangocairo libpulse-simple x11 xext xrandr zlib
 INC     := $(shell pkg-config --cflags $(PKGS))
 LIBS    := $(shell pkg-config --libs $(PKGS)) -lm -lpthread -ldl
 
+LIB_PKGS := gl egl cairo pangocairo libpulse-simple zlib json-glib-1.0
+LIB_INC  := $(shell pkg-config --cflags $(LIB_PKGS))
+LIB_LIBS := $(shell pkg-config --libs $(LIB_PKGS)) -lm -lpthread -ldl
+
 TARGET  := bin/lull-stage
+LIB_TARGET := bin/liblull_engine.so
 ASAN_TARGET := bin/lull-stage-asan
 SRCS    := src/main.c src/gl_loader.c src/world.c src/pipeline.c src/hud_core.c src/hud_clocks.c src/hud_gallery.c src/hud_inspector.c src/hud_overlays.c src/config_io.c src/platform_x11.c src/platform_wayland.c src/headless.c src/ipc.c src/audio.c src/system_info.c src/png_io.c
+LIB_SRCS := src/lull_engine.c src/gl_loader.c src/world.c src/pipeline.c src/hud_core.c src/hud_clocks.c src/audio.c src/system_info.c src/png_io.c
 OBJS    := $(SRCS:src/%.c=build/%.o)
+LIB_OBJS := $(LIB_SRCS:src/%.c=build-lib/%.o)
 ASAN_CFLAGS := -std=c11 -O1 -g -fno-omit-frame-pointer -fsanitize=address,undefined -Wall -Wextra -Wno-unused-parameter -Wno-format-truncation -D_POSIX_C_SOURCE=200809L -DGL_GLEXT_PROTOTYPES
 ASAN_OBJS := $(SRCS:src/%.c=build-asan/%.o)
 
@@ -22,11 +29,21 @@ PROTOCOLS := $(LAYER)-protocol.o xdg-shell-protocol.o
 OBJS += $(addprefix build/,$(PROTOCOLS))
 ASAN_OBJS += $(addprefix build-asan/,$(PROTOCOLS))
 
-.PHONY: all sanitize clean
+.PHONY: all lib sanitize clean
 
-all: $(TARGET)
+all: $(TARGET) $(LIB_TARGET)
+
+lib: $(LIB_TARGET)
 
 sanitize: $(ASAN_TARGET)
+
+$(LIB_TARGET): $(LIB_OBJS)
+	@mkdir -p bin
+	$(CC) $(ALL_CFLAGS) -shared -o $@ $(LIB_OBJS) $(LIB_LIBS)
+
+build-lib/%.o: src/%.c src/*.h
+	@mkdir -p build-lib
+	$(CC) $(ALL_CFLAGS) -fPIC -DLULL_ENGINE_LIB $(VERSION_CPPFLAGS) $(LIB_INC) -c $< -o $@
 
 $(TARGET): $(OBJS)
 	@mkdir -p bin
@@ -68,4 +85,4 @@ build-asan/%-protocol.o: build-asan/%-protocol.c
 	$(CC) $(ASAN_CFLAGS) $(INC) -I$(@D) -c $< -o $@
 
 clean:
-	rm -rf build build-asan bin
+	rm -rf build build-lib build-asan bin

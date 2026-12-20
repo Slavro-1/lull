@@ -7,6 +7,13 @@ lull_app/__init__.py	lib/lull/lull_app/__init__.py
 lull_app/ambilight.py	lib/lull/lull_app/ambilight.py
 lull_app/config_store.py	lib/lull/lull_app/config_store.py
 lull_app/diagnostics.py	lib/lull/lull_app/diagnostics.py
+lull_app/gtk_studio/__init__.py	lib/lull/lull_app/gtk_studio/__init__.py
+lull_app/gtk_studio/app.py	lib/lull/lull_app/gtk_studio/app.py
+lull_app/gtk_studio/engine_bridge.py	lib/lull/lull_app/gtk_studio/engine_bridge.py
+lull_app/gtk_studio/moods.py	lib/lull/lull_app/gtk_studio/moods.py
+lull_app/gtk_studio/preferences.py	lib/lull/lull_app/gtk_studio/preferences.py
+lull_app/gtk_studio/sheets.py	lib/lull/lull_app/gtk_studio/sheets.py
+lull_app/gtk_studio/style.css	lib/lull/lull_app/gtk_studio/style.css
 lull_app/hardware.py	lib/lull/lull_app/hardware.py
 lull_app/idle/__init__.py	lib/lull/lull_app/idle/__init__.py
 lull_app/idle/runtime.py	lib/lull/lull_app/idle/runtime.py
@@ -22,6 +29,7 @@ lull_app/version.py	lib/lull/lull_app/version.py
 assets/icons/lull.svg	share/icons/hicolor/scalable/apps/lull.svg
 assets/icons/lull-symbolic.svg	share/icons/hicolor/scalable/apps/lull-symbolic.svg
 engine/bin/lull-stage	lib/lull/engine/bin/lull-stage
+engine/bin/liblull_engine.so	lib/lull/engine/bin/liblull_engine.so
 engine/ui_theme.toml	lib/lull/engine/ui_theme.toml
 engine/shaders/common.glsl	lib/lull/engine/shaders/common.glsl
 engine/shaders/composite.frag	lib/lull/engine/shaders/composite.frag

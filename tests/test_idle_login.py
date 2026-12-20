@@ -61,11 +61,14 @@ class LoginTests(unittest.TestCase):
             shutil.copy2(ROOT / name, src)
         for name in ('lull_app', 'installer', 'engine', 'worlds', 'assets', 'packaging'):
             shutil.copytree(ROOT / name, src / name, ignore=shutil.ignore_patterns('__pycache__', 'build', 'bin'))
-        # Supply an ELF fixture without requiring a native build in this test.
+        # Supply ELF fixtures without requiring a native build in this test.
         stage = src / 'engine/bin/lull-stage'
         stage.parent.mkdir(exist_ok=True)
         stage.write_bytes(b'\x7fELFfixture')
         stage.chmod(0o755)
+        eng_lib = src / 'engine/bin/liblull_engine.so'
+        eng_lib.write_bytes(b'\x7fELFfixture')
+        eng_lib.chmod(0o755)
         script(self.bin / 'make', 'exit 0')
         (src / 'installer/dependencies.sh').write_text('installer_distro() { :; }; check_dependencies() { :; }')
         helper = (ROOT / 'installer/install_files.py').read_text().replace('/usr/local', prefix)

@@ -1,8 +1,9 @@
 """Unified studio configuration store and Unix IPC client for Lull."""
 from __future__ import annotations
 
-from contextlib import suppress
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass
+import fcntl
 import json
 import math
 import os
@@ -266,44 +267,58 @@ def load_studio_settings(path: Path | None = None) -> dict:
     return result
 
 
+@contextmanager
+def _config_lock(target: Path):
+    """Advisory lock matching engine/src/config_io.c so concurrent writers never clobber edits."""
+    target.parent.mkdir(parents=True, exist_ok=True)
+    lock_path = target.parent / '.studio.toml.lock'
+    with lock_path.open('a') as lock_file:
+        fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
+
+
 def save_studio_settings(cfg: dict, path: Path | None = None) -> Path:
     """Atomically save recognized studio settings while preserving [studio] and [worlds.*] tables."""
     target = Path(path) if path is not None else studio_config_path()
-    current = load_studio_settings(target)
-    for key, value in cfg.items():
-        if key in DEFAULT_STUDIO_SETTINGS and key != 'version':
-            current[key] = value
-    current['version'] = DEFAULT_STUDIO_SETTINGS['version']
-    _normalize_studio_choices(current)
+    with _config_lock(target):
+        current = load_studio_settings(target)
+        for key, value in cfg.items():
+            if key in DEFAULT_STUDIO_SETTINGS and key != 'version':
+                current[key] = value
+        current['version'] = DEFAULT_STUDIO_SETTINGS['version']
+        _normalize_studio_choices(current)
 
-    preserved_top = []
-    preserved_sections = []
-    if target.is_file():
-        try:
-            in_section = False
-            for line in target.read_text(encoding='utf-8').splitlines():
-                if not in_section and _SECTION_RE.match(line):
-                    in_section = True
-                if in_section:
-                    preserved_sections.append(line)
-                    continue
-                match = _TOP_KEY_RE.match(line)
-                if match and match.group(1) in DEFAULT_STUDIO_SETTINGS:
-                    continue
-                preserved_top.append(line)
-        except OSError:
-            preserved_top = []
-            preserved_sections = []
+        preserved_top = []
+        preserved_sections = []
+        if target.is_file():
+            try:
+                in_section = False
+                for line in target.read_text(encoding='utf-8').splitlines():
+                    if not in_section and _SECTION_RE.match(line):
+                        in_section = True
+                    if in_section:
+                        preserved_sections.append(line)
+                        continue
+                    match = _TOP_KEY_RE.match(line)
+                    if match and match.group(1) in DEFAULT_STUDIO_SETTINGS:
+                        continue
+                    preserved_top.append(line)
+            except OSError:
+                preserved_top = []
+                preserved_sections = []
 
-    out_lines = [f'{key} = {_format_toml_value(current[key])}' for key in DEFAULT_STUDIO_SETTINGS]
-    out_lines.extend(preserved_top)
-    if preserved_sections:
-        if out_lines and out_lines[-1] != '':
-            out_lines.append('')
-        out_lines.extend(preserved_sections)
+        out_lines = [f'{key} = {_format_toml_value(current[key])}' for key in DEFAULT_STUDIO_SETTINGS]
+        out_lines.extend(preserved_top)
+        if preserved_sections:
+            if out_lines and out_lines[-1] != '':
+                out_lines.append('')
+            out_lines.extend(preserved_sections)
 
-    payload = ('\n'.join(out_lines).rstrip() + '\n').encode('utf-8')
-    atomic_write(target, payload)
+        payload = ('\n'.join(out_lines).rstrip() + '\n').encode('utf-8')
+        atomic_write(target, payload)
     return target
 
 
@@ -313,15 +328,16 @@ def reset_studio_settings(path: Path | None = None) -> Path:
     Never touches ~/.config/lull/worlds/.
     """
     target = Path(path) if path is not None else studio_config_path()
-    defaults = dict(DEFAULT_STUDIO_SETTINGS, onboarding_completed=True)
-    payload = ''.join(
-        f'{key} = {_format_toml_value(value)}\n'
-        for key, value in defaults.items()
-    ).encode('utf-8')
-    atomic_write(target, payload)
-    world_params = target.parent / 'world_params.toml'
-    with suppress(OSError):
-        world_params.unlink(missing_ok=True)
+    with _config_lock(target):
+        defaults = dict(DEFAULT_STUDIO_SETTINGS, onboarding_completed=True)
+        payload = ''.join(
+            f'{key} = {_format_toml_value(value)}\n'
+            for key, value in defaults.items()
+        ).encode('utf-8')
+        atomic_write(target, payload)
+        world_params = target.parent / 'world_params.toml'
+        with suppress(OSError):
+            world_params.unlink(missing_ok=True)
     return target
 
 

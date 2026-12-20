@@ -38,6 +38,8 @@ Requires:       libXext
 Requires:       libXrandr
 Requires:       wayland
 Requires:       json-glib
+Requires:       gtk4
+Requires:       libadwaita
 Requires:       glib2
 Requires:       zlib
 Requires:       python3 >= 3.11

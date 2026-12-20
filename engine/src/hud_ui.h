@@ -2,7 +2,9 @@
 #define FUN_HUD_UI_H
 
 #include <stdbool.h>
+#ifndef LULL_ENGINE_LIB
 #include <SDL2/SDL.h>
+#endif
 #include "pipeline.h"
 #include "world.h"
 #include "audio.h"
@@ -196,11 +198,13 @@ void fun_hud_mark_dirty(FunHUD *hud);
 bool fun_hud_needs_glass_blur(const FunHUD *hud, const FunStudioControls *ctrl,
                               const FunLiveState *sys, const FunWorldGPU *gpu);
 
+#ifndef LULL_ENGINE_LIB
 /* Handle SDL mouse/wheel/keyboard events when gallery, command palette, or HUD is interactive.
    Returns selected world index >= 0 if user picked a world, or -1 otherwise. */
 int  fun_hud_handle_event(FunHUD *hud, const SDL_Event *ev, FunWorldCatalog *cat,
                           int current_world, FunStudioControls *ctrl,
                           bool *out_controls_changed);
+#endif
 
 /* Update animations & render calm HUD + frosted-glass Gallery/Inspector/Command Palette onto framebuffer 0. */
 void fun_hud_render(FunHUD *hud, FunPipeline *pipe, FunWorldCatalog *cat,

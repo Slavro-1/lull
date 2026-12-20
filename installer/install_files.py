@@ -279,7 +279,11 @@ def layout(fs, system, installing):
         targets = {}
         for src, destination in SOURCES.items():
             path = PREFIX / destination
-            executable = destination.startswith('bin/') or destination.endswith('/lull-stage')
+            executable = (
+                destination.startswith('bin/')
+                or destination.endswith('/lull-stage')
+                or destination.endswith('.so')
+            )
             content = None
             if installing:
                 _, content = fs.inspect(ROOT / src, read=True, limit=None)
@@ -436,7 +440,7 @@ def validate_sources():
             tomllib.loads(data.decode('utf-8'))
         elif name.endswith('.json'):
             json.loads(data.decode('utf-8'))
-        elif name.endswith('/lull-stage'):
+        elif name.endswith('/lull-stage') or name.endswith('.so'):
             if not data.startswith(b'\x7fELF'):
                 raise ValueError(f'Expected compiled ELF binary at {name}')
         else:

@@ -854,6 +854,46 @@ def _run_stage(args, *, live):
             _stop_child(bridge)
 
 
+def _try_launch_gtk_studio(args: list[str]) -> int | None:
+    """Launch the Canvas-First GTK4 + libadwaita Studio when runtime bindings & liblull_engine.so exist."""
+    try:
+        from .gtk_studio import ensure_gl_env, run_studio
+        from .gtk_studio.engine_bridge import find_engine_library
+
+        find_engine_library(ROOT)
+        ensure_gl_env()
+        import gi
+
+        gi.require_version('Gtk', '4.0')
+        gi.require_version('Adw', '1')
+    except Exception as exc:
+        print(f'Lull: GTK4 Studio unavailable ({exc}); falling back to legacy SDL2 stage.', file=sys.stderr)
+        return None
+
+    initial_world = ''
+    show_tour: bool | None = None
+    i = 0
+    while i < len(args):
+        tok = args[i]
+        if tok == '--world' and i + 1 < len(args):
+            initial_world = args[i + 1]
+            i += 2
+            continue
+        if tok.startswith('--world='):
+            initial_world = tok.split('=', 1)[1]
+        elif tok == '--tour':
+            show_tour = True
+        elif tok == '--no-tour':
+            show_tour = False
+        i += 1
+
+    worlds_dir = ROOT / 'worlds'
+    ensure_studio_settings()
+    ensure_world_plates(worlds_dir, initial_world or 'rainroom', progress=False)
+    _spawn_cache_warmer(worlds_dir)
+    return run_studio(args, initial_world=initial_world, show_tour=show_tour)
+
+
 def launch_stage(args):
     """Launch the stage with a live bridge for the lifetime of this session."""
     return _run_stage(list(args), live=True)
@@ -1579,7 +1619,17 @@ def main(argv=None):
         existing = _try_single_instance(args)
         if existing is not None:
             return existing
-        return launch_stage(args)
+        if (
+            '--studio' in args
+            and '--legacy-studio' not in args
+            and '--saver' not in args
+            and '--headless-capture' not in args
+            and '--gen-thumbs' not in args
+        ):
+            rc = _try_launch_gtk_studio(args)
+            if rc is not None:
+                return rc
+        return launch_stage([a for a in args if a != '--legacy-studio'])
     except (OSError, ValueError, RuntimeError, subprocess.CalledProcessError) as exc:
         print(f'lull: {exc}', file=sys.stderr)
         return 1

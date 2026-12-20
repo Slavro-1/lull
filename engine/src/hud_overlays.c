@@ -675,12 +675,12 @@ void fun_hud_render(FunHUD *hud, FunPipeline *pipe, FunWorldCatalog *cat, int cu
         if (overlay_quiet) hud->first_run_hint_timer = 0.0f;
         else hud->first_run_hint_timer = fmaxf(0.0f, hud->first_run_hint_timer - (float)dt);
     }
-    float hint_alpha = (!overlay_quiet && !pipe->output_fbo && hud->first_run_hint_timer > 0.0f)
+    float hint_alpha = (!overlay_quiet && !pipe->headless_mode && hud->first_run_hint_timer > 0.0f)
                      ? fminf(1.0f, hud->first_run_hint_timer / 1.2f)
                      : 0.0f;
 
     hud->chrome_idle_sec += (float)dt;
-    float target_c = (!hud->gallery_open && !ctrl->zen_mode && !help_active && !tour_active && hud->chrome_idle_sec < 5.0f && !pipe->output_fbo) ? 1.0f : 0.0f;
+    float target_c = (!hud->gallery_open && !ctrl->zen_mode && !help_active && !tour_active && hud->chrome_idle_sec < 5.0f && !pipe->headless_mode) ? 1.0f : 0.0f;
     hud->chrome_anim += (target_c - hud->chrome_anim) * fminf(1.0f, (float)dt * 8.0f);
     if (fabsf(target_c - hud->chrome_anim) < 0.002f) hud->chrome_anim = target_c;
 
@@ -696,7 +696,7 @@ void fun_hud_render(FunHUD *hud, FunPipeline *pipe, FunWorldCatalog *cat, int cu
                           (ctrl->media_mode == FUN_MEDIA_ALWAYS ||
                            (ctrl->media_mode == FUN_MEDIA_PLAYING && (sys->media_playing || hud->media_pause_sec < 5.0f)));
     float target_m = media_eligible ? 1.0f : 0.0f;
-    if (pipe->output_fbo) hud->media_vis_anim = target_m;
+    if (pipe->headless_mode) hud->media_vis_anim = target_m;
     else {
         hud->media_vis_anim += (target_m - hud->media_vis_anim) * fminf(1.0f, (float)dt * 7.0f);
         if (fabsf(target_m - hud->media_vis_anim) < 0.002f) hud->media_vis_anim = target_m;
@@ -731,7 +731,7 @@ void fun_hud_render(FunHUD *hud, FunPipeline *pipe, FunWorldCatalog *cat, int cu
 
     /* Low-frequency (~2-3 Hz) luminance probe behind clock & media pill (only marks dirty if ink shifts!) */
     if ((clock_visible || media_eligible) &&
-        (hud->luma_sample_frame == 0 || pipe->frame_index - hud->luma_sample_frame >= 30 || pipe->output_fbo)) {
+        (hud->luma_sample_frame == 0 || pipe->frame_index - hud->luma_sample_frame >= 30 || pipe->headless_mode)) {
         float prev_clk_dk = hud->clock_dark_ink;
         float prev_med_dk = hud->media_dark_ink;
         if (clock_visible) {
@@ -768,16 +768,18 @@ void fun_hud_render(FunHUD *hud, FunPipeline *pipe, FunWorldCatalog *cat, int cu
             float target_dk = (luma > 0.54f) ? 1.0f : (luma < 0.42f ? 0.0f : (luma - 0.42f) / 0.12f);
             bool prev_lc = hud->clock_low_contrast;
             hud->clock_low_contrast = (range > 0.24f) || (luma >= 0.30f && luma <= 0.68f);
-            if (hud->luma_sample_frame == 0 || pipe->output_fbo) hud->clock_dark_ink = target_dk;
+            if (hud->luma_sample_frame == 0 || pipe->headless_mode) hud->clock_dark_ink = target_dk;
             else hud->clock_dark_ink += (target_dk - hud->clock_dark_ink) * 0.35f;
             if (prev_lc != hud->clock_low_contrast) hud->dirty = true;
         }
         if (media_eligible) {
             float mlx = (clock_visible && clk_zone == FUN_CLOCK_BOTTOM_LEFT) ? 0.86f : 0.14f;
             float mluma = fun_pipeline_sample_luma(pipe, mlx, 0.90f);
-            float mtarget = (mluma > 0.56f) ? 1.0f : (mluma < 0.44f ? 0.0f : (mluma - 0.44f) / 0.12f);
-            if (hud->luma_sample_frame == 0 || pipe->output_fbo) hud->media_dark_ink = mtarget;
-            else hud->media_dark_ink += (mtarget - hud->media_dark_ink) * 0.35f;
+            /* Binary hysteresis between two contrast-safe palettes (never mid-tone grey-on-beige mud). */
+            float mtarget = hud->media_dark_ink >= 0.5f
+                          ? (mluma < 0.52f ? 0.0f : 1.0f)
+                          : (mluma > 0.64f ? 1.0f : 0.0f);
+            hud->media_dark_ink = mtarget;
         }
         hud->luma_sample_frame = pipe->frame_index ? pipe->frame_index : 1;
         if (fabsf(hud->clock_dark_ink - prev_clk_dk) > 0.005f ||
@@ -816,7 +818,7 @@ void fun_hud_render(FunHUD *hud, FunPipeline *pipe, FunWorldCatalog *cat, int cu
     float panel_x = roundf(show_lab ? W - margin_x - panel_w : (W - panel_w)/2);
     float panel_y = roundf(show_lab ? (H - panel_h)/2 : fmaxf(margin_y, H - panel_h - 104*s));
 
-    if (pipe->output_fbo && hud->last_frame == pipe->frame_index) {
+    if (pipe->headless_mode && hud->last_frame == pipe->frame_index) {
         glBlitNamedFramebuffer(pipe->ldr_fbo, pipe->output_fbo, 0, 0, W, H, 0, 0, W, H, GL_COLOR_BUFFER_BIT,
                                GL_NEAREST);
     }
@@ -890,7 +892,7 @@ void fun_hud_render(FunHUD *hud, FunPipeline *pipe, FunWorldCatalog *cat, int cu
     float snooze_alpha = (1.0f - fmaxf(g, hud->tour_anim) * 2.0f) * hud_vis;
     bool show_snooze_pill = (snooze_min != 0) && !ctrl->zen_mode && !hud->gallery_open &&
                             !help_active && !tour_active && !hud->palette_open &&
-                            !pipe->output_fbo && snooze_alpha > 0.02f;
+                            !pipe->headless_mode && snooze_alpha > 0.02f;
     float sn_w = fmaxf(124.0f, 138.0f * s), sn_h = fmaxf(30.0f, 34.0f * s);
     float sn_x = W - sn_w - fmaxf(18.0f, 32.0f * s) + drift_x;
     float sn_y = fmaxf(18.0f, 28.0f * s) + drift_y;
@@ -1063,7 +1065,7 @@ void fun_hud_render(FunHUD *hud, FunPipeline *pipe, FunWorldCatalog *cat, int cu
         hud->telemetry_elapsed = 0;
         hud->telemetry_world = current_world;
         hud->telemetry_gpu_ms = pipe->last_gpu_ms;
-        if (show_placard && pipe->output_fbo && pipe->timer_primed && hud->telemetry_gpu_ms <= 0) {
+        if (show_placard && pipe->headless_mode && pipe->timer_primed && hud->telemetry_gpu_ms <= 0) {
             hud->telemetry_gpu_ms = fun_pipeline_finish_gpu_ms(pipe);
         }
     }

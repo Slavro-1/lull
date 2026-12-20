@@ -106,7 +106,8 @@ typedef struct FunPipeline {
     GLuint prev_blur_fbo;
     GLuint ldr_tex;
     GLuint ldr_fbo;
-    GLuint output_fbo;       /* 0 for window backbuffer, or offscreen RGBA8 FBO in headless EGL */
+    GLuint output_fbo;       /* 0 for window backbuffer, or offscreen/toolkit RGBA8 FBO */
+    bool   headless_mode;    /* true ONLY in offscreen headless capture/export (decoupled from output_fbo != 0) */
 
     /* 6-level Dual-Kawase HDR Bloom pyramid */
     GLuint bloom_tex[FUN_BLOOM_LEVELS];

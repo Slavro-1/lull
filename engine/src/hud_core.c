@@ -187,7 +187,9 @@ void fun_hud_set_gallery_open(FunHUD *hud, bool open) {
         hud->first_run_hint_timer = 0.0f;
         hud->thumb_retry_timer = 0.0f;
         hud->focus_zone = (hud->width < 1020 && hud->compact_pane == 1) ? ZONE_INSPECTOR : ZONE_GRID;
+#ifndef LULL_ENGINE_LIB
         SDL_StopTextInput();
+#endif
     } else {
         hud->dragging_slider = -1;
         hud->keyboard_active = false;
@@ -209,9 +211,13 @@ void fun_hud_set_palette_open(FunHUD *hud, bool open) {
         hud->tour_open = false;
         hud->first_run_hint_timer = 0.0f;
         fun_hud_set_gallery_open(hud, false);
+#ifndef LULL_ENGINE_LIB
         SDL_StartTextInput();
+#endif
     } else {
+#ifndef LULL_ENGINE_LIB
         SDL_StopTextInput();
+#endif
     }
     hud->dirty = true;
 }
@@ -227,7 +233,9 @@ void fun_hud_set_help_open(FunHUD *hud, bool open) {
         hud->first_run_hint_timer = 0.0f;
         hud->palette_open = false;
         hud->tour_open = false;
+#ifndef LULL_ENGINE_LIB
         SDL_StopTextInput();
+#endif
     }
     hud->dirty = true;
 }
@@ -246,7 +254,9 @@ void fun_hud_set_tour_open(FunHUD *hud, bool open) {
         hud->help_open = false;
         hud->gallery_open = false;
         hud->dragging_slider = -1;
+#ifndef LULL_ENGINE_LIB
         SDL_StopTextInput();
+#endif
     }
     hud->dirty = true;
 }
@@ -515,6 +525,7 @@ void hud_add_hit(FunHUD *hud, float x, float y, float w, float h, int kind, int 
     hud->hits[hud->hit_count++] = (RectHit){x, y, w, h, kind, arg};
 }
 
+#ifndef LULL_ENGINE_LIB
 int fun_hud_handle_event(FunHUD *hud, const SDL_Event *ev, FunWorldCatalog *cat, int current_world,
                          FunStudioControls *ctrl, bool *out_controls_changed) {
     if (!hud || !ev) return -1;
@@ -966,6 +977,7 @@ int fun_hud_handle_event(FunHUD *hud, const SDL_Event *ev, FunWorldCatalog *cat,
     }
     return -1;
 }
+#endif /* LULL_ENGINE_LIB */
 
 void hud_ink(cairo_t *cr, const float col[4], double alpha) {
     cairo_set_source_rgba(cr, col[0], col[1], col[2], col[3] * alpha);

@@ -232,15 +232,19 @@ void hud_build_palette_matches(FunHUD *hud, const FunWorldCatalog *cat);
 int hud_gallery_category_count(void);
 void hud_gallery(FunHUD *hud, FunPipeline *pipe, FunWorldCatalog *cat, int current, float x, float y, float w,
                     float h);
+#ifndef LULL_ENGINE_LIB
 int hud_gallery_key(FunHUD *hud, SDL_Keycode key, FunWorldCatalog *cat, bool *out_controls_changed);
+#endif
 void hud_select_playlist(FunStudioControls *ctrl, int index);
 void hud_apply_slider(int id, float t, FunStudioControls *ctrl, FunWorldMeta *wm);
 int hud_target_at(const FunHUD *hud);
 void hud_leave_list(FunHUD *hud);
 bool hud_activate(FunHUD *hud, Target t, FunStudioControls *c, FunWorldMeta *wm,
                      const FunWorldCatalog *cat);
+#ifndef LULL_ENGINE_LIB
 bool hud_inspector_key(FunHUD *hud, SDL_Keycode key, FunStudioControls *c,
                           FunWorldMeta *wm, const FunWorldCatalog *cat);
+#endif
 bool hud_drag_lab_slider(FunHUD *hud, FunStudioControls *ctrl, float x);
 void hud_drag_bar(FunHUD *hud);
 float hud_take(Inspector *p, float height);

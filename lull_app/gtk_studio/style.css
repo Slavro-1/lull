@@ -1,0 +1,281 @@
+/* Lull — Obsidian Canvas-First GTK4 + libadwaita theme */
+
+window.lull-window {
+    background-color: #08090d;
+    color: rgba(252, 249, 240, 0.96);
+}
+
+/* Restraint: Floating canvas dock — disappears completely when idle */
+.lull-dock {
+    background-color: rgba(11, 13, 19, 0.84);
+    border: 1px solid rgba(255, 247, 232, 0.16);
+    border-radius: 999px;
+    padding: 5px 8px;
+    box-shadow: 0 12px 34px rgba(0, 0, 0, 0.50);
+}
+
+.lull-dock-btn {
+    border-radius: 999px;
+    padding: 7px 14px;
+    min-height: 30px;
+    font-weight: 500;
+    font-size: 13px;
+    color: rgba(252, 249, 240, 0.86);
+    background-color: transparent;
+    transition: background-color 140ms ease, color 140ms ease;
+}
+
+.lull-dock-btn:hover {
+    background-color: rgba(255, 248, 235, 0.10);
+    color: rgba(255, 252, 246, 0.99);
+}
+
+.lull-dock-btn.active {
+    background-color: rgba(251, 215, 163, 0.20);
+    color: #fbd7a3;
+}
+
+.lull-dock-icon-btn {
+    border-radius: 999px;
+    min-width: 34px;
+    min-height: 34px;
+    padding: 0;
+    color: rgba(252, 249, 240, 0.82);
+}
+
+.lull-dock-icon-btn:hover {
+    background-color: rgba(255, 248, 235, 0.10);
+    color: #fffcf5;
+}
+
+.lull-dock-sep {
+    background-color: rgba(255, 247, 232, 0.14);
+    min-width: 1px;
+    margin: 6px 4px;
+}
+
+/* Quiet top-left world whisper (shown only when dock is awake) */
+.lull-whisper {
+    background-color: rgba(11, 13, 19, 0.72);
+    border: 1px solid rgba(255, 247, 232, 0.12);
+    border-radius: 999px;
+    padding: 6px 14px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+}
+
+.lull-whisper-title {
+    font-weight: 600;
+    font-size: 13px;
+    color: rgba(255, 252, 246, 0.96);
+}
+
+.lull-whisper-sub {
+    font-size: 12px;
+    color: rgba(226, 229, 238, 0.72);
+}
+
+/* Snooze & Focus status pills (WCAG-safe dark amber obsidian) */
+.lull-status-pill {
+    background-color: rgba(34, 24, 11, 0.88);
+    border: 1px solid rgba(251, 215, 163, 0.38);
+    border-radius: 999px;
+    padding: 5px 13px;
+    font-size: 12px;
+    font-weight: 600;
+    color: #fbd7a3;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.42);
+}
+
+.lull-status-pill:hover {
+    background-color: rgba(48, 34, 15, 0.94);
+}
+
+/* Guaranteed-contrast Media Now-Playing Pill (no mid-tone mud) */
+.lull-media-pill {
+    background-color: rgba(12, 14, 20, 0.86);
+    border: 1px solid rgba(255, 248, 235, 0.15);
+    border-radius: 18px;
+    padding: 10px 14px;
+    box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45);
+}
+
+.lull-media-title {
+    font-weight: 600;
+    font-size: 13px;
+    color: rgba(255, 252, 246, 0.97);
+}
+
+.lull-media-artist {
+    font-size: 12px;
+    color: rgba(218, 222, 232, 0.78);
+}
+
+/* Calm bottom-sheet World Browser (leaves upper half of live canvas breathing!) */
+.lull-world-sheet {
+    background-color: rgba(11, 13, 19, 0.90);
+    border-top: 1px solid rgba(255, 247, 232, 0.16);
+    border-left: 1px solid rgba(255, 247, 232, 0.10);
+    border-right: 1px solid rgba(255, 247, 232, 0.10);
+    border-radius: 22px 22px 0 0;
+    padding: 16px 20px 18px 20px;
+    box-shadow: 0 -16px 48px rgba(0, 0, 0, 0.56);
+}
+
+.lull-mood-chip {
+    border-radius: 999px;
+    padding: 5px 13px;
+    min-height: 28px;
+    font-size: 12.5px;
+    font-weight: 500;
+    background-color: rgba(255, 250, 242, 0.06);
+    border: 1px solid rgba(255, 250, 242, 0.10);
+    color: rgba(235, 238, 246, 0.84);
+}
+
+.lull-mood-chip:hover {
+    background-color: rgba(255, 250, 242, 0.12);
+    color: #fffcf6;
+}
+
+.lull-mood-chip.active {
+    background-color: #fbd7a3;
+    border-color: #fbd7a3;
+    color: #141210;
+    font-weight: 600;
+}
+
+/* Clean World Card — art + title + quiet subtitle, ZERO dev telemetry badges */
+.lull-world-card {
+    border-radius: 14px;
+    background-color: rgba(19, 22, 30, 0.85);
+    border: 1.5px solid rgba(255, 248, 235, 0.10);
+    padding: 0;
+    transition: border-color 140ms ease, background-color 140ms ease;
+}
+
+.lull-world-card:hover {
+    border-color: rgba(255, 248, 235, 0.30);
+}
+
+.lull-world-card.active {
+    border-color: #fbd7a3;
+    box-shadow: 0 0 0 1px rgba(251, 215, 163, 0.45);
+}
+
+.lull-world-card-caption {
+    background: linear-gradient(to top, rgba(9, 10, 14, 0.92) 0%, rgba(9, 10, 14, 0.65) 55%, rgba(9, 10, 14, 0.0) 100%);
+    padding: 20px 12px 10px 12px;
+    border-radius: 0 0 12px 12px;
+}
+
+.lull-world-card-title {
+    font-weight: 600;
+    font-size: 13.5px;
+    color: #fffcf6;
+}
+
+.lull-world-card-sub {
+    font-size: 11.5px;
+    color: rgba(232, 235, 244, 0.78);
+}
+
+.lull-star-btn {
+    border-radius: 999px;
+    min-width: 28px;
+    min-height: 28px;
+    padding: 0;
+    background-color: rgba(11, 13, 19, 0.68);
+    border: 1px solid rgba(255, 248, 235, 0.14);
+    color: rgba(255, 250, 240, 0.72);
+}
+
+.lull-star-btn:hover {
+    background-color: rgba(11, 13, 19, 0.88);
+    color: #fbd7a3;
+}
+
+.lull-star-btn.starred {
+    color: #fbd7a3;
+    border-color: rgba(251, 215, 163, 0.45);
+}
+
+/* Focused Side Sheets (Sound / Look / World Lab) — leaves 70%+ of canvas live */
+.lull-side-sheet {
+    background-color: rgba(12, 14, 20, 0.90);
+    border: 1px solid rgba(255, 247, 232, 0.15);
+    border-radius: 20px;
+    padding: 16px 18px;
+    box-shadow: 0 18px 48px rgba(0, 0, 0, 0.56);
+}
+
+.lull-sheet-title {
+    font-weight: 600;
+    font-size: 16px;
+    color: #fffcf6;
+}
+
+.lull-section-label {
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    color: rgba(251, 215, 163, 0.82);
+}
+
+.lull-muted {
+    font-size: 12px;
+    color: rgba(215, 219, 230, 0.74);
+}
+
+.lull-sound-row {
+    border-radius: 10px;
+    padding: 7px 10px;
+}
+
+.lull-sound-row:hover {
+    background-color: rgba(255, 248, 235, 0.07);
+}
+
+.lull-sound-row.active {
+    background-color: rgba(251, 215, 163, 0.16);
+}
+
+.lull-accent-pill {
+    background-color: #fbd7a3;
+    color: #141210;
+    font-weight: 600;
+    border-radius: 999px;
+    padding: 6px 14px;
+}
+
+.lull-accent-pill:hover {
+    background-color: #ffe2b8;
+}
+
+.lull-welcome-pill {
+    background-color: rgba(12, 14, 20, 0.88);
+    border: 1px solid rgba(251, 215, 163, 0.30);
+    border-radius: 18px;
+    padding: 12px 18px;
+    box-shadow: 0 14px 36px rgba(0, 0, 0, 0.50);
+}
+
+/* Warm champagne slider highlight */
+scale trough highlight {
+    background-color: #fbd7a3;
+}
+
+switch:checked {
+    background-color: #fbd7a3;
+}
+
+.lull-search-entry {
+    border-radius: 999px;
+    background-color: rgba(255, 250, 242, 0.07);
+    border: 1px solid rgba(255, 250, 242, 0.12);
+    color: #fffcf6;
+}
+
+.lull-mono {
+    font-family: "JetBrains Mono", monospace;
+    font-size: 12px;
+}
