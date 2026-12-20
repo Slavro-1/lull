@@ -164,7 +164,7 @@ void main() {
         vec3 stucco = mix(reveal,wall,mask(d,width));
         stucco += dye*.26*exp(-abs(d)*290.)*(.26+sun+facing);
         stucco *= grain*(.63+.37*smoothstep(-.01,.12,p.y/scale));
-        if (i == 0) stucco = wallDial(stucco, p, width, dye, shade, sun, sky, beam);
+        if (i == 0 && u_BuiltinClock > .5) stucco = wallDial(stucco, p, width, dye, shade, sun, sky, beam);
         stucco += vec3(.17,.21,.16)*bounce*(.22+.75*sky);
         // Inset waterline courses with a narrow bullnose catching the light.
         float course = p.y/scale;

@@ -128,7 +128,7 @@ bool hud_activate(FunHUD *hud, Target t, FunStudioControls *c, FunWorldMeta *wm,
                 c->sound_layer2 = layer2_presets[arg];
             }
             break;
-        case CLOCK: c->show_clock = !c->show_clock; break;
+        case CLOCK: c->clock_mode = (FunClockMode)arg; c->show_clock = arg != FUN_CLOCK_MODE_OFF; break;
         case PICK_FACE: c->clock_style = arg; c->show_clock = true; break;
         case PICK_POSITION: c->clock_pos = arg; break;
         case FORMAT: c->clock_24h = arg; break;
@@ -743,14 +743,16 @@ static void look_page(Inspector *p, const FunWorldMeta *world, const FunStudioCo
 
     /* 1. Timepiece */
     hud_section(p, "Timepiece", true);
-    hud_toggle(p, "Show clock", NULL, CLOCK, c->show_clock);
-    bool automatic = c->clock_style == FUN_CLOCK_STYLE_SIGNATURE;
-    picker(p, PICK_FACE, automatic ? "Auto  ·  Follow world" : "Manual",
-           automatic ? spec.label : hud_clock_style_label(c->clock_style), sys);
-    if (c->show_clock) {
+    options(p, "Clock", CLOCK, c->clock_mode, (Choice[]){{"Built-in",0,NULL},{"Classic",1,NULL},{"Off",2,NULL}}, 3);
+    if (c->clock_mode == FUN_CLOCK_MODE_CLASSIC) {
+        bool automatic = c->clock_style == FUN_CLOCK_STYLE_SIGNATURE;
+        picker(p, PICK_FACE, automatic ? "Auto  ·  Follow world" : "Manual",
+               automatic ? spec.label : hud_clock_style_label(c->clock_style), sys);
         const char *position = c->clock_pos == FUN_CLOCK_POS_AUTO && world && world->clock_zone == FUN_CLOCK_DIEGETIC
-                             ? "Auto  ·  In scene" : positions[c->clock_pos];
+                             ? "Auto  ·  Top left" : positions[c->clock_pos];
         picker(p, PICK_POSITION, "Position", position, sys);
+    }
+    if (c->show_clock) {
         options(p, "Time format", FORMAT, c->clock_24h, (Choice[]){{"12-hour",0,NULL},{"24-hour",1,NULL}}, 2);
         hud_toggle(p, "Subtle clock", "Reduce opacity to 65%", SUBTLE, c->clock_subtle);
     }

@@ -250,7 +250,7 @@ void main() {
     vec2 large = vec2(3.43,4.44);
     float pool = .55*gauss(length(q-small)*.48)+gauss(length(q-large)*.36);
     c += vec3(.32,.117,.028)*power*pool;
-    c = wallClock(c,q,aa,day,sun,power,plaster);
+    if (u_BuiltinClock > .5) c = wallClock(c,q,aa,day,sun,power,plaster);
     c = lamp(c,q,small,vec2(.82,1.78),power*.86,.019*sin(.39*t)*wind,aa,1.);
     c = lamp(c,q,large,vec2(2.13,1.64),power,.026*sin(.31*t+1.)*wind,aa,0.);
     c = pottery(c,q,t*.29*wind,aa,power);

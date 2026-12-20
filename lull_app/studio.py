@@ -769,6 +769,7 @@ def _run_stage(args, *, live):
         '--minutes', str(settings['minutes']),
         '--order', order, '--lat', str(settings['lat']), '--lon', str(settings['lon']),
         '--clock-style', str(settings['clock_style']),
+        '--clock-mode', settings['clock_mode'],
         '--clock-pos', str(settings['clock_pos']),
         '--media-mode', str(settings['media_mode']),
         '--pacing', str(settings['pacing']),

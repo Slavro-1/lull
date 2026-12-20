@@ -19,6 +19,7 @@ typedef enum FunWeatherKind {
 
 typedef struct FunLiveState {
     /* Local wall clock */
+    int year, month, day, weekday;
     int   hour;
     int   minute;
     int   second;

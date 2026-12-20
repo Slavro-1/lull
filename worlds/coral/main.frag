@@ -96,5 +96,45 @@ void main() {
     col += vec3(.76,1.,1.)*(pow(spec,112.)*.88+pow(spec,16.)*.105)*gloss*(.8+caustic);
     col *= ao*(1.+grain.x*.11);
     col += vec3(.006,.019,.027)*(.6+caustic)*(.58+p.y);
+
+    // Built-in Caustic-Lit Deep Reef Tide Chronometer (upper-left)
+    if (u_BuiltinClock > .5) {
+        vec2 sc = vec2(v_UV.x * u_Resolution.x / u_Resolution.y, v_UV.y);
+        vec2 org = vec2(0.072, 0.874);
+        vec2 lp = sc - org;
+        float aa = 1.15 / u_Resolution.y;
+        float pres = mix(1.0, 0.64, u_ClockSubtle);
+
+        float dRec = fun_sd_rounded_box(lp - vec2(0.118, -0.023), vec2(0.144, 0.068), 0.016);
+        float mRec = 1.0 - smoothstep(-aa, 0.018, dRec);
+        float mRim = 1.0 - smoothstep(-aa, aa, abs(dRec) - 0.0008);
+        col = mix(col, vec3(0.008, 0.028, 0.044), mRec * 0.78 * pres);
+
+        float cShm = 0.88 + 0.20 * caustic;
+        vec3 pearlInk = vec3(0.94, 0.96, 0.92) * cShm;
+        vec3 reefCoral = vec3(0.98, 0.54, 0.44);
+        vec3 seafoam = vec3(0.46, 0.92, 0.84);
+
+        float tH = 0.054;
+        float dTime = fun_clock_time_d(lp / tH, true, 0) * tH;
+        float mTime = 1.0 - smoothstep(0.0020 - aa, 0.0020 + aa, dTime);
+
+        /* Dual-tone tide line (coral + seafoam) */
+        float barW = 0.236;
+        float dBar = max(abs(lp.y + 0.041) - 0.0009, max(-lp.x, lp.x - barW));
+        float mBar = 1.0 - smoothstep(-aa, aa, dBar);
+        float tideFill = smoothstep(0.0, barW, lp.x);
+        vec3 barCol = mix(reefCoral, seafoam, tideFill);
+
+        float dH = 0.0145;
+        float dDate = fun_clock_date_d((lp - vec2(0.0, -0.063)) / dH, 0) * dH;
+        float mDate = 1.0 - smoothstep(0.00095 - aa, 0.00095 + aa, dDate);
+
+        col = mix(col, seafoam, mRim * 0.28 * pres);
+        col = mix(col, barCol, mBar * 0.85 * pres);
+        col = mix(col, pearlInk, mTime * 0.96 * pres);
+        col = mix(col, mix(pearlInk, seafoam, 0.35), mDate * 0.84 * pres);
+    }
+
     FragColor = vec4(col,1.);
 }

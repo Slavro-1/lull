@@ -98,14 +98,19 @@ FunClockZone hud_resolve_clock_zone(const FunStudioControls *ctrl, const FunWorl
         case FUN_CLOCK_POS_CENTER:      return FUN_CLOCK_CENTER_TOP;
         case FUN_CLOCK_POS_TOP_RIGHT:   return FUN_CLOCK_TOP_RIGHT;
         case FUN_CLOCK_POS_BOTTOM_LEFT: return FUN_CLOCK_BOTTOM_LEFT;
-        default:
-            if (wm && wm->clock_zone == FUN_CLOCK_DIEGETIC) return FUN_CLOCK_DIEGETIC;
-            if (canonical_clock_style(ctrl->clock_style) == FUN_CLOCK_STYLE_SIGNATURE) {
-                FunClockZone zn = FUN_CLOCK_TOP_LEFT;
-                resolve_signature_clock(wm, NULL, &zn);
-                return zn;
+        default: {
+            FunClockZone zn = FUN_CLOCK_TOP_LEFT;
+            if (ctrl->clock_mode != FUN_CLOCK_MODE_CLASSIC && wm && wm->clock_zone == FUN_CLOCK_DIEGETIC) {
+                return FUN_CLOCK_DIEGETIC;
             }
-            return wm ? wm->clock_zone : FUN_CLOCK_TOP_LEFT;
+            if (canonical_clock_style(ctrl->clock_style) == FUN_CLOCK_STYLE_SIGNATURE) {
+                resolve_signature_clock(wm, NULL, &zn);
+            } else if (wm) {
+                zn = wm->clock_zone;
+            }
+            if (zn == FUN_CLOCK_DIEGETIC) zn = FUN_CLOCK_TOP_LEFT;
+            return zn;
+        }
     }
 }
 
@@ -454,8 +459,8 @@ void hud_clock_hud(FunHUD *hud, const FunStudioControls *ctrl, const FunLiveStat
 
 void fun_hud_render_secondary_clock(FunHUD *hud, FunPipeline *pipe, const FunWorldMeta *wm,
                                     const FunLiveState *sys, const FunStudioControls *ctrl, double dt) {
-    if (!hud || !pipe || !sys || !ctrl || !ctrl->show_clock || ctrl->zen_mode) return;
-    if (ctrl->clock_pos == FUN_CLOCK_POS_AUTO && wm && wm->clock_zone == FUN_CLOCK_DIEGETIC) return;
+    if (!hud || !pipe || !sys || !ctrl || ctrl->zen_mode) return;
+    if (ctrl->clock_mode != FUN_CLOCK_MODE_CLASSIC) return;
     FunClockStyle style = hud_resolve_clock_style(ctrl, wm);
     FunClockZone zone = hud_resolve_clock_zone(ctrl, wm);
     if (sys->second != hud->last_orbital_sec_int) {

@@ -167,5 +167,44 @@ void main() {
         for (int i=0;i<4;i++)
             color += .25*ocean(ro,normalize(vec3(q+offsets[i]/u_Resolution.y,1.08)));
     }
+    // Built-in Nautical Sextant Chronometer (upper-left sky above ocean horizon)
+    if (u_BuiltinClock > .5) {
+        vec2 sc = vec2(v_UV.x * u_Resolution.x / u_Resolution.y, v_UV.y);
+        vec2 org = vec2(0.068, 0.872) + u_Parallax * vec2(-0.004, -0.002);
+        vec2 lp = sc - org;
+        float aa = 1.15 / u_Resolution.y;
+        float pres = mix(1.0, 0.62, u_ClockSubtle);
+        float dayAmt = smoothstep(-0.04, 0.38, u_SunElev);
+        vec3 ink = mix(vec3(0.92, 0.95, 0.98), vec3(0.09, 0.13, 0.19), dayAmt);
+        vec3 brass = mix(vec3(0.84, 0.91, 0.96), vec3(0.56, 0.39, 0.18), dayAmt);
+
+        float tH = 0.060;
+        float dTime = fun_clock_time_d(lp / tH, true, 0) * tH;
+        float mTime = 1.0 - smoothstep(0.0021 - aa, 0.0021 + aa, dTime);
+
+        /* Sextant vernier degree scale along bearing line */
+        float barW = 0.245;
+        float barY = -0.042;
+        float dLine = max(abs(lp.y - barY) - 0.0007, max(-lp.x, lp.x - barW));
+        float mLine = 1.0 - smoothstep(-aa, aa, dLine);
+        float tx = mod(lp.x, 0.01225) - 0.006125;
+        bool major = mod(floor(lp.x / 0.01225 + 0.5), 5.0) < 0.5;
+        float dTick = max(abs(tx) - 0.0005, abs(lp.y - (barY + (major ? 0.003 : 0.0018))) - (major ? 0.0035 : 0.0020));
+        float mTick = (1.0 - smoothstep(-aa, aa, dTick)) * step(0.0, lp.x) * step(lp.x, barW);
+        float vx = (u_Clock.z / 60.0) * barW;
+        float mBead = 1.0 - smoothstep(0.0034 - aa, 0.0034 + aa, length(lp - vec2(vx, barY)));
+
+        float dH = 0.015;
+        float dDate = fun_clock_date_d((lp - vec2(0.0, -0.066)) / dH, 0) * dH;
+        float mDate = 1.0 - smoothstep(0.00095 - aa, 0.00095 + aa, dDate);
+
+        float scrim = exp(-dot((lp - vec2(0.11, -0.02)) * vec2(3.9, 9.5), (lp - vec2(0.11, -0.02)) * vec2(3.9, 9.5))) * 0.22;
+        color = mix(color, mix(vec3(0.012, 0.020, 0.036), vec3(0.92, 0.94, 0.96), dayAmt), scrim * pres);
+        color = mix(color, ink, (mLine * 0.34 + mTick * 0.28) * pres);
+        color = mix(color, brass, mBead * 0.95 * pres);
+        color = mix(color, ink, mTime * 0.94 * pres);
+        color = mix(color, ink, mDate * 0.78 * pres);
+    }
+
     FragColor = vec4(color,1.);
 }

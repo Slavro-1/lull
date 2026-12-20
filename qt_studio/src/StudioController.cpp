@@ -643,7 +643,7 @@ void StudioController::pushAllStateToEngine() {
         m_settings.value(QStringLiteral("audio_reactive"), false).toBool()
     );
     m_canvas->applyLook(
-        m_settings.value(QStringLiteral("show_clock"), true).toBool(),
+        clockMode() != QStringLiteral("off"),
         m_settings.value(QStringLiteral("clock_style"), QStringLiteral("auto")).toString(),
         m_settings.value(QStringLiteral("clock_pos"), QStringLiteral("auto")).toString(),
         m_settings.value(QStringLiteral("clock_24h"), false).toBool(),
@@ -651,7 +651,7 @@ void StudioController::pushAllStateToEngine() {
         m_settings.value(QStringLiteral("amber_mode"), QStringLiteral("auto")).toString(),
         m_settings.value(QStringLiteral("vinyl_mood"), true).toBool(),
         m_settings.value(QStringLiteral("room_light_auto"), true).toBool(),
-        m_zenMode
+        m_zenMode, clockMode()
     );
     m_canvas->applySceneTuning(
         static_cast<float>(m_speed),
@@ -723,10 +723,27 @@ QVariantList StudioController::activeWorldParams() const {
     return out;
 }
 
+static QString normalizedClockMode(const QString &mode) {
+    return mode == "classic" || mode == "off" ? mode : QStringLiteral("builtin");
+}
+
+QString StudioController::clockMode() const {
+    const QString fallback = m_settings.value("show_clock", true).toBool() ? "builtin" : "off";
+    return normalizedClockMode(m_settings.value("clock_mode", fallback).toString());
+}
+
+void StudioController::setClockMode(const QString &mode) {
+    const QString value = normalizedClockMode(mode);
+    updateSettings({{"clock_mode", value}, {"show_clock", value != "off"}});
+}
+
 QString StudioController::effectiveClockZone() const {
+    if (clockMode() == "builtin") return QStringLiteral("diegetic");
+    if (clockMode() == "off") return QStringLiteral("off");
     const QString pos = m_settings.value(QStringLiteral("clock_pos"), QStringLiteral("auto")).toString();
     if (pos != QStringLiteral("auto")) return pos;
-    return activeWorldEntry().value(QStringLiteral("clockZone"), QStringLiteral("top_left")).toString();
+    const QString zone = activeWorldEntry().value("clockZone").toString();
+    return zone.isEmpty() || zone == "diegetic" ? QStringLiteral("top_left") : zone;
 }
 
 void StudioController::setActiveSheet(const QString &name) {
@@ -1266,7 +1283,34 @@ double StudioController::mediaProgress() const {
 }
 
 QString StudioController::activeWorldClockLabel() const {
-    return activeWorldIsDiegetic() ? QStringLiteral("Built-in timepiece") : activeWorldEntry().value("clock_label").toString();
+    static const QHash<QString, QString> titles = {
+        {"aerostat", "Lantern Airship Chronometer"},
+        {"alcove", "Alcove Wall Clock"},
+        {"aurora", "Auroral Ribbon Dial"},
+        {"calyx", "Orchard Blossom Clock"},
+        {"carillon", "Porcelain Bell Dial"},
+        {"chladni", "Resonance Plate Clock"},
+        {"cistern", "Courtyard Sun Dial"},
+        {"coral", "Coral Reef Tide Clock"},
+        {"counterform", "Letterpress Counter Dial"},
+        {"cydippe", "Abyssal Comb Dial"},
+        {"ferro", "Bronze Filings Clock"},
+        {"greenhouse", "Conservatory Garden Clock"},
+        {"hifi", "Amber Nixie Tube Clock"},
+        {"iris", "Optical Aperture Dial"},
+        {"mycelium", "Mycelial Filament Clock"},
+        {"observatory", "Observatory Solar Dial"},
+        {"pelagic", "Deep Ocean Chronometer"},
+        {"prism", "Prismatic Spectrum Clock"},
+        {"rainroom", "Rainlit Desk Clock"},
+        {"selvedge", "Woven Thread Dial"},
+        {"stratos", "Stratospheric Horizon Dial"},
+        {"sumi", "Vermilion Ink Dial"},
+        {"vesper", "Vesper Orbital Clock"},
+        {"yukimi", "Snow Garden Lantern Dial"},
+        {"_calibration", "Calibration Reference Clock"},
+    };
+    return titles.value(m_activeWorldId, activeWorldEntry().value("name").toString() + " Clock");
 }
 
 bool StudioController::activeWorldIsDiegetic() const {

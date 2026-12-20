@@ -165,5 +165,42 @@ void main() {
     col = veil(col,p-vec2(t*6.4,14.),53.,487.-148.*u_Param0.z,.89);
     float center = clamp((u_Resolution.x/u_Resolution.y-1.)*260.,0.,207.);
     col = vessel(col,p,vec2(center,-149.),1.,.37,t);
+
+    // Built-in Gilded Airship Flight Plaque (upper-right starry twilight sky)
+    if (u_BuiltinClock > .5) {
+        float asp = u_Resolution.x / u_Resolution.y;
+        vec2 sc = vec2(v_UV.x * asp, v_UV.y);
+        vec2 sway = vec2(0.0025 * sin(t * 0.35), 0.0018 * cos(t * 0.28));
+        vec2 org = vec2(asp - 0.064, 0.874) + sway + u_Parallax * vec2(-0.004, -0.002);
+        vec2 lp = sc - org;
+        float aa = 1.15 / u_Resolution.y;
+        float pres = mix(1.0, 0.62, u_ClockSubtle);
+        vec3 cream = vec3(1.00, 0.93, 0.80);
+        vec3 gilt = vec3(0.98, 0.74, 0.42);
+
+        float tH = 0.058;
+        float dTime = fun_clock_time_d(lp / tH, true, 2) * tH;
+        float mTime = 1.0 - smoothstep(0.0021 - aa, 0.0021 + aa, dTime);
+
+        /* Delicate lantern-brass compass bracket & glowing ember pin */
+        float barW = 0.235;
+        float barY = -0.042;
+        float dBar = max(abs(lp.y - barY) - 0.0007, max(-lp.x - barW, lp.x));
+        float mBar = 1.0 - smoothstep(-aa, aa, dBar);
+        float dCapL = length(lp - vec2(-barW, barY)) - 0.0026;
+        float dCapR = length(lp - vec2(0.0, barY)) - 0.0026;
+        float mCaps = 1.0 - smoothstep(-aa, aa, min(dCapL, dCapR));
+        float glow = exp(-dot(lp - vec2(-barW * 0.5, -0.015), lp - vec2(-barW * 0.5, -0.015)) * 18.0) * 0.09;
+
+        float dH = 0.015;
+        float dDate = fun_clock_date_d((lp - vec2(0.0, -0.065)) / dH, 2) * dH;
+        float mDate = 1.0 - smoothstep(0.00095 - aa, 0.00095 + aa, dDate);
+
+        col += vec3(0.45, 0.22, 0.08) * glow * pres;
+        col = mix(col, gilt, (mBar * 0.52 + mCaps * 0.85) * pres);
+        col = mix(col, cream, mTime * 0.94 * pres);
+        col = mix(col, mix(cream, gilt, 0.38), mDate * 0.82 * pres);
+    }
+
     FragColor = vec4(col,1.);
 }

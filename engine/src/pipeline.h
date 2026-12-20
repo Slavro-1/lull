@@ -30,6 +30,8 @@ typedef struct FunGlobalsUBO {
     float life[4];       /* stillness, lunar_tide, season_frac, night_depth */
     float touch[4];      /* touch_u, touch_v, touch_radius, touch_energy */
     float cosmos[4];     /* kp_norm, solar_bz, iss_prox, meteor_peak */
+    float date[4];
+    float clock_meta[4];
 } FunGlobalsUBO;
 
 typedef struct FunPassProfile {

@@ -89,6 +89,37 @@ void main() {
     float foil = cover(length(vec2((marks.x-tick)/6.,marks.y))-.048,px);
     c = mix(c,yellow,foil*step(0.,tick)*smoothstep(tick,tick+1.,still*10.));
 
+    // Built-in Swiss Screenprint Poster Colophon (overprinted on cream stock before paper tooth)
+    if (u_BuiltinClock > .5) {
+        vec2 sc = vec2(v_UV.x * u_Resolution.x / u_Resolution.y, v_UV.y);
+        vec2 org = vec2(0.062, 0.875);
+        vec2 lp = sc - org;
+        float aa = 1.15 / u_Resolution.y;
+        float pres = mix(1.0, 0.66, u_ClockSubtle);
+
+        float tH = 0.064;
+        float dTime = fun_clock_time_d(lp / tH, true, 0) * tH;
+        float mTime = 1.0 - smoothstep(0.0028 - aa, 0.0028 + aa, dTime);
+
+        /* Crisp Bauhaus vermilion index bar + hairline grid rule */
+        float dRedBar = max(abs(lp.y + 0.044) - 0.0022, max(-lp.x, lp.x - 0.056));
+        float mRedBar = 1.0 - smoothstep(-aa, aa, dRedBar);
+        float dGridRule = max(abs(lp.y + 0.044) - 0.0007, max(-(lp.x - 0.064), lp.x - 0.248));
+        float mGridRule = 1.0 - smoothstep(-aa, aa, dGridRule);
+
+        float dH = 0.0155;
+        float dDate = fun_clock_date_d((lp - vec2(0.0, -0.068)) / dH, 0) * dH;
+        float mDate = 1.0 - smoothstep(0.0011 - aa, 0.0011 + aa, dDate);
+
+        /* Adaptive ink if cobalt/red ink travels underneath */
+        float bgLuma = dot(c, vec3(0.2126, 0.7152, 0.0722));
+        vec3 inkCol = mix(paper * 0.96, carbon, smoothstep(0.25, 0.55, bgLuma));
+        c = mix(c, inkCol, mTime * 0.96 * pres);
+        c = mix(c, scarlet, mRedBar * 0.95 * pres);
+        c = mix(c, inkCol, mGridRule * 0.35 * pres);
+        c = mix(c, inkCol, mDate * 0.86 * pres);
+    }
+
     c *= (1. + (.27*grain+.26*tooth+.09*wash)*(.28+u_Param0.z));
     FragColor = vec4(c,1.);
 }

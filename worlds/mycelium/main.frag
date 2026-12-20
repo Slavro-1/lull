@@ -57,5 +57,41 @@ void main() {
         color += vec3(.45,.19,.033)*warmth*(field.x+.25*field.w);
     }
     color *= ao*(.94+.12*seed.y);
+
+    // Built-in Gilded Kintsugi Bronze Cartouche (upper-left)
+    if (u_BuiltinClock > .5) {
+        vec2 sc = vec2(v_UV.x * u_Resolution.x / u_Resolution.y, v_UV.y);
+        vec2 org = vec2(0.072, 0.874);
+        vec2 lp = sc - org;
+        float aa = 1.15 / u_Resolution.y;
+        float pres = mix(1.0, 0.64, u_ClockSubtle);
+
+        float dRec = fun_sd_rounded_box(lp - vec2(0.118, -0.023), vec2(0.144, 0.068), 0.014);
+        float mRec = 1.0 - smoothstep(-aa, 0.018, dRec);
+        float mRim = 1.0 - smoothstep(-aa, aa, abs(dRec) - 0.0008);
+        color = mix(color, vec3(0.022, 0.018, 0.014), mRec * 0.78 * pres);
+
+        float shimmer = 0.86 + 0.22 * sin(lp.x * 28.0 + lp.y * 18.0 + u_Time * 0.35);
+        vec3 leafGold = vec3(0.98, 0.79, 0.40) * shimmer;
+        vec3 ivory = vec3(0.98, 0.94, 0.86);
+
+        float tH = 0.054;
+        float dTime = fun_clock_time_d(lp / tH, true, 0) * tH;
+        float mTime = 1.0 - smoothstep(0.0020 - aa, 0.0020 + aa, dTime);
+
+        float barW = 0.236;
+        float kintsugiY = -0.041 + 0.0018 * (fun_noise2(vec2(lp.x * 26.0, 3.1)) - 0.5);
+        float dVein = max(abs(lp.y - kintsugiY) - 0.00085, max(-lp.x, lp.x - barW));
+        float mVein = 1.0 - smoothstep(-aa, aa, dVein);
+
+        float dH = 0.0145;
+        float dDate = fun_clock_date_d((lp - vec2(0.0, -0.063)) / dH, 0) * dH;
+        float mDate = 1.0 - smoothstep(0.00095 - aa, 0.00095 + aa, dDate);
+
+        color = mix(color, leafGold, max(mRim * 0.36, mVein * 0.82) * pres);
+        color = mix(color, ivory, mTime * 0.95 * pres);
+        color = mix(color, mix(ivory, leafGold, 0.45), mDate * 0.84 * pres);
+    }
+
     FragColor = vec4(color,1.);
 }

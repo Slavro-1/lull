@@ -2,6 +2,7 @@
 #define FUN_HUD_UI_H
 
 #include <stdbool.h>
+#include <string.h>
 #ifndef LULL_ENGINE_LIB
 #include <SDL2/SDL.h>
 #endif
@@ -13,6 +14,24 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
+
+typedef enum FunClockMode {
+    FUN_CLOCK_MODE_BUILTIN = 0,
+    FUN_CLOCK_MODE_CLASSIC = 1,
+    FUN_CLOCK_MODE_OFF = 2
+} FunClockMode;
+
+static inline FunClockMode fun_clock_mode_parse(const char *s) {
+    if (s && !strcmp(s, "classic")) return FUN_CLOCK_MODE_CLASSIC;
+    if (s && !strcmp(s, "off")) return FUN_CLOCK_MODE_OFF;
+    return FUN_CLOCK_MODE_BUILTIN;
+}
+
+static inline const char *fun_clock_mode_name(FunClockMode mode) {
+    if (mode == FUN_CLOCK_MODE_CLASSIC) return "classic";
+    if (mode == FUN_CLOCK_MODE_OFF) return "off";
+    return "builtin";
+}
 
 typedef enum FunClockStyle {
     FUN_CLOCK_STYLE_SIGNATURE = 0, /* Auto: bespoke timepiece + accent + corner matched per world */
@@ -90,6 +109,7 @@ typedef enum FunMultiMonMode {
 } FunMultiMonMode;
 
 typedef struct FunStudioControls {
+    FunClockMode    clock_mode;
     bool            show_clock;
     bool            show_media;
     bool            show_weather;

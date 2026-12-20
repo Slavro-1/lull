@@ -448,6 +448,14 @@ static void fill_engine_globals(LullEngine *e, FunGlobalsUBO *g, int w, int h,
     g->audio_meta[2] = e->ctrl.audio_gain;
     g->audio_meta[3] = e->ctrl.speed;
 
+    g->date[0] = e->sys.year;
+    g->date[1] = e->sys.month;
+    g->date[2] = e->sys.day;
+    g->date[3] = e->sys.weekday;
+    g->clock_meta[0] = e->ctrl.clock_mode == FUN_CLOCK_MODE_BUILTIN;
+    g->clock_meta[1] = e->sys.hour >= 12;
+    g->clock_meta[2] = e->ctrl.clock_24h;
+    g->clock_meta[3] = e->ctrl.clock_subtle;
     int clk_hr = e->sys.hour;
     if (!e->ctrl.clock_24h) {
         clk_hr = clk_hr % 12;
@@ -496,8 +504,7 @@ static void update_clock_luma(LullEngine *e, const FunWorldMeta *wm) {
     e->media_luma_bl += blend * (fun_pipeline_sample_luma(&e->pipe, 0.14f, 0.88f) - e->media_luma_bl);
     e->media_luma_br += blend * (fun_pipeline_sample_luma(&e->pipe, 0.86f, 0.88f) - e->media_luma_br);
     e->last_luma_frame = e->pipe.frame_index ? e->pipe.frame_index : 1;
-    if (!e->hud || !e->ctrl.show_clock || e->ctrl.zen_mode) return;
-    if (e->ctrl.clock_pos == FUN_CLOCK_POS_AUTO && wm && wm->clock_zone == FUN_CLOCK_DIEGETIC) return;
+    if (!e->hud || e->ctrl.clock_mode != FUN_CLOCK_MODE_CLASSIC || e->ctrl.zen_mode) return;
     FunClockStyle style = hud_resolve_clock_style(&e->ctrl, wm);
     FunClockZone zone = hud_resolve_clock_zone(&e->ctrl, wm);
     float lx = (zone == FUN_CLOCK_TOP_RIGHT || zone == FUN_CLOCK_BOTTOM_RIGHT) ? 0.85f
@@ -690,7 +697,7 @@ bool lull_engine_gl_render(LullEngine *e,
         fun_pipeline_render_world(&e->pipe, &e->gpu, wm, &globals, &audio,
                                   e->ctrl.bloom_mul, true, false);
         update_clock_luma(e, wm);
-        if (e->hud) {
+        if (e->hud && e->ctrl.clock_mode == FUN_CLOCK_MODE_CLASSIC) {
             fun_hud_render_secondary_clock(e->hud, &e->pipe, wm, &e->sys, &e->ctrl, dt);
         }
     }
@@ -844,6 +851,16 @@ void lull_engine_set_audio(LullEngine *e,
     }
 }
 
+void lull_engine_set_clock_mode(LullEngine *e, const char *clock_mode) {
+    if (!e) return;
+    FunClockMode mode = fun_clock_mode_parse(clock_mode);
+    if (e->ctrl.clock_mode == mode) return;
+    e->ctrl.clock_mode = mode;
+    e->ctrl.show_clock = mode != FUN_CLOCK_MODE_OFF;
+    e->last_luma_frame = 0;
+    if (e->hud) fun_hud_mark_dirty(e->hud);
+}
+
 void lull_engine_set_look(LullEngine *e,
                           bool show_clock,
                           const char *clock_style,
@@ -860,6 +877,8 @@ void lull_engine_set_look(LullEngine *e,
     if (e->ctrl.show_clock != show_clock || e->ctrl.clock_style != style ||
         e->ctrl.clock_pos != pos || e->ctrl.zen_mode != zen_mode)
         e->last_luma_frame = 0;
+    if (!show_clock) e->ctrl.clock_mode = FUN_CLOCK_MODE_OFF;
+    else if (e->ctrl.clock_mode == FUN_CLOCK_MODE_OFF) e->ctrl.clock_mode = FUN_CLOCK_MODE_BUILTIN;
     e->ctrl.show_clock = show_clock;
     e->ctrl.clock_style = style;
     e->ctrl.clock_pos = pos;

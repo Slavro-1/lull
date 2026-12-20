@@ -220,6 +220,7 @@ int run_headless(const AppArgs *a) {
     FunAudioSnapshot audio;
     memset(&audio, 0, sizeof(audio));
     FunStudioControls ctrl = {
+        .clock_mode = fun_clock_mode_parse(a->clock_mode),
         .show_clock = a->show_clock,
         .show_media = a->show_media,
         .show_weather = a->show_weather,

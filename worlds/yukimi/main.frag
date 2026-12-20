@@ -53,6 +53,46 @@ void main() {
     vec3 col = mix(sky, print.rgb, print.a);
     col += vec3(1.25,.39,.05) * flame * (.55 * glow.y + .81 * glow.z);
 
+    // Built-in Ukiyo-e Woodblock Tanzaku Cartouche (upper-left sky, snow falls in front!)
+    if (u_BuiltinClock > .5) {
+        vec2 sc = vec2(v_UV.x * u_Resolution.x / u_Resolution.y, v_UV.y);
+        vec2 org = vec2(0.120, 0.780);
+        vec2 lp = sc - org;
+        float aa = 1.15 / u_Resolution.y;
+        float pres = mix(1.0, 0.65, u_ClockSubtle);
+
+        vec2 boxHalf = vec2(0.068, 0.124);
+        float dCard = fun_sd_rounded_box(lp, boxHalf, 0.004);
+        float mCard = 1.0 - smoothstep(-aa, aa, dCard);
+        float dBorder1 = abs(dCard) - 0.0014;
+        float dBorder2 = abs(fun_sd_rounded_box(lp, boxHalf - vec2(0.0055), 0.0025)) - 0.00075;
+        float mBorders = max(1.0 - smoothstep(-aa, aa, dBorder1), 1.0 - smoothstep(-aa, aa, dBorder2));
+
+        vec3 washi = vec3(0.95, 0.91, 0.83);
+        vec3 indigo = vec3(0.11, 0.16, 0.24);
+        vec3 vermilion = vec3(0.82, 0.20, 0.12);
+
+        float tH = 0.044;
+        float dStack = fun_clock_stack_d((lp - vec2(0.0, 0.022)) / tH) * tH;
+        float mStack = 1.0 - smoothstep(0.0019 - aa, 0.0019 + aa, dStack);
+
+        /* Tiny vermilion woodblock seal dot + horizontal rule + compact date */
+        float dRule = max(abs(lp.y + 0.052) - 0.0007, abs(lp.x) - 0.040);
+        float mRule = 1.0 - smoothstep(-aa, aa, dRule);
+        float dChop = fun_sd_rounded_box(lp - vec2(0.0, -0.098), vec2(0.007, 0.007), 0.0012);
+        float mChop = 1.0 - smoothstep(-aa, aa, dChop);
+
+        float dH = 0.0098;
+        float dDate = fun_clock_date_d((lp - vec2(0.0, -0.072)) / dH, 1) * dH;
+        float mDate = 1.0 - smoothstep(0.00080 - aa, 0.00080 + aa, dDate);
+
+        vec3 cardCol = mix(washi, indigo, mBorders * 0.82);
+        cardCol = mix(cardCol, indigo, mStack * 0.94);
+        cardCol = mix(cardCol, vermilion, max(mRule * 0.78, mChop * 0.92));
+        cardCol = mix(cardCol, indigo, mDate * 0.82);
+        col = mix(col, cardCol, mCard * 0.88 * pres);
+    }
+
     float snow = .68 * flurry(p, 68., 34., 1.74, 1., 61.)
                + .60 * flurry(p, 97., 47., 2.46, 1.65, 90.)
                + .31 * flurry(p, 154., 72., 3.89, 4.4, 73.)

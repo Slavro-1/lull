@@ -98,7 +98,7 @@ void main() {
     } else {
         col+=emit*.63;
         vec2 face=p-vec2(1016,790);
-        if(abs(face.x)<108. && abs(face.y)<40.)
+        if(u_BuiltinClock>.5 && abs(face.x)<108. && abs(face.y)<40.)
             col+=vec3(2.85,.58,.036)*display(face);
         vec2 meter=p-vec2(p.x<594.?453.:735.,853.);
         if(abs(meter.x)<115. && abs(meter.y+61.)<70.) {

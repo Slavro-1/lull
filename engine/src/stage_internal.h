@@ -45,6 +45,8 @@ typedef struct AppArgs {
     int  window_h;
     bool window_maximized;
     bool window_fullscreen;
+    char clock_mode[16];
+    bool has_clock_mode;
     bool show_clock;
     bool clock_set;
     bool show_media;

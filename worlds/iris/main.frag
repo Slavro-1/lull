@@ -145,5 +145,52 @@ void main() {
         }
         col = mix(col,body,cover(r-494.));
     }
+
+    // Built-in Etched Optical Rangefinder Scale (upper-left matte atelier tabletop)
+    if (u_BuiltinClock > .5) {
+        vec2 sc = vec2(v_UV.x * u_Resolution.x / u_Resolution.y, v_UV.y);
+        vec2 org = vec2(0.062, 0.868) + u_Parallax * vec2(-0.003, -0.002);
+        vec2 lp = sc - org;
+        float aa = 1.15 / u_Resolution.y;
+        float pres = mix(1.0, 0.62, u_ClockSubtle);
+        vec3 etch = vec3(0.92, 0.94, 0.96);
+        vec3 coat = vec3(0.56, 0.92, 0.76);
+        vec3 amber = vec3(0.95, 0.58, 0.24);
+
+        float tH = 0.056;
+        float dTime = fun_clock_time_d(lp / tH, true, 0) * tH;
+        float mTime = 1.0 - smoothstep(0.0019 - aa, 0.0019 + aa, dTime);
+
+        /* Leica/Zeiss-style calibrated optical focus scale + glowing emerald second vernier */
+        float barW = 0.238;
+        float barY = -0.042;
+        float dBar = max(abs(lp.y - barY) - 0.00065, max(-lp.x, lp.x - barW));
+        float mBar = 1.0 - smoothstep(-aa, aa, dBar);
+        float stepX = barW / 30.0;
+        float tx = mod(lp.x + stepX * 0.5, stepX) - stepX * 0.5;
+        bool maj = mod(floor(lp.x / stepX + 0.5), 5.0) < 0.5;
+        float dTick = max(abs(tx) - 0.0005, abs(lp.y - (barY + (maj ? 0.0036 : 0.002))) - (maj ? 0.0036 : 0.002));
+        float mTick = (1.0 - smoothstep(-aa, aa, dTick)) * step(-0.001, lp.x) * step(lp.x, barW + 0.001);
+
+        /* Center reference diamond + live sweeping optical second index */
+        float dIdx = abs(lp.x - barW * 0.5) + abs(lp.y - (barY - 0.006)) - 0.0028;
+        float mIdx = 1.0 - smoothstep(-aa, aa, dIdx);
+        float sx = (u_Clock.z / 60.0) * barW;
+        float dSec = length(lp - vec2(sx, barY));
+        float mSec = 1.0 - smoothstep(0.0032 - aa, 0.0032 + aa, dSec);
+        float sGlow = exp(-dSec * dSec * 14000.0) * 0.50;
+
+        float dH = 0.0145;
+        float dDate = fun_clock_date_d((lp - vec2(0.0, -0.068)) / dH, 0) * dH;
+        float mDate = 1.0 - smoothstep(0.00095 - aa, 0.00095 + aa, dDate);
+
+        col = mix(col, etch, (mBar * 0.34 + mTick * 0.42) * pres);
+        col = mix(col, amber, mIdx * 0.90 * pres);
+        col += coat * sGlow * pres;
+        col = mix(col, coat, mSec * 0.96 * pres);
+        col = mix(col, etch, mTime * 0.94 * pres);
+        col = mix(col, etch, mDate * 0.76 * pres);
+    }
+
     FragColor = vec4(col,1.);
 }

@@ -103,5 +103,44 @@ void main() {
               *(.46+fun_fbm(m*4.+.06*t));
         col = mix(col,moon,edge(1.-d,moonAA));
     }
+
+    // Built-in Orbital Ring Ephemeris (upper-left starfield, matching planetary ring tilt)
+    if (u_BuiltinClock > .5) {
+        vec2 sc = vec2(v_UV.x * u_Resolution.x / u_Resolution.y, v_UV.y);
+        vec2 org = vec2(0.165, 0.835) + u_Parallax * vec2(-0.003, -0.002);
+        vec2 lp = sc - org;
+        float aa = 1.15 / u_Resolution.y;
+        float pres = mix(1.0, 0.62, u_ClockSubtle);
+        vec3 ivory = vec3(0.96, 0.94, 0.89);
+        vec3 ringGold = vec3(0.92, 0.80, 0.58);
+
+        /* Subtle tilted elliptical planetary-ring orbit echoing the ice giant */
+        float tilt = 0.28;
+        mat2 R = mat2(cos(tilt), -sin(tilt), sin(tilt), cos(tilt));
+        vec2 ep = R * (lp - vec2(0.0, -0.008));
+        vec2 er = vec2(0.138, 0.066);
+        float ell = (length(ep / er) - 1.0) * min(er.x, er.y);
+        float mRing = 1.0 - smoothstep(0.0006 - aa, 0.0006 + aa, abs(ell));
+        float sang = 1.5707963 - (u_Clock.z / 60.0) * 6.2831853;
+        vec2 sat = vec2(cos(sang) * er.x, sin(sang) * er.y);
+        float dSat = length(ep - sat);
+        float mSat = 1.0 - smoothstep(0.0034 - aa, 0.0034 + aa, dSat);
+        float satGlow = exp(-dSat * dSat * 14000.0) * 0.55;
+
+        float tH = 0.040;
+        float dTime = fun_clock_time_d((lp - vec2(0.0, 0.006)) / tH, true, 1) * tH;
+        float mTime = 1.0 - smoothstep(0.0016 - aa, 0.0016 + aa, dTime);
+
+        float dH = 0.0128;
+        float dDate = fun_clock_date_d((lp - vec2(0.0, -0.030)) / dH, 1) * dH;
+        float mDate = 1.0 - smoothstep(0.0009 - aa, 0.0009 + aa, dDate);
+
+        col = mix(col, ringGold, mRing * 0.36 * pres);
+        col += ringGold * satGlow * pres;
+        col = mix(col, ringGold * 1.15, mSat * 0.96 * pres);
+        col = mix(col, ivory, mTime * 0.95 * pres);
+        col = mix(col, mix(ivory, ringGold, 0.35), mDate * 0.80 * pres);
+    }
+
     FragColor = vec4(col,1.);
 }

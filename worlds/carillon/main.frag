@@ -82,5 +82,46 @@ void main() {
     }
     color *= .982+.036*fun_noise2(p*31.);
     color = mix(color,vec3(.004,.008,.017),.98*blur);
+
+    // Built-in Glazed Celadon & Gilt Porcelain Plaque (upper-right)
+    if (u_BuiltinClock > .5) {
+        float asp = u_Resolution.x / u_Resolution.y;
+        vec2 sc = vec2(v_UV.x * asp, v_UV.y);
+        vec2 org = vec2(asp - 0.192, 0.858) + u_Parallax * vec2(-0.003, -0.002);
+        vec2 lp = sc - org;
+        float aa = 1.15 / u_Resolution.y;
+        float pres = mix(1.0, 0.64, u_ClockSubtle);
+
+        vec2 box = vec2(0.146, 0.068);
+        float dPlaque = fun_sd_rounded_box(lp, box, 0.014);
+        float mPlaque = 1.0 - smoothstep(-aa, aa, dPlaque);
+        float mRim = 1.0 - smoothstep(-aa, aa, abs(dPlaque) - 0.0010);
+        float drop = (1.0 - smoothstep(0.0, 0.024, fun_sd_rounded_box(lp - vec2(0.003, -0.006), box, 0.014))) * 0.48;
+
+        vec3 glaze = mix(vec3(0.018, 0.036, 0.048), vec3(0.032, 0.068, 0.074), 0.5 + 0.5 * lp.y / box.y);
+        vec3 celadon = vec3(0.88, 0.96, 0.94);
+        vec3 gilt = vec3(0.95, 0.78, 0.42);
+
+        float tH = 0.050;
+        float dTime = fun_clock_time_d((lp - vec2(0.0, 0.014)) / tH, true, 1) * tH;
+        float mTime = 1.0 - smoothstep(0.0019 - aa, 0.0019 + aa, dTime);
+
+        float dH = 0.0135;
+        float dDate = fun_clock_date_d((lp - vec2(0.0, -0.032)) / dH, 1) * dH;
+        float mDate = 1.0 - smoothstep(0.0009 - aa, 0.0009 + aa, dDate);
+
+        /* Twin hexagonal gold inlay rivets at left & right plaque edges */
+        vec2 hp = abs(lp) - vec2(box.x - 0.014, 0.0);
+        float dHex = max(abs(hp.x) * 0.866025 + abs(hp.y) * 0.5, abs(hp.y)) - 0.0042;
+        float mHex = 1.0 - smoothstep(-aa, aa, dHex);
+
+        color *= 1.0 - drop * pres;
+        vec3 plaqueCol = mix(color, glaze, 0.76);
+        plaqueCol = mix(plaqueCol, gilt, max(mRim * 0.48, mHex * 0.90));
+        plaqueCol = mix(plaqueCol, celadon, mTime * 0.96);
+        plaqueCol = mix(plaqueCol, mix(celadon, gilt, 0.35), mDate * 0.84);
+        color = mix(color, plaqueCol, mPlaque * pres);
+    }
+
     FragColor = vec4(color,1.);
 }

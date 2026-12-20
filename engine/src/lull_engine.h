@@ -46,6 +46,7 @@ void        lull_engine_set_audio(LullEngine *eng,
                                   const char *layer2_name,
                                   float layer2_volume,
                                   bool capture_reactive);
+void        lull_engine_set_clock_mode(LullEngine *eng, const char *clock_mode);
 void        lull_engine_set_look(LullEngine *eng,
                                  bool show_clock,
                                  const char *clock_style,

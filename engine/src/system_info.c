@@ -52,6 +52,10 @@ static void sky(FunLiveState *s, double seconds, double latitude, double longitu
     time_t epoch = (time_t)seconds;
     struct tm local = {0};
     localtime_r(&epoch, &local);
+    s->year = 1900 + local.tm_year;
+    s->month = 1 + local.tm_mon;
+    s->day = local.tm_mday;
+    s->weekday = local.tm_wday;
     s->hour = local.tm_hour;
     s->minute = local.tm_min;
     s->second = local.tm_sec;

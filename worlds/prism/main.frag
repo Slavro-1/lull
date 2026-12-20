@@ -311,5 +311,48 @@ void main() {
     vec3 up = cross(f,right);
     vec2 uv = (v_UV-.5)*u_Resolution/u_Resolution.y;
     vec3 rd = normalize(f*1.45+right*uv.x+up*uv.y);
-    FragColor = vec4(render(ro,rd),1.);
+    vec3 col = render(ro,rd);
+
+    // Built-in Refractive Crystal-Etched Spectral Timepiece (upper-left obsidian studio)
+    if (u_BuiltinClock > .5) {
+        vec2 sc = vec2(v_UV.x * u_Resolution.x / u_Resolution.y, v_UV.y);
+        vec2 org = vec2(0.064, 0.872) + u_Parallax * vec2(-0.003, -0.002);
+        vec2 lp = sc - org;
+        float aa = 1.15 / u_Resolution.y;
+        float pres = mix(1.0, 0.62, u_ClockSubtle);
+
+        /* Subtle micro-prismatic RGB chromatic dispersion on optical numerals */
+        float tH = 0.060;
+        float shift = 0.0012;
+        float dR = fun_clock_time_d((lp - vec2(shift, 0.0)) / tH, true, 0) * tH;
+        float dG = fun_clock_time_d(lp / tH, true, 0) * tH;
+        float dB = fun_clock_time_d((lp + vec2(shift, 0.0)) / tH, true, 0) * tH;
+        vec3 mDisp = vec3(
+            1.0 - smoothstep(0.0020 - aa, 0.0020 + aa, dR),
+            1.0 - smoothstep(0.0020 - aa, 0.0020 + aa, dG),
+            1.0 - smoothstep(0.0020 - aa, 0.0020 + aa, dB)
+        );
+
+        /* Continuous spectral caustic hairline bar beneath time */
+        float barW = 0.245;
+        float dBar = max(abs(lp.y + 0.043) - 0.00095, max(-lp.x, lp.x - barW));
+        float mBar = 1.0 - smoothstep(-aa, aa, dBar);
+        float uBar = clamp(lp.x / barW, 0.0, 1.0);
+        vec3 spectrum = mix(mix(vec3(0.42, 0.78, 1.00), vec3(0.98, 0.96, 0.94), smoothstep(0.0, 0.5, uBar)),
+                            vec3(1.00, 0.68, 0.36), smoothstep(0.5, 1.0, uBar));
+        float specGlow = exp(-pow((lp.y + 0.043) * 85.0, 2.0)) * step(0.0, lp.x) * step(lp.x, barW) * 0.22;
+
+        float dH = 0.015;
+        float dDate = fun_clock_date_d((lp - vec2(0.0, -0.066)) / dH, 0) * dH;
+        float mDate = 1.0 - smoothstep(0.00095 - aa, 0.00095 + aa, dDate);
+
+        col += spectrum * specGlow * pres;
+        col = mix(col, spectrum, mBar * 0.88 * pres);
+        col = mix(col, vec3(0.95, 0.97, 1.00), mDisp.g * 0.92 * pres);
+        col += vec3(0.95, 0.45, 0.25) * max(0.0, mDisp.r - mDisp.g) * 0.55 * pres;
+        col += vec3(0.30, 0.72, 1.00) * max(0.0, mDisp.b - mDisp.g) * 0.55 * pres;
+        col = mix(col, vec3(0.84, 0.88, 0.96), mDate * 0.82 * pres);
+    }
+
+    FragColor = vec4(col,1.);
 }

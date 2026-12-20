@@ -21,13 +21,16 @@ Item {
 
     property bool fineExpanded: false
 
-    readonly property bool anchorLeft: studio.effectiveClockZone === "top_right"
-        || studio.effectiveClockZone === "bottom_right"
-        || studio.activeWorldId === "rainroom"
-    readonly property bool showClock: Boolean(studio.settings.show_clock !== undefined ? studio.settings.show_clock : true)
+    readonly property string curClockMode: studio.clockMode
+    readonly property bool anchorLeft: curClockMode === "classic"
+        ? (studio.effectiveClockZone === "top_right" || studio.effectiveClockZone === "bottom_right")
+        : (studio.activeWorldId === "rainroom"
+           || studio.activeWorldId === "sumi"
+           || studio.activeWorldId === "aerostat"
+           || studio.activeWorldId === "carillon"
+           || studio.activeWorldId === "aurora")
     readonly property string curClockStyle: String(studio.settings.clock_style || "auto")
     readonly property string curClockPos: String(studio.settings.clock_pos || "auto")
-    readonly property bool usingBuiltInClock: studio.activeWorldIsDiegetic && curClockPos === "auto"
     readonly property string curAmber: String(studio.settings.amber_mode || "auto")
     readonly property string curMedia: String(studio.settings.media_mode || "playing")
     readonly property real curBloom: Number(studio.settings.bloom !== undefined ? studio.settings.bloom : 1.0)
@@ -133,37 +136,33 @@ Item {
                     width: parent.width
                     spacing: 10
 
-                    RowLayout {
-                        width: parent.width
-                        Text {
-                            text: "TIMEPIECE"
-                            color: Qt.rgba(0.965, 0.808, 0.569, 0.82)
-                            font.pixelSize: 11
-                            font.weight: Font.Bold
-                            font.letterSpacing: 1.1
-                            Layout.fillWidth: true
-                            renderType: Text.NativeRendering
-                        }
-                        Text {
-                            visible: !sheet.usingBuiltInClock
-                            text: sheet.showClock ? "Visible" : "Hidden"
-                            color: "#D5D7DF"
-                            font.pixelSize: 12
-                            renderType: Text.NativeRendering
-                        }
-                        GlassSwitch {
-                            visible: !sheet.usingBuiltInClock
-                            checked: sheet.showClock
-                            onToggled: function(v) { studio.setSetting("show_clock", v) }
-                        }
+                    Text {
+                        text: "TIMEPIECE"
+                        color: Qt.rgba(0.965, 0.808, 0.569, 0.82)
+                        font.pixelSize: 11
+                        font.weight: Font.Bold
+                        font.letterSpacing: 1.1
+                        renderType: Text.NativeRendering
                     }
 
-                    /* Built-in / world-native clock status card (honors diegetic worlds cleanly) */
+                    /* Clean 3-Mode Selector: Built-in (default) · Classic Overlay · Off */
+                    GlassSegmentControl {
+                        width: parent.width
+                        options: [
+                            { id: "builtin", label: "Built-in" },
+                            { id: "classic", label: "Classic" },
+                            { id: "off",     label: "Off" }
+                        ]
+                        currentValue: sheet.curClockMode
+                        onSelected: function(v) { studio.setClockMode(String(v)) }
+                    }
+
+                    /* Built-in World-Native Clock Card */
                     Rectangle {
                         width: parent.width
                         height: builtInRow.implicitHeight + 22
                         radius: 14
-                        visible: sheet.usingBuiltInClock
+                        visible: sheet.curClockMode === "builtin"
                         color: Qt.rgba(0.965, 0.808, 0.569, 0.09)
                         border.width: 1
                         border.color: Qt.rgba(0.965, 0.808, 0.569, 0.28)
@@ -202,7 +201,7 @@ Item {
                                     renderType: Text.NativeRendering
                                 }
                                 Text {
-                                    text: "Integrated natively into this world"
+                                    text: "Crafted natively for " + studio.activeWorldName
                                     color: Qt.rgba(0.84, 0.85, 0.88, 0.72)
                                     font.pixelSize: 11
                                     elide: Text.ElideRight
@@ -210,65 +209,25 @@ Item {
                                     renderType: Text.NativeRendering
                                 }
                             }
-
-                            GlassButton {
-                                text: "Overlay"
-                                compact: true
-                                buttonHeight: 26
-                                fontSize: 11
-                                horizontalPadding: 10
-                                subtle: true
-                                onClicked: studio.updateSettings({ clock_pos: "top_left", show_clock: true })
-                            }
                         }
                     }
 
-                    /* Return-to-built-in banner if user added a manual corner overlay on a diegetic world */
-                    RowLayout {
+                    /* Off State Quiet Note */
+                    Text {
                         width: parent.width
-                        spacing: 8
-                        visible: studio.activeWorldIsDiegetic && sheet.curClockPos !== "auto"
-
-                        Text {
-                            text: "Showing extra corner overlay"
-                            color: Qt.rgba(0.84, 0.85, 0.88, 0.78)
-                            font.pixelSize: 12
-                            Layout.fillWidth: true
-                            renderType: Text.NativeRendering
-                        }
-                        GlassButton {
-                            text: "Use built-in"
-                            compact: true
-                            buttonHeight: 26
-                            fontSize: 11
-                            horizontalPadding: 10
-                            active: true
-                            onClicked: studio.setSetting("clock_pos", "auto")
-                        }
+                        visible: sheet.curClockMode === "off"
+                        text: "Clocks hidden — pure screensaver canvas."
+                        color: Qt.rgba(0.84, 0.85, 0.88, 0.68)
+                        font.pixelSize: 12
+                        wrapMode: Text.WordWrap
+                        renderType: Text.NativeRendering
                     }
 
-                    /* Allow toggling 12h/24h directly on digital built-in clocks (HiFi) */
-                    RowLayout {
-                        width: parent.width
-                        visible: sheet.usingBuiltInClock && studio.activeWorldId === "hifi"
-                        Text {
-                            text: "24-hour time"
-                            color: "#FFFBF2"
-                            font.pixelSize: 13
-                            Layout.fillWidth: true
-                            renderType: Text.NativeRendering
-                        }
-                        GlassSwitch {
-                            checked: Boolean(studio.settings.clock_24h !== undefined ? studio.settings.clock_24h : false)
-                            onToggled: function(v) { studio.setSetting("clock_24h", v) }
-                        }
-                    }
-
-                    /* Curated 6-Face Fallback Specimen Grid (only when an overlay clock is active) */
+                    /* Curated 6-Face Classic Overlay Grid & Placement Pad */
                     Column {
                         width: parent.width
                         spacing: 10
-                        visible: !sheet.usingBuiltInClock && sheet.showClock
+                        visible: sheet.curClockMode === "classic"
 
                         Grid {
                             width: parent.width
@@ -361,7 +320,7 @@ Item {
                                         anchors.fill: parent
                                         hoverEnabled: true
                                         cursorShape: Qt.PointingHandCursor
-                                        onClicked: studio.updateSettings({ clock_style: tile.modelData.id, show_clock: true })
+                                        onClicked: studio.updateSettings({ clock_style: tile.modelData.id, clock_mode: "classic", show_clock: true })
                                     }
                                 }
                             }
@@ -435,6 +394,13 @@ Item {
                                 }
                             }
                         }
+                    }
+
+                    /* Shared Format & Soft Presence Controls (for both Built-in and Classic modes) */
+                    Column {
+                        width: parent.width
+                        spacing: 10
+                        visible: sheet.curClockMode !== "off"
 
                         RowLayout {
                             width: parent.width

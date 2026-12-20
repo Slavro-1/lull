@@ -50,6 +50,7 @@ public:
         float soundLayer2Volume = 0.35f;
         bool audioReactive = false;
 
+        QString clockMode = QStringLiteral("builtin");
         bool showClock = true;
         QString clockStyle = QStringLiteral("auto");
         QString clockPos = QStringLiteral("auto");
@@ -107,7 +108,7 @@ public:
                     const QString &layer2, float layer2Volume, bool reactive);
     void applyLook(bool showClock, const QString &style, const QString &pos,
                    bool clock24h, bool clockSubtle, const QString &amberMode,
-                   bool vinylMood, bool roomLightAuto, bool zenMode);
+                   bool vinylMood, bool roomLightAuto, bool zenMode, const QString &clockMode);
     void applySceneTuning(float speed, float bloom, float audioGain,
                           bool touchCanvas, bool terrariumMemory, bool weatherEnabled,
                           double lat, double lon);

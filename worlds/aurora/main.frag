@@ -145,5 +145,44 @@ void main() {
     }
     vec3 c = landscape(q,jitter);
     if(y>0.) c = c*vec3(.51,.59,.68)*exp(-y*2.5)+vec3(.0015,.003,.007);
+
+    // Built-in Polar Compass & Fjord Reflection Timepiece (lower-right dark water)
+    if (u_BuiltinClock > .5) {
+        float asp = u_Resolution.x / u_Resolution.y;
+        vec2 sc = vec2(v_UV.x * asp, v_UV.y);
+        vec2 org = vec2(asp - 0.064, 0.145) + u_Parallax * vec2(-0.003, -0.002);
+        vec2 lp = sc - org;
+        float aa = 1.15 / u_Resolution.y;
+        float pres = mix(1.0, 0.62, u_ClockSubtle);
+        vec3 frost = vec3(0.90, 0.97, 0.96);
+        vec3 aurCol = mix(vec3(0.28, 0.96, 0.74), vec3(0.66, 0.42, 0.98), 0.5 + 0.5 * sin(u_Time * 0.25 + lp.x * 4.0));
+
+        float tH = 0.058;
+        float dTime = fun_clock_time_d(lp / tH, true, 2) * tH;
+        float mTime = 1.0 - smoothstep(0.0021 - aa, 0.0021 + aa, dTime);
+
+        /* Rippled polar fjord water reflection directly underneath the numerals */
+        float wave = (fun_noise2(vec2(sc.x * 16.0, sc.y * 52.0 - u_Time * 0.6)) - 0.5) * 0.008;
+        vec2 rp = vec2(lp.x + wave, -0.072 - lp.y * 1.35);
+        float dRefl = fun_clock_time_d(rp / tH, true, 2) * tH;
+        float mRefl = (1.0 - smoothstep(0.0025 - aa * 2.5, 0.0025 + aa * 2.5, dRefl)) * smoothstep(-0.088, -0.036, lp.y) * step(lp.y, -0.032);
+
+        /* Subtle magnetic meridian arc + sweeping second aurora spark */
+        float barW = 0.23;
+        float dRule = max(abs(lp.y + 0.036) - 0.0007, max(-lp.x - barW, lp.x));
+        float mRule = 1.0 - smoothstep(-aa, aa, dRule);
+        float sx = -barW + (u_Clock.z / 60.0) * barW;
+        float spark = exp(-dot(lp - vec2(sx, -0.036), lp - vec2(sx, -0.036)) * 12000.0);
+
+        float dH = 0.0145;
+        float dDate = fun_clock_date_d((lp - vec2(0.0, -0.056)) / dH, 2) * dH;
+        float mDate = 1.0 - smoothstep(0.00095 - aa, 0.00095 + aa, dDate);
+
+        c += aurCol * (mRefl * 0.16 + spark * 0.55) * pres;
+        c = mix(c, aurCol, mRule * 0.45 * pres);
+        c = mix(c, frost, mTime * 0.94 * pres);
+        c = mix(c, mix(frost, aurCol, 0.35), mDate * 0.80 * pres);
+    }
+
     FragColor = vec4(c,1.);
 }

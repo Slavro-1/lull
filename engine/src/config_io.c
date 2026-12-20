@@ -355,6 +355,7 @@ bool save_studio_toml(const FunStudioControls *ctrl, const FunWorldCatalog *cat)
 
     fprintf(f, "version = 4\n");
     fprintf(f, "clock_style = \"%s\"\n", clock_style_to_str(ctrl->clock_style));
+    fprintf(f, "clock_mode = \"%s\"\n", fun_clock_mode_name(ctrl->clock_mode));
     fprintf(f, "clock_24h = %s\n", ctrl->clock_24h ? "true" : "false");
     fprintf(f, "clock_pos = \"%s\"\n", clock_pos_to_str(ctrl->clock_pos));
     fprintf(f, "clock_subtle = %s\n", ctrl->clock_subtle ? "true" : "false");
@@ -482,6 +483,7 @@ bool load_studio_toml(AppArgs *a) {
     a->show_weather = false;
     a->weather_enabled = false;
     a->onboarding_completed = a->has_onboarding_completed = false;
+    a->has_clock_mode = false;
     a->has_window_geom = false;
     a->window_x = a->window_y = a->window_w = a->window_h = 0;
     a->window_maximized = a->window_fullscreen = false;
@@ -509,6 +511,10 @@ bool load_studio_toml(AppArgs *a) {
         bool bval = (strcmp(vbuf, "true") == 0);
 
         if      (strcmp(k, "clock_style") == 0)         snprintf(a->clock_style, sizeof a->clock_style, "%.*s", (int)sizeof a->clock_style - 1, vbuf);
+        else if (strcmp(k, "clock_mode") == 0) {
+            strcpy(a->clock_mode, fun_clock_mode_name(fun_clock_mode_parse(vbuf)));
+            a->has_clock_mode = true;
+        }
         else if (strcmp(k, "clock_24h") == 0)           a->clock_24h = bval;
         else if (strcmp(k, "clock_pos") == 0)           snprintf(a->clock_pos, sizeof a->clock_pos, "%.*s", (int)sizeof a->clock_pos - 1, vbuf);
         else if (strcmp(k, "clock_subtle") == 0)        a->clock_subtle = bval;
@@ -567,6 +573,8 @@ bool load_studio_toml(AppArgs *a) {
         else if (strcmp(k, "window_fullscreen") == 0)  a->window_fullscreen = bval;
     }
     free(txt);
+    if (!a->has_clock_mode) strcpy(a->clock_mode, a->show_clock ? "builtin" : "off");
+    a->show_clock = strcmp(a->clock_mode, "off") != 0;
     a->has_window_geom = a->window_w >= 640 && a->window_h >= 400;
     return true;
 }

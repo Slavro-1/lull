@@ -132,5 +132,42 @@ void main() {
     leaf(col,p-a-node(.593,.51,.169),vec2(-.312,-.144)-wind,.074,px);
     cherry(col,p,a,.593,.51,0.);
     col += u_Param0.z*(1.6*glints(p,5.7,t,.023)+.1*glints(p,3.8,.63*t,.27));
+
+    // Built-in Firefly-Lit Botanical Glass Timepiece (upper-left twilight canopy)
+    if (u_BuiltinClock > .5) {
+        vec2 sc = vec2(v_UV.x * u_Resolution.x / u_Resolution.y, v_UV.y);
+        vec2 org = vec2(0.066, 0.870) + u_Parallax * vec2(-0.004, -0.002);
+        vec2 lp = sc - org;
+        float aa = 1.15 / u_Resolution.y;
+        float pres = mix(1.0, 0.62, u_ClockSubtle);
+        vec3 cream = vec3(1.00, 0.95, 0.86);
+        vec3 lantern = vec3(1.00, 0.66, 0.24);
+
+        float tH = 0.058;
+        float dTime = fun_clock_time_d(lp / tH, true, 0) * tH;
+        float mTime = 1.0 - smoothstep(0.0021 - aa, 0.0021 + aa, dTime);
+
+        /* Delicate botanical stem line with a drifting firefly second-ember */
+        float barW = 0.242;
+        float barY = -0.042 + 0.004 * sin(lp.x * 13.0);
+        float dStem = max(abs(lp.y - barY) - 0.00075, max(-lp.x, lp.x - barW));
+        float mStem = 1.0 - smoothstep(-aa, aa, dStem);
+        float fx = (u_Clock.z / 60.0) * barW;
+        float fy = -0.042 + 0.004 * sin(fx * 13.0);
+        float dFly = length(lp - vec2(fx, fy));
+        float mFly = 1.0 - smoothstep(0.0034 - aa, 0.0034 + aa, dFly);
+        float flyGlow = exp(-dFly * dFly * 9500.0) * (0.55 + 0.22 * sin(t * 2.4));
+
+        float dH = 0.015;
+        float dDate = fun_clock_date_d((lp - vec2(0.0, -0.068)) / dH, 0) * dH;
+        float mDate = 1.0 - smoothstep(0.00095 - aa, 0.00095 + aa, dDate);
+
+        col = mix(col, lantern, mStem * 0.45 * pres);
+        col += lantern * flyGlow * pres;
+        col = mix(col, cream, mTime * 0.95 * pres);
+        col = mix(col, mix(cream, lantern, 0.42), mDate * 0.82 * pres);
+        col = mix(col, vec3(1.0, 0.88, 0.56), mFly * 0.96 * pres);
+    }
+
     FragColor = vec4(col,1.);
 }

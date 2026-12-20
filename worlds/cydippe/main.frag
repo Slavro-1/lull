@@ -149,5 +149,52 @@ void main() {
     c += .13*swimmer(p,vec2(.74,.27),.04,-.16,7.,t,px);
     c += .73*swimmer(p,vec2(-.427,-.115),.144,.39,2.,t,px);
     c += swimmer(p,vec2(.209,.093),.237,-.53,5.,t,px);
+
+    // Built-in Bioluminescent Abyssal Comb-Ring Timepiece (upper-left deep ocean)
+    if (u_BuiltinClock > .5) {
+        vec2 sc = vec2(v_UV.x * u_Resolution.x / u_Resolution.y, v_UV.y);
+        vec2 drift = vec2(0.002 * sin(t * 0.42), 0.0025 * cos(t * 0.35));
+        vec2 org = vec2(0.140, 0.832) + drift + u_Parallax * vec2(-0.004, -0.002);
+        vec2 lp = sc - org;
+        float aa = 1.15 / u_Resolution.y;
+        float pres = mix(1.0, 0.62, u_ClockSubtle);
+        float rD = length(lp);
+        float rad = 0.088;
+
+        /* Iridescent ctenophore comb-row ring */
+        float ang = atan(lp.x, lp.y);
+        float secAng = (u_Clock.z / 60.0) * 6.2831853;
+        float angDiff = mod(ang - secAng + 3.14159265, 6.2831853) - 3.14159265;
+        vec3 irid = mix(vec3(0.36, 0.90, 0.98), vec3(0.72, 0.48, 0.98), 0.5 + 0.5 * sin(ang * 2.0 - t * 0.9));
+        vec3 seaGlass = vec3(0.90, 0.97, 1.00);
+
+        float dRing = abs(rD - rad) - 0.0008;
+        float mRing = 1.0 - smoothstep(-aa, aa, dRing);
+        /* 24 delicate comb-plate cilia ticks pulsing softly around the rim */
+        float s24 = 6.2831853 / 24.0;
+        float rel24 = ang - round(ang / s24) * s24;
+        float dCil = max(abs(rel24) * rD - 0.0006, abs(rD - (rad - 0.005)) - 0.004);
+        float mCil = 1.0 - smoothstep(-aa, aa, dCil);
+        float pulseWave = 0.38 + 0.62 * exp(-angDiff * angDiff * 6.0);
+
+        vec2 sPos = vec2(sin(secAng), cos(secAng)) * rad;
+        float dDot = length(lp - sPos);
+        float mDot = 1.0 - smoothstep(0.0036 - aa, 0.0036 + aa, dDot);
+        float dGlow = exp(-dDot * dDot * 11000.0) * 0.62;
+
+        float tH = 0.036;
+        float dTime = fun_clock_time_d((lp - vec2(0.0, 0.008)) / tH, false, 1) * tH;
+        float mTime = 1.0 - smoothstep(0.0015 - aa, 0.0015 + aa, dTime);
+
+        float dH = 0.0125;
+        float dDate = fun_clock_date_d((lp - vec2(0.0, -0.042)) / dH, 1) * dH;
+        float mDate = 1.0 - smoothstep(0.00085 - aa, 0.00085 + aa, dDate);
+
+        c += irid * ((mRing * 0.36 + mCil * 0.55) * pulseWave + dGlow) * pres;
+        c = mix(c, seaGlass, mDot * 0.96 * pres);
+        c = mix(c, seaGlass, mTime * 0.95 * pres);
+        c = mix(c, mix(seaGlass, irid, 0.45), mDate * 0.82 * pres);
+    }
+
     FragColor = vec4(c,1.);
 }

@@ -30,6 +30,7 @@ class StudioController : public QObject {
     Q_PROPERTY(bool activeWorldHasPasses READ activeWorldHasPasses NOTIFY activeWorldChanged)
     Q_PROPERTY(bool activeWorldFavorite READ activeWorldFavorite NOTIFY activeWorldChanged)
     Q_PROPERTY(QVariantList activeWorldParams READ activeWorldParams NOTIFY activeWorldChanged)
+    Q_PROPERTY(QString clockMode READ clockMode NOTIFY settingsChanged)
     Q_PROPERTY(QString effectiveClockZone READ effectiveClockZone NOTIFY effectiveClockZoneChanged)
 
     Q_PROPERTY(QString activeSheet READ activeSheet WRITE setActiveSheet NOTIFY activeSheetChanged)
@@ -105,6 +106,8 @@ public:
     bool activeWorldHasPasses() const;
     bool activeWorldFavorite() const;
     QVariantList activeWorldParams() const;
+    QString clockMode() const;
+    Q_INVOKABLE void setClockMode(const QString &mode);
     QString effectiveClockZone() const;
 
     QString activeSheet() const { return m_activeSheet; }

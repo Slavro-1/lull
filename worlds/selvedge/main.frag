@@ -91,5 +91,39 @@ void main() {
          1.8+2.4*x+1.13*sin(x*3.5+turn),1.42,1.,1.);
     silk(c,p,3.5,-.50+.131*sin(4.4*x+1.+turn*.6),.23,
          1.67-1.32*x-.68*turn,1.45,.11,.63);
+
+    // Built-in Woven Gold-Thread Jacquard Atelier Timepiece (upper-left)
+    if (u_BuiltinClock > .5) {
+        vec2 sc = vec2(v_UV.x * u_Resolution.x / u_Resolution.y, v_UV.y);
+        vec2 org = vec2(0.064, 0.872) + u_Parallax * vec2(-0.003, -0.002);
+        vec2 lp = sc - org;
+        float aa = 1.15 / u_Resolution.y;
+        float pres = mix(1.0, 0.62, u_ClockSubtle);
+        vec3 silkIvory = vec3(0.98, 0.94, 0.88);
+        vec3 threadGold = vec3(0.94, 0.72, 0.38) * (0.88 + 0.16 * sin(lp.x * 240.0 + u_Time * 0.6));
+
+        float tH = 0.060;
+        float dTime = fun_clock_time_d(lp / tH, true, 0) * tH;
+        float mTime = 1.0 - smoothstep(0.0021 - aa, 0.0021 + aa, dTime);
+        float shTime = 1.0 - smoothstep(0.0021 - aa * 2.0, 0.0021 + aa * 3.0, fun_clock_time_d((lp - vec2(0.0015, -0.0025)) / tH, true, 0) * tH);
+
+        /* Dashed woven gold selvedge stitch rule */
+        float barW = 0.242;
+        float stitch = step(0.32, fract(lp.x * 72.0));
+        float dRule = max(abs(lp.y + 0.042) - 0.0010, max(-lp.x, lp.x - barW));
+        float mRule = (1.0 - smoothstep(-aa, aa, dRule)) * (0.45 + 0.55 * stitch);
+
+        float dH = 0.015;
+        float dDate = fun_clock_date_d((lp - vec2(0.0, -0.065)) / dH, 0) * dH;
+        float mDate = 1.0 - smoothstep(0.00095 - aa, 0.00095 + aa, dDate);
+
+        float scrim = exp(-dot((lp - vec2(0.11, -0.02)) * vec2(3.8, 9.2), (lp - vec2(0.11, -0.02)) * vec2(3.8, 9.2))) * 0.34;
+        c *= 1.0 - scrim * pres;
+        c *= 1.0 - shTime * 0.45 * pres;
+        c = mix(c, threadGold, mRule * 0.90 * pres);
+        c = mix(c, silkIvory, mTime * 0.96 * pres);
+        c = mix(c, mix(silkIvory, threadGold, 0.30), mDate * 0.84 * pres);
+    }
+
     FragColor = vec4(c,1.);
 }

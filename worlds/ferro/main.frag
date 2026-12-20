@@ -153,5 +153,56 @@ void main() {
     col = mix(col,innerWall,1.-smoothstep(-dr,dr,r-inner));
     vec2 dx = vec2(.28,.21)*scale;
     col = .5*(compositeOil(p+dx,col)+compositeOil(p-dx,col));
+
+    // Built-in Turned Bronze Laboratory Induction Gauge (upper-left studio backdrop)
+    if (u_BuiltinClock > .5) {
+        vec2 sc = vec2(v_UV.x * u_Resolution.x / u_Resolution.y, v_UV.y);
+        vec2 org = vec2(0.140, 0.832) + u_Parallax * vec2(-0.003, -0.002);
+        vec2 lp = sc - org;
+        float aa = 1.15 / u_Resolution.y;
+        float pres = mix(1.0, 0.62, u_ClockSubtle);
+        float rD = length(lp);
+        float rad = 0.088;
+
+        vec3 bronzeCol = vec3(0.84, 0.58, 0.32);
+        vec3 oilBlue = vec3(0.54, 0.76, 0.92);
+        vec3 ivory = vec3(0.96, 0.93, 0.88);
+
+        /* Open 270-degree induction dial arc + sweeping copper magnetic needle bead */
+        float ang = atan(lp.x, lp.y); /* 0 at top, clockwise */
+        float arcMask = step(abs(ang), 2.356194);
+        float dArc = abs(rD - rad) - 0.0009;
+        float mArc = (1.0 - smoothstep(-aa, aa, dArc)) * arcMask;
+        /* Subtle inner magnetic flux ring */
+        float dInArc = abs(rD - (rad - 0.009)) - 0.0005;
+        float mInArc = (1.0 - smoothstep(-aa, aa, dInArc)) * arcMask;
+        /* 12 radial brass flux ticks */
+        float sec12 = 6.2831853 / 12.0;
+        float relA = ang - round(ang / sec12) * sec12;
+        float dTk = max(abs(relA) * rD - 0.0007, abs(rD - (rad - 0.0045)) - 0.0045);
+        float mTk = (1.0 - smoothstep(-aa, aa, dTk)) * arcMask;
+
+        float sAng = -2.356194 + (u_Clock.z / 60.0) * 4.712389;
+        vec2 sPos = vec2(sin(sAng), cos(sAng)) * rad;
+        float dBead = length(lp - sPos);
+        float mBead = 1.0 - smoothstep(0.0036 - aa, 0.0036 + aa, dBead);
+        float bGlow = exp(-dBead * dBead * 12000.0) * 0.55;
+
+        float tH = 0.036;
+        float dTime = fun_clock_time_d((lp - vec2(0.0, 0.008)) / tH, false, 1) * tH;
+        float mTime = 1.0 - smoothstep(0.0015 - aa, 0.0015 + aa, dTime);
+
+        float dH = 0.0125;
+        float dDate = fun_clock_date_d((lp - vec2(0.0, -0.044)) / dH, 1) * dH;
+        float mDate = 1.0 - smoothstep(0.00085 - aa, 0.00085 + aa, dDate);
+
+        col = mix(col, bronzeCol, (mArc * 0.55 + mTk * 0.45) * pres);
+        col = mix(col, oilBlue, mInArc * 0.30 * pres);
+        col += bronzeCol * bGlow * pres;
+        col = mix(col, bronzeCol * 1.18, mBead * 0.96 * pres);
+        col = mix(col, ivory, mTime * 0.95 * pres);
+        col = mix(col, mix(ivory, bronzeCol, 0.42), mDate * 0.82 * pres);
+    }
+
     FragColor = vec4(col,1.);
 }

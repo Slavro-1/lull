@@ -114,5 +114,50 @@ void main() {
     col += trans*mix(air,sky,smoothstep(-.05,.012,view.y));
     vec2 signXY = 1.-2.*corner;
     vec3 diff = dFdxFine(col)*signXY.x+dFdyFine(col)*signXY.y;
-    FragColor = vec4(col+.259*(1.-trans)*diff,1.);
+    vec3 outCol = col+.259*(1.-trans)*diff;
+
+    // Built-in Stratospheric Meridian Instrument (upper-left sky, solar-adaptive ink)
+    if (u_BuiltinClock > .5) {
+        vec2 sc = vec2(v_UV.x * u_Resolution.x / u_Resolution.y, v_UV.y);
+        vec2 org = vec2(0.068, 0.875) + u_Parallax * vec2(-0.004, -0.002);
+        vec2 lp = sc - org;
+        float aa = 1.15 / u_Resolution.y;
+        float pres = mix(1.0, 0.62, u_ClockSubtle);
+        float dayAmt = smoothstep(-0.08, 0.35, u_SunElev);
+        vec3 ink = mix(vec3(0.95, 0.92, 0.88), vec3(0.11, 0.14, 0.21), dayAmt);
+        vec3 acc = mix(vec3(1.00, 0.74, 0.48), vec3(0.76, 0.36, 0.16), dayAmt);
+
+        float tH = 0.062;
+        float dTime = fun_clock_time_d(lp / tH, true, 0) * tH;
+        float mTime = 1.0 - smoothstep(0.0022 - aa, 0.0022 + aa, dTime);
+
+        /* Altimeter meridian horizon line with live solar/lunar transit diamond */
+        float barW = 0.255;
+        float barY = -0.044;
+        float dBar = max(abs(lp.y - barY) - 0.0007, max(-lp.x, lp.x - barW));
+        float mBar = 1.0 - smoothstep(-aa, aa, dBar);
+        /* Fine flight-level degree ticks along the meridian */
+        float tickX = mod(lp.x, 0.032) - 0.016;
+        float dTick = max(abs(tickX) - 0.0005, abs(lp.y - barY) - 0.0032);
+        float mTick = (1.0 - smoothstep(-aa, aa, dTick)) * step(0.0, lp.x) * step(lp.x, barW);
+        float dotX = clamp(u_Clock.w, 0.02, 0.98) * barW;
+        vec2 dp = lp - vec2(dotX, barY);
+        float dDia = abs(dp.x) + abs(dp.y) - 0.0055;
+        float mDia = 1.0 - smoothstep(-aa, aa, dDia);
+        float halo = exp(-dot(dp, dp) * 9000.0) * 0.42;
+
+        float dH = 0.0155;
+        float dDate = fun_clock_date_d((lp - vec2(0.0, -0.068)) / dH, 0) * dH;
+        float mDate = 1.0 - smoothstep(0.0010 - aa, 0.0010 + aa, dDate);
+
+        float scrim = exp(-dot((lp - vec2(0.11, -0.022)) * vec2(3.8, 9.5), (lp - vec2(0.11, -0.022)) * vec2(3.8, 9.5))) * 0.22;
+        outCol = mix(outCol, mix(vec3(0.01, 0.012, 0.025), vec3(0.95, 0.94, 0.92), dayAmt), scrim * pres);
+        outCol = mix(outCol, ink, (mBar * 0.36 + mTick * 0.24) * pres);
+        outCol = mix(outCol, ink, mTime * 0.92 * pres);
+        outCol = mix(outCol, ink, mDate * 0.78 * pres);
+        outCol += acc * halo * pres * (1.0 - 0.65 * dayAmt);
+        outCol = mix(outCol, acc, mDia * 0.95 * pres);
+    }
+
+    FragColor = vec4(outCol,1.);
 }

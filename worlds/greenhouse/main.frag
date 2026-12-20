@@ -182,7 +182,7 @@ void main() {
     col*=mix(.51,.76,day)*(1.-smoothstep(.7,.97,m.r)*.42);
     float lamps=1.-.78*day;
     vec2 clkP=(vec2(v_UV.x,1.-v_UV.y)+u_Parallax*(.28-.42)*3./size)*size;
-    col=conservatoryClock(col,clkP,day,lamps,ambient,direct);
+    if(u_BuiltinClock>.5) col=conservatoryClock(col,clkP,day,lamps,ambient,direct);
     col+=beam*mix(vec3(.046,.095,.154),solar*.55,day);
     col+=vec3(.165,.069,.017)*pool*floorMask*(1.-day)*(.92-.48*bars);
     col+=mix(vec3(.042,.103,.17),solar*.43,day)*veil*(.46+.78*transmission);

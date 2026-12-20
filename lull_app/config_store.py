@@ -71,6 +71,12 @@ def normalize_sound_preset(name, allow_auto=False, allow_none=False):
 _CLOCK_ALIASES = {'split_tile': 'modern', 'ghost': 'minimal', 'aperture': 'orbital', 'nixie': 'modern', 'swiss': 'modern', 'horizon': 'minimal', 'monument': 'editorial', 'chrono': 'modern'}
 
 
+def _normalize_clock(settings, source):
+    mode = source.get('clock_mode', 'off' if source.get('show_clock') is False else 'builtin')
+    settings['clock_mode'] = mode if mode in ('builtin', 'classic', 'off') else 'builtin'
+    settings['show_clock'] = settings['clock_mode'] != 'off'
+
+
 def _normalize_studio_choices(settings):
     style = settings["clock_style"]
     if isinstance(style, str):
@@ -95,6 +101,7 @@ DEFAULT_STUDIO_SETTINGS = {
     'clock_24h': False,
     'clock_pos': 'auto',
     'clock_subtle': False,
+    'clock_mode': 'builtin',
     'show_clock': True,
     'show_media': True,
     'media_mode': 'playing',
@@ -273,6 +280,7 @@ def load_studio_settings(path: Path | None = None) -> dict:
         result['amber_mode'] = DEFAULT_STUDIO_SETTINGS['amber_mode']
     if result['playlist'] not in VALID_PLAYLISTS:
         result['playlist'] = DEFAULT_STUDIO_SETTINGS['playlist']
+    _normalize_clock(result, data)
     _normalize_studio_choices(result)
     return result
 
@@ -299,6 +307,8 @@ def save_studio_settings(cfg: dict, path: Path | None = None) -> Path:
             if key in DEFAULT_STUDIO_SETTINGS and key != 'version':
                 current[key] = value
         current['version'] = DEFAULT_STUDIO_SETTINGS['version']
+        if 'clock_mode' in cfg or 'show_clock' in cfg:
+            _normalize_clock(current, cfg)
         _normalize_studio_choices(current)
 
         preserved_top = []

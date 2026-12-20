@@ -31,12 +31,8 @@ Item {
     property bool lightSurface: false
 
     readonly property bool clockAtBottomLeft: {
-        var showClk = Boolean(studio.settings.show_clock !== undefined ? studio.settings.show_clock : true)
-        if (!showClk) return false
-        var pos = String(studio.settings.clock_pos || "auto")
-        if (pos === "bottom_left") return true
-        if (pos !== "auto") return false
-        return !studio.activeWorldIsDiegetic && studio.effectiveClockZone === "bottom_left"
+        if (studio.clockMode !== "classic") return false
+        return studio.effectiveClockZone === "bottom_left"
     }
 
     readonly property bool preferRight: {

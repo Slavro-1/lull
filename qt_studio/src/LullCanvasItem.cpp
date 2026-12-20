@@ -181,6 +181,7 @@ public:
             st.roomLightAuto,
             st.zenMode
         );
+        lull_engine_set_clock_mode(m_engine, st.clockMode.toUtf8().constData());
         lull_engine_set_scene_tuning(
             m_engine,
             st.speed,
@@ -352,8 +353,9 @@ void LullCanvasItem::applyAudio(bool enabled, const QString &preset, float volum
 
 void LullCanvasItem::applyLook(bool showClock, const QString &style, const QString &pos,
                                bool clock24h, bool clockSubtle, const QString &amberMode,
-                               bool vinylMood, bool roomLightAuto, bool zenMode) {
+                               bool vinylMood, bool roomLightAuto, bool zenMode, const QString &clockMode) {
     QMutexLocker lk(&m_mutex);
+    m_state.clockMode = clockMode;
     m_state.showClock = showClock;
     m_state.clockStyle = style;
     m_state.clockPos = pos;

@@ -9,6 +9,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import tomllib
 import unittest
 from unittest.mock import patch
 
@@ -63,6 +64,44 @@ class TestQt6Studio(unittest.TestCase):
             with self.subTest(field=key):
                 self.assertGreaterEqual(status[key], 0.0)
                 self.assertLessEqual(status[key], 1.0)
+
+    def test_clock_defaults(self) -> None:
+        defaults = config_store.DEFAULT_STUDIO_SETTINGS
+        self.assertEqual(defaults['clock_mode'], 'builtin')
+        self.assertIs(defaults['clock_24h'], False)
+
+    def test_clock_modes_round_trip(self) -> None:
+        for mode in ('builtin', 'classic', 'off'):
+            with self.subTest(mode=mode):
+                shown = mode != 'off'
+                cfg = config_store.save_studio_settings(
+                    {'clock_mode': mode, 'show_clock': not shown},
+                )
+                with cfg.open('rb') as stream:
+                    saved = tomllib.load(stream)
+                loaded = config_store.load_studio_settings(cfg)
+                for settings in (saved, loaded):
+                    self.assertEqual(settings['clock_mode'], mode)
+                    self.assertIs(settings['show_clock'], shown)
+
+    def test_legacy_show_clock_migrates_to_clock_mode(self) -> None:
+        cfg = config_store.studio_config_path()
+        cfg.parent.mkdir(parents=True, exist_ok=True)
+        version = config_store.DEFAULT_STUDIO_SETTINGS['version']
+        for shown, mode in ((False, 'off'), (True, 'builtin')):
+            with self.subTest(show_clock=shown):
+                cfg.write_text(f'version = {version}\nshow_clock = {str(shown).lower()}\n',
+                               encoding='utf-8')
+                loaded = config_store.load_studio_settings(cfg)
+                self.assertEqual(loaded['clock_mode'], mode)
+                self.assertIs(loaded['show_clock'], shown)
+
+    def test_installer_file_validation(self) -> None:
+        result = subprocess.run(
+            [sys.executable, 'installer/install_files.py', 'validate'],
+            cwd=ROOT, capture_output=True, text=True, timeout=30,
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_retired_clock_styles_normalize_on_load(self) -> None:
         cfg = config_store.studio_config_path()

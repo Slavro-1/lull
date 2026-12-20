@@ -72,6 +72,14 @@ void fill_globals(FunGlobalsUBO *g, int w, int h, float elapsed, float dt,
     g->audio_meta[3] = ctrl ? ctrl->speed : 1.0f;
 
     if (sys) {
+        g->date[0] = sys->year;
+        g->date[1] = sys->month;
+        g->date[2] = sys->day;
+        g->date[3] = sys->weekday;
+        g->clock_meta[0] = ctrl && ctrl->clock_mode == FUN_CLOCK_MODE_BUILTIN;
+        g->clock_meta[1] = sys->hour >= 12;
+        g->clock_meta[2] = ctrl && ctrl->clock_24h;
+        g->clock_meta[3] = ctrl && ctrl->clock_subtle;
         int clk_hr = sys->hour;
         if (!ctrl || !ctrl->clock_24h) {
             clk_hr = clk_hr % 12;
@@ -135,6 +143,7 @@ static void resolve_default_dirs(AppArgs *a, const char *argv0) {
 static void default_args(AppArgs *a) {
     memset(a, 0, sizeof(*a));
     snprintf(a->order, sizeof(a->order), "random");
+    strcpy(a->clock_mode, "builtin");
     a->show_clock = true;
     a->show_media = true;
     a->show_weather = false;
@@ -264,6 +273,11 @@ static bool parse_args(int argc, char **argv, AppArgs *a) {
             a->ui_clicks = true; a->has_ui_clicks = true;
         } else if (strcmp(arg, "--pair-luma") == 0 && has_value) {
             a->pair_luma_bal = (float)atof(argv[++i]); a->has_pair_luma = true;
+        } else if (strcmp(arg, "--clock-mode") == 0 && has_value) {
+            const char *mode = argv[++i];
+            if (strcmp(mode, fun_clock_mode_name(fun_clock_mode_parse(mode)))) return false;
+            strcpy(a->clock_mode, mode);
+            a->has_clock_mode = true;
         } else if (strcmp(arg, "--clock") == 0) {
             a->show_clock = true; a->clock_set = true;
         } else if (strcmp(arg, "--no-clock") == 0) {
@@ -379,6 +393,7 @@ static bool parse_args(int argc, char **argv, AppArgs *a) {
              "  --world ID, --scene ID        Select a world\n"
              "  --windowed | --saver | --wallpaper\n"
              "  --studio, --gallery          Open Lull Studio\n"
+             "  --clock-mode builtin|classic|off\n"
              "  --tour | --no-tour           Open or suppress the welcome tour\n"
              "  --order random|sequential|day_arc\n"
              "  --ambient [--preset NAME] [--layer2 NAME] [--sound | --no-sound]\n"
@@ -387,6 +402,8 @@ static bool parse_args(int argc, char **argv, AppArgs *a) {
     if (version) puts("lull-stage " LULL_VERSION);
     if (help || version) exit(0);
 
+    if (!a->has_clock_mode && !a->show_clock) strcpy(a->clock_mode, "off");
+    a->show_clock = strcmp(a->clock_mode, "off") != 0;
     if (a->fps_cap > 0 && a->fps_cap < 15) a->fps_cap = 60;
     return true;
 }
@@ -771,14 +788,21 @@ static bool poll_bg_export(ExportJob *job, char *notice_out, size_t notice_cap) 
     return true;
 }
 
+static void merge_clock_settings(AppArgs *a, const AppArgs *cfg) {
+    if (!a->clock_set && !a->has_clock_mode) {
+        strcpy(a->clock_mode, cfg->clock_mode);
+        a->show_clock = cfg->show_clock;
+    }
+    if (!a->has_clock_style) snprintf(a->clock_style, sizeof a->clock_style, "%s", cfg->clock_style);
+    if (!a->has_clock_24h) a->clock_24h = cfg->clock_24h;
+    if (!a->has_clock_pos) snprintf(a->clock_pos, sizeof a->clock_pos, "%s", cfg->clock_pos);
+    if (!a->has_clock_subtle) a->clock_subtle = cfg->clock_subtle;
+}
+
 static void merge_studio_toml(AppArgs *a) {
     AppArgs cfg = *a;
     if (!load_studio_toml(&cfg)) return;
-    if (!a->clock_set) a->show_clock = cfg.show_clock;
-    if (!a->has_clock_style) snprintf(a->clock_style, sizeof a->clock_style, "%s", cfg.clock_style);
-    if (!a->has_clock_24h) a->clock_24h = cfg.clock_24h;
-    if (!a->has_clock_pos) snprintf(a->clock_pos, sizeof a->clock_pos, "%s", cfg.clock_pos);
-    if (!a->has_clock_subtle) a->clock_subtle = cfg.clock_subtle;
+    merge_clock_settings(a, &cfg);
     if (!a->has_media_mode) {
         a->show_media = cfg.show_media;
         snprintf(a->media_mode, sizeof a->media_mode, "%s", cfg.media_mode);
@@ -1204,6 +1228,10 @@ static int run_wayland_wallpaper(AppArgs args) {
 
     FunStudioControls ctrl;
     memset(&ctrl, 0, sizeof ctrl);
+    ctrl.clock_mode = fun_clock_mode_parse(args.clock_mode);
+    ctrl.clock_24h = args.clock_24h;
+    ctrl.clock_subtle = args.clock_subtle;
+    ctrl.show_clock = args.show_clock;
     ctrl.weather_enabled = args.weather_enabled;
     ctrl.show_weather = args.show_weather;
     ctrl.amber_mode = parse_amber_mode_str(args.amber_mode);
@@ -1553,6 +1581,7 @@ static FunStudioControls studio_controls(AppArgs args, const FunWorldMeta *meta,
 
     bool init_sound_auto = (strcmp(args.sound_preset, "auto") == 0 || !args.sound_preset[0]);
     FunStudioControls ctrl = {
+        .clock_mode = fun_clock_mode_parse(args.clock_mode),
         .show_clock = args.show_clock,
         .show_media = args.show_media,
         .show_weather = args.show_weather,
@@ -2443,9 +2472,8 @@ static int run_interactive(AppArgs args) {
                     }
                 } else if (sym == SDLK_c && !gallery_open) {
                     ctrl.zen_mode = false;
-                    if (!ctrl.show_clock) ctrl.show_clock = true;
-                    else if (ctrl.clock_style + 1 < FUN_CLOCK_STYLE_COUNT) ctrl.clock_style = (FunClockStyle)(ctrl.clock_style + 1);
-                    else { ctrl.clock_style = FUN_CLOCK_STYLE_SIGNATURE; ctrl.show_clock = false; }
+                    ctrl.clock_mode = (FunClockMode)((ctrl.clock_mode + 1) % 3);
+                    ctrl.show_clock = ctrl.clock_mode != FUN_CLOCK_MODE_OFF;
                     save_pending = true; save_pending_at = mono_now() + 0.55;
                 } else if (sym == SDLK_m && !gallery_open) {
                     ctrl.media_mode = (FunMediaMode)(((int)ctrl.media_mode + 1) % FUN_MEDIA_COUNT);
@@ -3146,7 +3174,7 @@ static int run_interactive(AppArgs args) {
                     fun_pipeline_set_extra_fx(&pair_pipe, room_light_cur, ctrl.pair_luma_bal, 0.0f, exit_fade);
                     fun_pipeline_render_world(&pair_pipe, &pair_gpu, &cat.items[pair_idx], &pg, &audio,
                                               eff_bloom, true, false);
-                    if (pair_hud) {
+                    if (pair_hud && ctrl.clock_mode == FUN_CLOCK_MODE_CLASSIC) {
                         fun_hud_render_secondary_clock(pair_hud, &pair_pipe, &cat.items[pair_idx], &sys, &ctrl, dt);
                     }
                 }
@@ -3268,6 +3296,8 @@ int main(int argc, char **argv) {
     }
 
     if (args.capture_world[0] || args.export_png[0] || args.export_mp4[0] || args.gen_thumbs) {
+        AppArgs cfg = args;
+        if (load_studio_toml(&cfg)) merge_clock_settings(&args, &cfg);
         return run_headless(&args);
     }
 

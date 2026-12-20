@@ -57,5 +57,50 @@ void main() {
     vec3 backing = vec3(.058,.039,.027)*(.78+.34*r.x);
     col *= 1.+.34*exp(-abs(edge)*.41);
     col = mix(backing,col,smoothstep(-.9,.9,edge));
+
+    // Built-in Vermilion Hanko Chop & Sumi Colophon stamped directly into the washi paper
+    if (u_BuiltinClock > .5) {
+        float asp = u_Resolution.x / u_Resolution.y;
+        vec2 sc = vec2(v_UV.x * asp, v_UV.y);
+        vec2 org = vec2(asp - 0.115, 0.815);
+        vec2 lp = sc - org;
+        float aa = 1.15 / u_Resolution.y;
+        float pres = mix(1.0, 0.64, u_ClockSubtle);
+
+        /* Absorb handmade washi paper tooth so the ink sits physically inside the fibers */
+        float paperAbsorb = clamp(0.84 + 0.24 * (tooth - 0.5) + 0.12 * (grain - 0.5), 0.70, 1.0);
+        vec3 sumiInk = vec3(0.045, 0.058, 0.088) * (0.90 + 0.16 * tooth);
+        vec3 cinnabar = vec3(0.68, 0.11, 0.08) * (0.88 + 0.22 * tooth);
+
+        float tH = 0.056;
+        float dStack = fun_clock_stack_d(lp / tH) * tH;
+        float mStack = (1.0 - smoothstep(0.0024 - aa, 0.0024 + aa, dStack)) * paperAbsorb;
+
+        /* Vertical cinnabar seal rule + carved square artist chop stamp */
+        float ruleX = 0.058;
+        float dRule = max(abs(lp.x - ruleX) - 0.0010, abs(lp.y - 0.006) - 0.062);
+        float mRule = (1.0 - smoothstep(-aa, aa, dRule)) * paperAbsorb;
+
+        vec2 cp = lp - vec2(ruleX, -0.068);
+        float dChopOuter = fun_sd_rounded_box(cp, vec2(0.0115, 0.0115), 0.0015);
+        float dChopInner = fun_sd_rounded_box(cp, vec2(0.0068, 0.0068), 0.0008);
+        float dChopMark = min(abs(cp.x) - 0.0011, abs(cp.y) - 0.0011);
+        float chopInk = max(1.0 - smoothstep(-aa, aa, max(dChopOuter, -dChopInner)),
+                            (1.0 - smoothstep(-aa, aa, max(dChopOuter, dChopMark))) * 0.88) * paperAbsorb;
+
+        float dH = 0.0135;
+        float dDate = fun_clock_date_d((lp - vec2(0.064, -0.100)) / dH, 2) * dH;
+        float mDate = (1.0 - smoothstep(0.0010 - aa, 0.0010 + aa, dDate)) * paperAbsorb;
+
+        /* Subtle paper lightening only if dark ink current passes behind numerals */
+        float bgLuma = dot(col, vec3(0.2126, 0.7152, 0.0722));
+        float darkBehind = 1.0 - smoothstep(0.22, 0.52, bgLuma);
+        vec3 effInk = mix(sumiInk, vec3(0.95, 0.90, 0.80), darkBehind * 0.85);
+
+        col = mix(col, effInk, mStack * 0.92 * pres);
+        col = mix(col, cinnabar, max(mRule * 0.86, chopInk * 0.92) * pres);
+        col = mix(col, effInk, mDate * 0.78 * pres);
+    }
+
     FragColor = vec4(col,1.);
 }

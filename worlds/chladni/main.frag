@@ -37,5 +37,42 @@ void main() {
     brass += vec3(3.9,2.56,1.10)*flash*keyPower;
     brass += vec3(.18,.113,.065) * pow(max(0.,dot(n,normalize(vec3(-key,.56)))),8.);
     vec3 col = mix(stone+vec3(.084,.042,.012)*ao*gleam,brass,sand);
+
+    // Built-in Engraved Brass Acoustic Slate Inlay (upper-left corner)
+    if (u_BuiltinClock > .5) {
+        vec2 sc = vec2(v_UV.x * u_Resolution.x / u_Resolution.y, v_UV.y);
+        vec2 org = vec2(0.072, 0.874);
+        vec2 lp = sc - org;
+        float aa = 1.15 / u_Resolution.y;
+        float pres = mix(1.0, 0.64, u_ClockSubtle);
+
+        /* Subtle quiet slate recess so shimmering sand never obscures legibility */
+        float dRec = fun_sd_rounded_box(lp - vec2(0.118, -0.023), vec2(0.144, 0.068), 0.014);
+        float mRec = 1.0 - smoothstep(-aa, 0.014, dRec);
+        float mBevel = 1.0 - smoothstep(-aa, aa, abs(dRec) - 0.0008);
+        col = mix(col, stone * 0.72, mRec * 0.76 * pres);
+
+        vec3 inlayGold = vec3(0.96, 0.74, 0.36) * (0.86 + 0.20 * light);
+        vec3 warmCream = vec3(0.98, 0.91, 0.76);
+
+        float tH = 0.054;
+        float dTime = fun_clock_time_d(lp / tH, true, 0) * tH;
+        float mTime = 1.0 - smoothstep(0.0020 - aa, 0.0020 + aa, dTime);
+
+        /* Subtle standing-wave acoustic harmonic line beneath numerals */
+        float barW = 0.236;
+        float waveY = -0.041 + 0.0022 * sin(lp.x * 84.0) * cos(u_Time * 1.4);
+        float dWave = max(abs(lp.y - waveY) - 0.00075, max(-lp.x, lp.x - barW));
+        float mWave = 1.0 - smoothstep(-aa, aa, dWave);
+
+        float dH = 0.0145;
+        float dDate = fun_clock_date_d((lp - vec2(0.0, -0.063)) / dH, 0) * dH;
+        float mDate = 1.0 - smoothstep(0.00095 - aa, 0.00095 + aa, dDate);
+
+        col = mix(col, inlayGold, (mBevel * 0.35 + mWave * 0.78) * pres);
+        col = mix(col, warmCream, mTime * 0.95 * pres);
+        col = mix(col, inlayGold, mDate * 0.84 * pres);
+    }
+
     FragColor = vec4(col,1);
 }
