@@ -624,8 +624,8 @@ Window {
             dockVisible: dockSpring.value > 0.05
             dockWidth: dockShell.fullW
             dockTopY: dockShell.y
-            leftSheetOpen: lookSheet.visible && lookSheet.anchorLeft
-            rightSheetOpen: (lookSheet.visible && !lookSheet.anchorLeft) || soundSheet.visible || labSheet.visible
+            leftSheetOpen: lookSheet.visible || soundSheet.visible
+            rightSheetOpen: labSheet.visible
         }
 
         /* =========================================================================

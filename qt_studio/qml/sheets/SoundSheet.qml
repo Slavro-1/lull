@@ -59,7 +59,7 @@ Item {
 
     width: Math.min(380, sceneWidth - 36)
     height: Math.min(sceneHeight - 116, 610)
-    x: sceneWidth - width - 20 + (1.0 - openSpring.value) * 44
+    x: 20 - (1.0 - openSpring.value) * 44
     y: Math.round((sceneHeight - height - 56) * 0.5)
     opacity: Math.max(0.0, Math.min(1.0, openSpring.value * 1.35))
     visible: openSpring.value > 0.01
