@@ -126,15 +126,36 @@ vec3 compositeOil(vec2 p, vec3 under) {
     return mix(under,oil(p),mask);
 }
 
+// Miniature 3D ferrofluid height field inside the side tabletop chronometer (normalized unit disk).
+float miniFerroH(vec2 q, float hrP, float mnP, float t) {
+    float r = length(q);
+    float aUp = atan(q.x, q.y);
+    float stepA = 6.2831853 / 12.0;
+    float k = round(aUp / stepA);
+    float aK = k * stepA;
+    bool isCard = mod(abs(k), 3.0) < 0.5;
+    vec2 spPos = vec2(sin(aK), cos(aK)) * 0.80;
+    float spR = isCard ? 0.115 : 0.078;
+    float spH = (isCard ? 0.22 : 0.14) * pow(max(0.0, 1.0 - length(q - spPos) / spR), 1.6);
+
+    float dHr = fun_clock_hand(q, hrP, 0.50, 0.11, 0.088, 0.040);
+    float hrH = 0.23 * pow(smoothstep(0.050, -0.032, dHr), 1.15);
+
+    float dMn = fun_clock_hand(q, mnP, 0.72, 0.15, 0.060, 0.026);
+    float mnH = 0.19 * pow(smoothstep(0.042, -0.028, dMn), 1.15);
+
+    float hubH = 0.27 * pow(max(0.0, 1.0 - r / 0.145), 1.5);
+    float rip = 0.012 * sin(r * 24.0 - t * 2.2) * smoothstep(0.95, 0.18, r);
+    float meniscus = 0.032 * exp(-max(0.0, 0.96 - r) * 14.0);
+    return max(max(hrH, mnH), max(spH, hubH)) + rip + meniscus;
+}
+
 void main() {
-    float baseSlope = (u_BuiltinClock > .5) ? .82 : .377;
-    slope = baseSlope + .019*sin(.074*u_Time) + .033*u_Parallax.y;
+    slope = .377 + .019*sin(.074*u_Time) + .033*u_Parallax.y;
     heat = u_Param0.z*(1.+.21*u_AudioActive*u_Energy);
-    float scale = (u_BuiltinClock > .5)
-        ? max(3.68/u_Resolution.y, 5.50/u_Resolution.x)
-        : max(3.04/u_Resolution.y, 5.12/u_Resolution.x);
+    float scale = max(3.04/u_Resolution.y, 5.12/u_Resolution.x);
     vec2 p = (v_UV-.5)*u_Resolution*scale;
-    p.y = p.y*sqrt(1.+slope*slope) + ((u_BuiltinClock > .5) ? .06 : .272);
+    p.y = p.y*sqrt(1.+slope*slope)+.272;
     aa = scale*.66;
     float z = sqrt(max(0.,outer*outer-p.x*p.x));
     float opening = sqrt(max(0.,inner*inner-p.x*p.x));
@@ -147,6 +168,100 @@ void main() {
     vec3 col = vec3(.006,.009,.015)+sky*light*mix(.075,.132,.5+.5*u_SunElev);
     col += copper*(.049*bell(p.x-2.)*bell(p.y-.9)+.014*heat);
     col *= (.72+.48*stone)*(.035+.965*smoothstep(0.,1.15,distanceToFoot));
+
+    // Built-in Miniature Turned-Bronze Ferrofluid Pocket Chronometer resting on the upper-left tabletop
+    if (u_BuiltinClock > .5) {
+        float halfW = 0.5 * u_Resolution.x * scale;
+        float topY = 0.5 * u_Resolution.y * scale * sqrt(1.0 + slope * slope) + 0.272;
+        vec2 cPos = vec2(-min(1.86, halfW - 0.66), min(1.16, topY - 0.56));
+        vec2 dp = p - cPos;
+        float miniR = 0.345;
+        float miniOut = 0.402;
+        float tiltY = 0.86; // Gently propped up on a dark bronze cradle facing the camera
+        vec2 qDial = vec2(dp.x, dp.y / tiltY) / miniR;
+        float rDial = length(qDial);
+        float pres = mix(1.0, 0.70, u_ClockSubtle);
+
+        // Soft cast shadow onto the stone tabletop beneath the propped bronze cradle
+        vec2 shP = (dp - vec2(0.055, -0.095)) / vec2(miniOut * 1.18, miniOut * 0.72);
+        float shadow = exp(-dot(shP, shP) * 1.75);
+        col *= 1.0 - 0.68 * shadow * pres;
+
+        // Subtle turned-bronze rear bezel thickness (3D rim wall beneath the angled face)
+        vec2 backP = vec2(dp.x, (dp.y + 0.052) / tiltY) / miniOut;
+        float rBack = length(backP);
+        float mBack = cover((rBack - 1.0) * miniOut);
+        if (mBack > 0.001) {
+            float arcB = clamp(dp.x / miniOut, -1.0, 1.0);
+            float bLight = 0.07 + 0.58 * bell((arcB + 0.55) * 4.5) + 0.26 * bell((arcB - 0.55) * 7.5);
+            vec3 sideBronze = vec3(0.56, 0.33, 0.20) * bLight * smoothstep(-0.46, 0.15, dp.y);
+            sideBronze += copper * 0.25 * bLight * bell((rBack - 0.94) * 28.0);
+            col = mix(col, sideBronze, mBack * pres);
+        }
+
+        // Front turned-bronze bezel ring matching the hero coupe's lathe & copper reflection
+        float rOut = rDial * (miniR / miniOut);
+        float mBezel = cover((rOut - 1.0) * miniOut);
+        if (mBezel > 0.001) {
+            vec2 rad = (rDial > 0.001) ? (qDial / rDial) : vec2(0.0, 1.0);
+            float glint = bell((rad.x + 0.49) * 3.8) + 0.74 * bell((rad.x - 0.72) * 6.0);
+            float rNorm = clamp((rDial - 1.0) / (miniOut / miniR - 1.0), 0.0, 1.0);
+            float lathe = sin(rNorm * 32.0);
+            float bevel = bell((rNorm - 0.16) * 8.5) + 0.80 * bell((rNorm - 0.86) * 9.5);
+            float groove = bell((rNorm - 0.46) * 14.0);
+            vec3 brass = mix(vec3(0.57, 0.34, 0.21), vec3(0.78, 0.56, 0.34), glint * 0.72);
+            vec3 rimCol = brass * (0.07 + 0.42 * glint + 0.08 * rad.x * rad.x) * (1.0 + 0.09 * lathe);
+            rimCol *= 1.0 - 0.72 * groove;
+            rimCol += brass * (0.34 + 1.85 * glint) * bevel;
+            rimCol += copper * 0.28 * heat * bell((rNorm - 0.24) * 16.0);
+            col = mix(col, rimCol, mBezel * pres);
+        }
+
+        // Miniature glossy obsidian-navy ferrofluid pool with sculpted magnetic ridge hands & 12 droplets
+        float mPool = cover((rDial - 1.0) * miniR);
+        if (mPool > 0.001) {
+            float hrP = fract((mod(u_Clock.x, 12.0) + u_Clock.y / 60.0) / 12.0);
+            float mnP = fract((u_Clock.y + u_Clock.z / 60.0) / 60.0);
+            float eps = 0.012;
+            float hC = miniFerroH(qDial, hrP, mnP, u_Time);
+            float hx = (miniFerroH(qDial + vec2(eps, 0.0), hrP, mnP, u_Time)
+                      - miniFerroH(qDial - vec2(eps, 0.0), hrP, mnP, u_Time)) / (2.0 * eps);
+            float hy = (miniFerroH(qDial + vec2(0.0, eps), hrP, mnP, u_Time)
+                      - miniFerroH(qDial - vec2(0.0, eps), hrP, mnP, u_Time)) / (2.0 * eps);
+            vec3 n = normalize(vec3(-hx * 1.25, 1.0, -hy * 1.25));
+            vec3 view = normalize(vec3(0.0, 0.52, -0.85));
+            vec3 refD = reflect(-view, n);
+            float facing = clamp(dot(n, view), 0.0, 1.0);
+            float grazing = pow(1.0 - facing, 4.2);
+            float slopeAmt = smoothstep(0.08, 0.65, length(vec2(hx, hy)));
+            vec3 env = studio(refD, 0.042) * mix(0.28, 1.05, slopeAmt);
+            float edgeGlow = exp(-max(0.0, 1.0 - rDial) * 7.5);
+            env += heat * copper * edgeGlow * 0.45;
+            // Same thin-film oil interference as the main ferrofluid pool
+            float thick = 395.0 - 210.0 * hC + 35.0 * sin(0.25 * u_Time + 3.0 * qDial.x);
+            float path = 2.0 * thick * sqrt(1.48 * 1.48 - 1.0 + facing * facing);
+            vec3 film = cos(6.283185 * path / vec3(635.0, 532.0, 455.0));
+            vec3 F = vec3(0.085, 0.092, 0.110) * (1.0 + 0.72 * u_Param0.y * film);
+            F = mix(F, vec3(0.84), grazing);
+            vec3 poolCol = vec3(0.004, 0.008, 0.016) + F * env;
+            poolCol += sky * 0.06 * smoothstep(0.03, 0.24, hC);
+
+            // Crisp metallic specular crests along the two liquid-metal ridge hands & 12 rim droplets
+            float dHr = fun_clock_hand(qDial, hrP, 0.50, 0.11, 0.066, 0.028);
+            float dMn = fun_clock_hand(qDial, mnP, 0.72, 0.15, 0.042, 0.018);
+            float mHrCrest = 1.0 - smoothstep(-0.012, 0.018, dHr);
+            float mMnCrest = 1.0 - smoothstep(-0.012, 0.016, dMn);
+            float mHubCrest = 1.0 - smoothstep(-0.012, 0.016, rDial - 0.072);
+            poolCol += vec3(0.98, 0.64, 0.30) * mHrCrest * (0.48 + 0.42 * slopeAmt);
+            poolCol += vec3(0.72, 0.89, 1.08) * mMnCrest * (0.50 + 0.45 * slopeAmt);
+            poolCol += vec3(1.02, 0.74, 0.38) * mHubCrest * 0.52;
+
+            // Inner bronze wall rim shadow around the miniature pool
+            poolCol *= 0.42 + 0.58 * smoothstep(1.0, 0.85, rDial);
+            col = mix(col, poolCol, mPool * pres);
+        }
+    }
+
     col = mix(col, sideWall(p,z),cover(side));
     float rim = max(r-outer,inner-r);
     float dr = .57*fwidth(r);

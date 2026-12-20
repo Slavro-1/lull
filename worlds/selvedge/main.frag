@@ -67,22 +67,22 @@ void silk(inout vec3 col, vec2 p, float seed, float y, float radius,
         float chevron = weave(78.*x+abs(d-.067)*3.,78.*dx+3.*da);
         gold += smoothstep(.035,.052,d)*(1.-smoothstep(.084,.098,d))
                 *(.10+.42*smoothstep(.12,.82,chevron));
-        // Built-in 24k Gold-Bullion Jacquard Numerals woven directly into the hero crimson ribbon
+        // Built-in Compact 24k Gold-Bullion Jacquard Selvedge Mark woven off-center on the right stretch of ribbon 1.2
         if (u_BuiltinClock > .5 && abs(seed - 1.2) < 0.05 && side > 0) {
-            vec2 lp = vec2(x, -u * radius) / 0.165;
-            if (abs(lp.x) < 2.30 && abs(lp.y) < 0.78) {
+            vec2 lp = vec2(x - 0.54, -u * radius) / 0.082;
+            if (abs(lp.x) < 2.25 && abs(lp.y) < 0.78) {
                 float pres = mix(1.0, 0.65, u_ClockSubtle);
                 float dG = fun_clock_time_d(lp, false, 1);
-                float jaa = max(0.022, 1.3 * fwidth(lp.x));
-                float bullion = 1.0 - smoothstep(0.068 - jaa, 0.068 + jaa, dG);
-                float satinHalo = (1.0 - smoothstep(0.12 - jaa, 0.18 + jaa, dG)) * (1.0 - bullion);
-                // Deepen underlying crimson weave slightly behind bullion embroidery for unmistakable contrast
-                c *= 1.0 - 0.36 * satinHalo * pres;
+                float jaa = max(0.024, 1.3 * fwidth(lp.x));
+                float bullion = 1.0 - smoothstep(0.072 - jaa, 0.072 + jaa, dG);
+                float satinHalo = (1.0 - smoothstep(0.13 - jaa, 0.19 + jaa, dG)) * (1.0 - bullion);
+                // Subtle satin shadow thread behind the woven gold bullion for clean contrast
+                c *= 1.0 - 0.42 * satinHalo * pres;
                 // Modulate with real warp/weft yarn structure & anisotropic silk luster
-                float yarnTex = 0.78 + 0.22 * weave(135.0 * x + 4.0 * u, 135.0 * dx)
-                              + 0.14 * weave(62.0 * u, 62.0 * da);
-                vec3 bullionCol = vec3(1.18, 0.84, 0.36) * yarnTex * (0.48 + 0.75 * strip + 0.48 * sq(longLight));
-                c = mix(c, bullionCol, bullion * 0.94 * pres);
+                float yarnTex = 0.80 + 0.20 * weave(135.0 * x + 4.0 * u, 135.0 * dx)
+                              + 0.12 * weave(62.0 * u, 62.0 * da);
+                vec3 bullionCol = vec3(1.22, 0.88, 0.38) * yarnTex * (0.56 + 0.72 * strip + 0.44 * sq(longLight));
+                c = mix(c, bullionCol, bullion * 0.95 * pres);
             }
         }
         c += vec3(1.,.59,.245)*(1.+.28*stitch)*gold*min(1.,.01/da)*(.22+strip+sq(longLight)*.7)*u_Param0.y*back;
@@ -106,15 +106,16 @@ void main() {
     silk(c,p,4.1,.08+.17*sin(4.8*x-1.6+.38*turn),.245,
          1.3+1.32*sin(3.7*x-.4+turn)+x,1.1,.05,.85);
     if (u_BuiltinClock > .5) {
-        // Reserve a continuously front-facing stretch on hero crimson ribbon (1.2) and keep (3.5) clear below
-        float calm = exp(-x * x * 1.45);
+        // Leave the entire center & left tapestry flowing wild; only keep a small right-side embroidery patch front-facing
+        float dxR = x - 0.54;
+        float calm = exp(-dxR * dxR * 12.5);
         float y12 = mix(.081 - .212 * sin(4.45 * x + .74 - .46 * turn),
-                        .055 - .042 * sin(2.4 * x + .35 - .22 * turn), calm);
-        float r12 = mix(.197 + .042 * sin(5. * x), .245, calm);
+                        .110 - .038 * sin(2.6 * x + .40 - .22 * turn), calm);
+        float r12 = mix(.197 + .042 * sin(5. * x), .208, calm);
         float roll12 = mix(1.8 + 2.4 * x + 1.13 * sin(x * 3.5 + turn),
-                           1.5708 + .15 * sin(2.0 * x + .32 * turn), calm);
+                           1.5708 + .12 * sin(2.2 * x + .28 * turn), calm);
         silk(c,p,1.2,y12,r12,roll12,1.42,1.,1.);
-        silk(c,p,3.5,-.62+.11*sin(4.4*x+1.+turn*.6),.22,
+        silk(c,p,3.5,-.50+.131*sin(4.4*x+1.+turn*.6),.23,
              1.67-1.32*x-.68*turn,1.45,.11,.63);
     } else {
         silk(c,p,1.2,.081-.212*sin(4.45*x+.74-.46*turn),.197+.042*sin(5.*x),

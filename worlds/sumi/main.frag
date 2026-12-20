@@ -31,34 +31,36 @@ void main() {
     vec3 ink = texture(u_Pass3,uv).rgb;
     float wood = (grain-.5)*.16+(r.x-.5)*.12+(fibre-1.3)*.09;
 
-    // Built-in Wet Calligraphic Sumi Brushwork integrated into the handmade washi absorption model
+    // Built-in Wet Calligraphic Sumi Brushwork tucked into the lower-right ma space (authentic scroll colophon)
     float calligDensity = 0.0;
     float sealMask = 0.0;
     if (u_BuiltinClock > .5) {
-        vec2 cp = (p - vec2(0.0, 0.03)) / 0.22;
-        if (abs(cp.x) < 3.4 && abs(cp.y) < 1.35) {
+        float asp = u_Resolution.x / u_Resolution.y;
+        vec2 org = vec2(0.5 * asp - 0.30, -0.34);
+        vec2 cp = (p - org) / 0.106;
+        if (abs(cp.x) < 3.1 && abs(cp.y) < 1.25) {
             float pres = mix(1.0, 0.65, u_ClockSubtle);
-            // Calm organic ma breathing space: thin background swirl without mutating flow/ink buffers
-            float boxFade = smoothstep(3.35, 2.25, abs(cp.x)) * smoothstep(1.32, 0.82, abs(cp.y));
-            float clearZone = exp(-dot(cp * vec2(0.42, 0.90), cp * vec2(0.42, 0.90))) * boxFade;
-            ink.xy *= mix(1.0, 0.14, clearZone * pres);
+            // Calm local ma breathing space strictly in the lower-right corner; center ink river flows untouched
+            float boxFade = smoothstep(3.05, 2.15, abs(cp.x)) * smoothstep(1.22, 0.78, abs(cp.y));
+            float clearZone = exp(-dot(cp * vec2(0.45, 0.92), cp * vec2(0.45, 0.92))) * boxFade;
+            ink.xy *= mix(1.0, 0.18, clearZone * pres);
             if (abs(cp.x) < 2.35 && abs(cp.y) < 0.85) {
-                vec2 bw = cp + vec2(tooth - 0.5, pool - 0.5) * 0.052;
+                vec2 bw = cp + vec2(tooth - 0.5, pool - 0.5) * 0.044;
                 float dBrush = fun_clock_time_d(bw, false, 1);
                 // Organic loaded-fude stroke modulation + dry-brush kozo fiber bleed
-                float brushW = 0.066 + 0.017 * sin(cp.x * 4.8 + cp.y * 3.4) + 0.012 * (tooth - 0.5);
-                float stroke = 1.0 - smoothstep(brushW - 0.020, brushW + 0.026, dBrush);
+                float brushW = 0.068 + 0.015 * sin(cp.x * 4.8 + cp.y * 3.4) + 0.011 * (tooth - 0.5);
+                float stroke = 1.0 - smoothstep(brushW - 0.022, brushW + 0.026, dBrush);
                 float bleed = exp(-max(0.0, dBrush - brushW) * 20.0) * 0.24 * (0.45 + 0.55 * grain);
                 float kasure = clamp(0.84 + 0.30 * (tooth - 0.45) + 0.14 * (fibre - 1.3), 0.55, 1.15);
-                calligDensity = (stroke * 1.55 * kasure + bleed) * pres;
+                calligDensity = (stroke * 1.58 * kasure + bleed) * pres;
             }
             // Restrained single vermilion artist hanko seal tucked to the lower-right of the brushwork
-            vec2 sp = cp - vec2(2.08, -0.34);
-            if (abs(sp.x) < 0.22 && abs(sp.y) < 0.22) {
-                float sAA = 0.012;
-                float dOut = fun_sd_rounded_box(sp, vec2(0.115, 0.115), 0.016);
-                float dIn = fun_sd_rounded_box(sp, vec2(0.072, 0.072), 0.008);
-                float dCross = min(abs(sp.x) - 0.012, abs(sp.y) - 0.012);
+            vec2 sp = cp - vec2(2.08, -0.30);
+            if (abs(sp.x) < 0.24 && abs(sp.y) < 0.24) {
+                float sAA = 0.016;
+                float dOut = fun_sd_rounded_box(sp, vec2(0.125, 0.125), 0.018);
+                float dIn = fun_sd_rounded_box(sp, vec2(0.078, 0.078), 0.008);
+                float dCross = min(abs(sp.x) - 0.014, abs(sp.y) - 0.014);
                 float rawSeal = max(1.0 - smoothstep(-sAA, sAA, max(dOut, -dIn)),
                                     (1.0 - smoothstep(-sAA, sAA, max(dOut, dCross))) * 0.85);
                 sealMask = rawSeal * clamp(0.82 + 0.28 * (tooth - 0.45), 0.60, 1.0) * pres;

@@ -49,7 +49,7 @@ float ribbon(vec2 p, float t) {
 
 // Stateless calcified reef ridge distance (never contaminates Gray-Scott chemistry).
 float coralClockD(vec2 q) {
-    float organic = (fun_noise2(q * 6.5) - 0.5) * 0.032;
+    float organic = (fun_noise2(q * 6.5) - 0.5) * 0.024;
     return fun_clock_time_d(q, false, 1) + organic;
 }
 
@@ -59,22 +59,24 @@ void main() {
     vec2 c, dx, dy;
     surface(uv,c,dx,dy);
 
-    // Built-in Calcified Reef Numerals merged into height & gradient before terrace/caustic shading
+    // Built-in Calcified Reef Numerals tucked onto the lower-right reef shelf (center coral garden untouched)
     float coralClockMask = 0.0;
     if (u_BuiltinClock > .5) {
-        vec2 cp = (p - vec2(0.0, 0.02)) / 0.21;
-        if (abs(cp.x) < 2.55 && abs(cp.y) < 0.96) {
+        float asp = u_Resolution.x / u_Resolution.y;
+        vec2 org = vec2(0.5 * asp - 0.290, -0.320);
+        vec2 cp = (p - org) / 0.098;
+        if (abs(cp.x) < 2.50 && abs(cp.y) < 0.94) {
             float pres = mix(1.0, 0.68, u_ClockSubtle);
             float d0 = coralClockD(cp);
             // Dark abyssal reef moat around the calcified letters + raised carbonate ridge inside
-            float moat = smoothstep(0.28, 0.13, d0);
-            float ridge = smoothstep(0.118, 0.026, d0);
+            float moat = smoothstep(0.25, 0.12, d0);
+            float ridge = smoothstep(0.115, 0.024, d0);
             if (moat > 0.001) {
                 float eps = 0.014;
-                float rX = smoothstep(0.118, 0.026, coralClockD(cp + vec2(eps, 0.0)))
-                         - smoothstep(0.118, 0.026, coralClockD(cp - vec2(eps, 0.0)));
-                float rY = smoothstep(0.118, 0.026, coralClockD(cp + vec2(0.0, eps)))
-                         - smoothstep(0.118, 0.026, coralClockD(cp - vec2(0.0, eps)));
+                float rX = smoothstep(0.115, 0.024, coralClockD(cp + vec2(eps, 0.0)))
+                         - smoothstep(0.115, 0.024, coralClockD(cp - vec2(eps, 0.0)));
+                float rY = smoothstep(0.115, 0.024, coralClockD(cp + vec2(0.0, eps)))
+                         - smoothstep(0.115, 0.024, coralClockD(cp - vec2(0.0, eps)));
                 // Depress competing coral plates in the surrounding trough
                 float clearFactor = mix(1.0, 0.10, moat * (1.0 - ridge) * pres);
                 c.x *= clearFactor;

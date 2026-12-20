@@ -90,19 +90,21 @@ void cherry(inout vec3 col, vec2 p, vec2 attach, float size, float phase, float 
     vec3 red = mix(vec3(.135,.009,.005),vec3(.93,.117,.014),shell*.81);
     red *= (.26+.82*sin(3.14159*y))*(.44+.62*side);
     red += vec3(.31,.052,.003)*cover(r-.96,.076)*(.24+side);
-    float dialEnergy = (u_BuiltinClock > .5 && size > .48) ? max(energy, .95) : energy;
+    bool isClockFruit = (u_BuiltinClock > .5 && size > .325 && size < .365);
+    float dialEnergy = isClockFruit ? max(energy, 1.05) : energy;
     vec3 glowCore = vec3(2.3,.706,.058)*heart*dialEnergy;
 
-    // Built-in Backlit Botanical Stamen Silhouette inside the hero lantern berry
-    if (u_BuiltinClock > .5 && size > .48 && r < 1.15) {
-        vec2 dq = vec2(berry.x, -berry.y); // Y-up inside the spherical berry
-        float daa = max(0.018, 1.35 * fwidth(r));
+    // Built-in Backlit Botanical Stamen Silhouette inside the smaller left lantern berry
+    if (isClockFruit && r < 1.25) {
+        vec2 dq = vec2(berry.x, -berry.y) * 0.92; // Y-up inside the smaller berry, slightly wider window
+        float dr = length(dq);
+        float daa = max(0.022, 1.35 * fwidth(dr));
         float pres = mix(1.0, 0.65, u_ClockSubtle);
         float hrP = fract((mod(u_Clock.x, 12.0) + u_Clock.y / 60.0) / 12.0);
         float mnP = fract((u_Clock.y + u_Clock.z / 60.0) / 60.0);
 
         // Warm translucent inner halo ensures strong contrast behind the dark stamen shadows
-        glowCore += vec3(1.28, 0.48, 0.06) * exp2(-r * r * 1.38) * 0.78 * pres;
+        glowCore += vec3(1.38, 0.54, 0.08) * exp2(-dr * dr * 1.25) * 0.92 * pres;
 
         // 12 botanical seed-nodes ringing the berry rim
         float aUp = atan(dq.x, dq.y);
@@ -110,28 +112,28 @@ void cherry(inout vec3 col, vec2 p, vec2 attach, float size, float phase, float 
         float k = round(aUp / stepA);
         float aNode = k * stepA;
         bool isCard = mod(abs(k), 3.0) < 0.5;
-        vec2 nodePos = vec2(sin(aNode), cos(aNode)) * 0.84;
-        float dNode = length(dq - nodePos) - (isCard ? 0.064 : 0.042);
+        vec2 nodePos = vec2(sin(aNode), cos(aNode)) * 0.86;
+        float dNode = length(dq - nodePos) - (isCard ? 0.078 : 0.050);
         float mNode = 1.0 - smoothstep(-daa, daa, dNode);
 
         // Hour stamen: bold organic botanical pistil with rounded anther head
-        float dHr = fun_clock_hand(dq, hrP, 0.53, 0.11, 0.084, 0.040);
-        vec2 hrTip = vec2(sin(hrP * 6.2831853), cos(hrP * 6.2831853)) * 0.53;
-        dHr = min(dHr, length(dq - hrTip) - 0.052);
+        float dHr = fun_clock_hand(dq, hrP, 0.54, 0.12, 0.104, 0.052);
+        vec2 hrTip = vec2(sin(hrP * 6.2831853), cos(hrP * 6.2831853)) * 0.54;
+        dHr = min(dHr, length(dq - hrTip) - 0.064);
         float mHr = 1.0 - smoothstep(-daa, daa, dHr);
 
         // Minute filament: slender, longer botanical stamen reaching the rim nodes
-        float dMn = fun_clock_hand(dq, mnP, 0.78, 0.15, 0.052, 0.024);
+        float dMn = fun_clock_hand(dq, mnP, 0.80, 0.16, 0.066, 0.032);
         float mMn = 1.0 - smoothstep(-daa, daa, dMn);
 
         // Center botanical ovary core
-        float mHub = 1.0 - smoothstep(-daa, daa, r - 0.112);
-        float mPin = 1.0 - smoothstep(-daa, daa, r - 0.040);
+        float mHub = 1.0 - smoothstep(-daa, daa, dr - 0.128);
+        float mPin = 1.0 - smoothstep(-daa, daa, dr - 0.048);
 
-        float silhouette = max(max(mHr, mMn), max(mNode * 0.90, mHub));
-        vec3 darkStem = vec3(0.028, 0.003, 0.001);
-        red = mix(red + glowCore, darkStem, silhouette * 0.95 * pres);
-        red = mix(red, vec3(1.35, 0.58, 0.10), mPin * 0.85 * pres);
+        float silhouette = max(max(mHr, mMn), max(mNode * 0.92, mHub));
+        vec3 darkStem = vec3(0.022, 0.002, 0.001);
+        red = mix(red + glowCore, darkStem, silhouette * 0.96 * pres);
+        red = mix(red, vec3(1.42, 0.62, 0.12), mPin * 0.88 * pres);
     } else {
         red += glowCore;
     }
@@ -169,7 +171,7 @@ void main() {
     vec2 b = vec2(-.372,.061)+wind;
     vec2 c = vec2(.66,.326)-wind;
     vec2 a = vec2(.135,.263)+wind;
-    cherry(col,p,b,.339,2.6,.0011);
+    cherry(col,p,b,.339,2.6,(u_BuiltinClock > .5) ? .00025 : .0011);
     cherry(col,p,c,.313,5.1,.0014);
     leaf(col,p-b-node(.339,2.6,.073),vec2(-.258,-.071)+wind,.054,px);
     leaf(col,p-c-node(.313,5.1,.069),vec2(-.242,-.109)-wind,.056,px);

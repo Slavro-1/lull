@@ -65,7 +65,9 @@ void main() {
     if (u_BuiltinClock > .5) {
         // Non-contaminating deposit redirect: agents[i] stays pure Chladni physics,
         // so switching to Classic or Off removes the clock on the very next frame!
+        // Compact off-center harmonic resonance pocket in upper-left so the main acoustic plate shines.
         float asp = u_Resolution.x / u_Resolution.y;
+        vec2 clockOrg = vec2(-0.5 * asp + 0.250, 0.240);
         float sel = fun_hash12(seed + 77.31);
         float pres = mix(1.0, 0.72, u_ClockSubtle);
         float hrP = fract((mod(u_Clock.x, 12.0) + u_Clock.y / 60.0) / 12.0);
@@ -73,47 +75,45 @@ void main() {
         vec2 cPos = vec2(0.0);
         bool placed = false;
 
-        if (sel < 0.14 * pres) {
+        if (sel < 0.056 * pres) {
             // 12-cusp circular harmonic standing-wave ring + dense hour cusp nodes
-            float f = sel / max(0.14 * pres, 1e-4);
-            if (f < 0.42) {
-                // Dense sand clusters at the 12 hour cusps
+            float f = sel / max(0.056 * pres, 1e-4);
+            if (f < 0.44) {
                 float k = floor(rnd.x * 12.0);
                 bool isCard = mod(k, 3.0) < 0.5;
                 float aK = k * (6.2831853 / 12.0);
-                float rad = (isCard ? 0.022 : 0.014) * sqrt(rnd.y);
+                float rad = (isCard ? 0.0115 : 0.0072) * sqrt(rnd.y);
                 float phi = kick.x * 3.14159265;
-                cPos = vec2(sin(aK), cos(aK)) * 0.375 + vec2(cos(phi), sin(phi)) * rad;
+                cPos = vec2(sin(aK), cos(aK)) * 0.156 + vec2(cos(phi), sin(phi)) * rad;
             } else {
-                // Fine scalloped acoustic nodal ring
                 float ang = rnd.x * 6.2831853;
-                float rr = 0.375 + 0.008 * cos(12.0 * ang) + (rnd.y - 0.5) * 0.009;
+                float rr = 0.156 + 0.004 * cos(12.0 * ang) + (rnd.y - 0.5) * 0.0048;
                 cPos = vec2(sin(ang), cos(ang)) * rr;
             }
             placed = true;
-        } else if (sel < 0.22 * pres) {
-            // Hour hand: thick tapered brass-sand ridge
-            float tH = mix(-0.045, 0.225, rnd.x);
-            float frac = clamp((tH + 0.045) / 0.270, 0.0, 1.0);
-            float hw = mix(0.015, 0.006, frac);
+        } else if (sel < 0.088 * pres) {
+            // Hour hand: crisp tapered brass-sand ridge
+            float tH = mix(-0.020, 0.094, rnd.x);
+            float frac = clamp((tH + 0.020) / 0.114, 0.0, 1.0);
+            float hw = mix(0.0085, 0.0034, frac);
             float aH = hrP * 6.2831853;
             vec2 dir = vec2(sin(aH), cos(aH));
             vec2 nrm = vec2(dir.y, -dir.x);
             cPos = dir * tH + nrm * ((rnd.y - 0.5) * 2.0 * hw);
             placed = true;
-        } else if (sel < 0.31 * pres) {
-            // Minute hand: long sleek brass-sand ridge
-            float tM = mix(-0.055, 0.335, rnd.x);
-            float frac = clamp((tM + 0.055) / 0.390, 0.0, 1.0);
-            float hw = mix(0.010, 0.004, frac);
+        } else if (sel < 0.122 * pres) {
+            // Minute hand: sleek longer brass-sand ridge
+            float tM = mix(-0.024, 0.138, rnd.x);
+            float frac = clamp((tM + 0.024) / 0.162, 0.0, 1.0);
+            float hw = mix(0.0056, 0.0022, frac);
             float aM = mnP * 6.2831853;
             vec2 dir = vec2(sin(aM), cos(aM));
             vec2 nrm = vec2(dir.y, -dir.x);
             cPos = dir * tM + nrm * ((rnd.y - 0.5) * 2.0 * hw);
             placed = true;
-        } else if (sel < 0.335 * pres) {
+        } else if (sel < 0.132 * pres) {
             // Central nodal sand boss
-            float rad = 0.028 * sqrt(rnd.x);
+            float rad = 0.013 * sqrt(rnd.x);
             float phi = rnd.y * 6.2831853;
             cPos = vec2(cos(phi), sin(phi)) * rad;
             placed = true;
@@ -121,16 +121,15 @@ void main() {
 
         if (placed) {
             // Live acoustic buzz micro-jitter so the piled clock grains shimmer like real sand
-            cPos += kick * (0.0014 + 0.0025 * drive);
-            depUV = cPos / vec2(asp, 1.0) + 0.5;
+            cPos += kick * (0.0008 + 0.0014 * drive);
+            depUV = (clockOrg + cPos) / vec2(asp, 1.0) + 0.5;
         } else {
-            // Keep the inner dial slate dark & clean so the sand hands read effortlessly
-            vec2 cp = (depUV - 0.5) * vec2(asp, 1.0);
+            // Keep only the compact upper-left pocket dark & clean; scatter displaced grains naturally off-pocket
+            vec2 cp = (depUV - 0.5) * vec2(asp, 1.0) - clockOrg;
             float dr = length(cp);
-            if (dr < 0.365) {
-                vec2 outDir = (dr > 0.001) ? (cp / dr) : vec2(cos(rnd.x * 6.283), sin(rnd.x * 6.283));
-                vec2 pushed = outDir * (0.395 + 0.18 * rnd.y);
-                depUV = pushed / vec2(asp, 1.0) + 0.5;
+            if (dr < 0.162) {
+                // Mirror across the plate center so displaced grains blend cleanly onto the opposite live nodal lines
+                depUV = 1.0 - depUV;
             }
         }
     }
