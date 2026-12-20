@@ -17,69 +17,74 @@ float occlusion(vec2 uv, vec2 stepUV, float h) {
     return dot(max(rim-h,vec4(0.)),vec4(.25));
 }
 
-// Stateless organic gilded vascular clock relief (never contaminates forage/diffuse buffers).
+// Stateless organic gilded vascular clock relief in local normalized space (never contaminates forage/diffuse buffers).
 float vascularClockH(vec2 q) {
     float r = length(q);
-    if (r > 0.43) return 0.0;
+    if (r > 0.44) return 0.0;
     float hrP = fract((mod(u_Clock.x, 12.0) + u_Clock.y / 60.0) / 12.0);
     float mnP = fract((u_Clock.y + u_Clock.z / 60.0) / 60.0);
 
     // Subtle organic vascular ring + 12 swollen golden spore nodes
     float aUp = atan(q.x, q.y);
-    float ringR = 0.365 + 0.005 * sin(aUp * 12.0) + 0.003 * sin(aUp * 24.0 + 1.2);
-    float dRing = abs(r - ringR) - 0.0045;
-    float hRing = smoothstep(0.010, -0.003, dRing) * 0.52;
+    float ringR = 0.365 + 0.006 * sin(aUp * 12.0) + 0.003 * sin(aUp * 24.0 + 1.2);
+    float dRing = abs(r - ringR) - 0.0062;
+    float hRing = smoothstep(0.014, -0.004, dRing) * 0.58;
 
     float stepA = 6.2831853 / 12.0;
     float k = round(aUp / stepA);
     float aK = k * stepA;
     bool isCard = mod(abs(k), 3.0) < 0.5;
     vec2 nPos = vec2(sin(aK), cos(aK)) * 0.365;
-    float dNode = length(q - nPos) - (isCard ? 0.017 : 0.011);
-    float hNode = smoothstep(0.012, -0.005, dNode) * (isCard ? 0.96 : 0.72);
+    float dNode = length(q - nPos) - (isCard ? 0.022 : 0.014);
+    float hNode = smoothstep(0.015, -0.006, dNode) * (isCard ? 1.00 : 0.78);
 
     // Organic tapered vascular hour trunk & minute hypha
-    float gnarl = 0.0035 * sin(r * 42.0 + aUp * 3.0);
-    float dHr = fun_clock_hand(q, hrP, 0.225, 0.046, 0.016, 0.0065) + gnarl;
-    float hHr = smoothstep(0.012, -0.005, dHr) * 0.98;
+    float gnarl = 0.0038 * sin(r * 38.0 + aUp * 3.0);
+    float dHr = fun_clock_hand(q, hrP, 0.228, 0.048, 0.021, 0.0088) + gnarl;
+    float hHr = smoothstep(0.015, -0.006, dHr) * 1.02;
 
-    float dMn = fun_clock_hand(q, mnP, 0.328, 0.058, 0.0105, 0.0040) + gnarl * 0.7;
-    float hMn = smoothstep(0.010, -0.004, dMn) * 0.88;
+    float dMn = fun_clock_hand(q, mnP, 0.326, 0.060, 0.0135, 0.0055) + gnarl * 0.7;
+    float hMn = smoothstep(0.013, -0.005, dMn) * 0.92;
 
-    float hHub = smoothstep(0.032, 0.006, r) * 1.05;
+    float hHub = smoothstep(0.038, 0.008, r) * 1.08;
     return max(max(hHr, hMn), max(max(hRing, hNode), hHub));
 }
 
 void main() {
     vec2 uv = v_UV;
     vec2 d = 1./u_Resolution;
+    float asp = u_Resolution.x / u_Resolution.y;
     vec2 p = (gl_FragCoord.xy-.5*u_Resolution)/u_Resolution.y;
     vec4 field = texture(u_Pass0,uv);
     float h = relief(uv);
     vec2 g = sobel(uv,d);
     float ao = exp(-3.8*occlusion(uv,3.*d,h) - 1.75*occlusion(uv,10.*d,h));
 
-    // Built-in Gilded Vascular Hyphae Dial merged into height & gradient before GGX shading
+    // Built-in Compact Gilded Vascular Hyphae Dial tucked in the lower-right (center mycelium network untouched)
     float clockM = 0.0;
     float clockPres = mix(1.0, 0.68, u_ClockSubtle);
-    if (u_BuiltinClock > .5 && length(p) < 0.44) {
-        // Softly recess wild Physarum clutter inside the dial basin so vascular hands pop cleanly
-        float basin = smoothstep(0.41, 0.31, length(p)) * clockPres;
-        h *= mix(1.0, 0.34, basin);
-        g *= mix(1.0, 0.34, basin);
-        field.xy *= mix(1.0, 0.36, basin);
+    vec2 clockOrg = vec2(0.5 * asp - 0.245, -0.245);
+    float clockScale = 0.42;
+    vec2 qClock = (p - clockOrg) / clockScale;
+    float rClock = length(qClock);
+    if (u_BuiltinClock > .5 && rClock < 0.45) {
+        // Softly recess competing Physarum filaments strictly inside the compact corner dial
+        float basin = smoothstep(0.42, 0.30, rClock) * clockPres;
+        h *= mix(1.0, 0.24, basin);
+        g *= mix(1.0, 0.24, basin);
+        field.xy *= mix(1.0, 0.28, basin);
 
-        float ch = vascularClockH(p);
+        float ch = vascularClockH(qClock);
         if (ch > 0.001) {
-            float eps = 0.0022;
-            vec2 cg = vec2(vascularClockH(p + vec2(eps, 0.0)) - vascularClockH(p - vec2(eps, 0.0)),
-                           vascularClockH(p + vec2(0.0, eps)) - vascularClockH(p - vec2(0.0, eps))) / (2.0 * eps);
+            float eps = 0.0045;
+            vec2 cg = vec2(vascularClockH(qClock + vec2(eps, 0.0)) - vascularClockH(qClock - vec2(eps, 0.0)),
+                           vascularClockH(qClock + vec2(0.0, eps)) - vascularClockH(qClock - vec2(0.0, eps))) / (2.0 * eps);
             // Texture vascular clock relief subtly with live underlying Physarum field
-            float liveTex = 0.82 + 0.34 * clamp(field.x + field.y, 0.0, 1.0);
+            float liveTex = 0.86 + 0.28 * clamp(field.x + field.y, 0.0, 1.0);
             clockM = clamp(ch * clockPres, 0.0, 1.0);
-            h = max(h, ch * 0.85 * liveTex * clockPres);
-            g += cg * (0.0026 * clockPres);
-            ao = mix(ao, 1.0, clockM * 0.72);
+            h = max(h, ch * 0.88 * liveTex * clockPres);
+            g += cg * (0.0022 * clockPres);
+            ao = mix(ao, 1.0, clockM * 0.78);
         }
     }
 
