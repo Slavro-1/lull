@@ -7,6 +7,7 @@ URL:            https://github.com/Slavro-1/lull
 Source0:        https://github.com/Slavro-1/lull/archive/refs/tags/v%{version}.tar.gz
 
 BuildRequires:  gcc
+BuildRequires:  gcc-c++
 BuildRequires:  make
 BuildRequires:  pkgconf-pkg-config
 BuildRequires:  SDL2-devel

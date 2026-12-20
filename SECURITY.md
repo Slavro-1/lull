@@ -7,7 +7,7 @@ Lull is designed to run locally on your desktop without telemetry:
 - Weather lookups are disabled by default (`weather_enabled = false`) and use HTTPS only when explicitly enabled.
 - System audio capture (`audio_reactive`) is disabled by default until explicitly enabled.
 - Setting `LULL_OFFLINE=1` disables all outbound network requests (weather, NOAA SWPC space-weather data, and remote MPRIS artwork).
-- IPC sockets are created strictly inside `$XDG_RUNTIME_DIR` with user-only permissions.
+- Stage, wallpaper and ambient sockets use `$XDG_RUNTIME_DIR` with user-only permissions and fall back to `/tmp` when it is unset or empty.
 
 ## Reporting a Vulnerability
 

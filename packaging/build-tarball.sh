@@ -10,6 +10,7 @@ mkdir -p "$OUT_DIR"
 
 echo "Ensuring native engine (lull-stage) is up to date..."
 make -C "$ROOT/engine" all
+make -C "$ROOT/qt_studio" all
 
 EPOCH="${SOURCE_DATE_EPOCH:-$(git -C "$ROOT" log -1 --format=%ct 2>/dev/null || date +%s)}"
 STAGE="$(mktemp -d "${TMPDIR:-/tmp}/lull-tar.XXXXXX")"
@@ -223,7 +224,8 @@ Uninstall user installation (only removes manifest-verified files):
 Runtime notes:
 - Built on Ubuntu 24.04-era glibc (>= 2.38). Works on Ubuntu 24.04+, Pop!_OS 24.04+,
   Debian 13+, Fedora 39+, and Arch Linux with SDL2, OpenGL 4.6, Cairo, Pango,
-  PulseAudio/PipeWire, X11/Wayland, Python 3.11+, PyGObject, PyCairo, and Pillow.
+  PulseAudio/PipeWire, X11/Wayland, Python 3.11+, PyGObject, PyCairo, Pillow,
+  JSON-GLib, GBM, EGL, zlib and Qt 6 (Quick, QML, Layouts, OpenGL, Network, D-Bus).
 - Optional: xprintidle (X11 idle detection), ffmpeg (15s H.264 MP4 video exports).
 EOF
 

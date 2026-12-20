@@ -24,9 +24,15 @@ PYTHON_CHECK='import sys, tomllib; sys.exit(sys.version_info < (3, 11))'
 GI_CHECK='from gi.repository import Gio, GLib'
 CAIRO_CHECK='import cairo'
 PILLOW_CHECK='from PIL import Image, ImageDraw'
-ENGINE_PKGCONFIG_MODS=(sdl2 gl egl gbm pangocairo libpulse-simple x11 xext xrandr wayland-client wayland-egl json-glib-1.0 zlib)
+ENGINE_PKGCONFIG_MODS=(sdl2 gl egl gbm pangocairo libpulse-simple x11 xext xrandr wayland-client wayland-egl json-glib-1.0 zlib Qt6Core Qt6Gui Qt6OpenGL Qt6Qml Qt6Quick Qt6Network Qt6DBus Qt6Concurrent)
 
 installer_engine_build_ready() {
+  command -v g++ >/dev/null 2>&1 || return 1
+  local tool
+  for tool in /usr/lib/qt6/bin/qsb /usr/lib64/qt6/bin/qsb qsb-qt6 qsb; do
+    if command -v "$tool" >/dev/null 2>&1; then break; fi
+  done
+  command -v "$tool" >/dev/null 2>&1 || return 1
   command -v cc >/dev/null 2>&1 || return 1
   command -v make >/dev/null 2>&1 || return 1
   command -v pkg-config >/dev/null 2>&1 || return 1
@@ -171,28 +177,28 @@ check_native_engine_dependencies() {
   case "$manager" in
     apt)
       install_command=("${admin[@]}" apt install)
-      engine_packages=(build-essential pkg-config libsdl2-dev libgl-dev libegl-dev libgbm-dev libcairo2-dev libpango1.0-dev libpulse-dev libx11-dev libxext-dev libxrandr-dev libwayland-dev wayland-protocols libjson-glib-dev zlib1g-dev)
+      engine_packages=(build-essential pkg-config libsdl2-dev libgl-dev libegl-dev libgbm-dev libcairo2-dev libpango1.0-dev libpulse-dev libx11-dev libxext-dev libxrandr-dev libwayland-dev wayland-protocols libjson-glib-dev zlib1g-dev qt6-base-dev libqt6opengl6-dev qt6-declarative-dev qt6-shader-baker qml6-module-qtquick qml6-module-qtquick-layouts qml6-module-qtqml-workerscript)
       ;;
     dnf)
       install_command=("${admin[@]}" dnf install)
-      engine_packages=(gcc make pkgconf-pkg-config SDL2-devel mesa-libGL-devel mesa-libEGL-devel mesa-libgbm-devel cairo-devel pango-devel pulseaudio-libs-devel libX11-devel libXext-devel libXrandr-devel wayland-devel wayland-protocols-devel json-glib-devel zlib-devel)
+      engine_packages=(gcc make pkgconf-pkg-config SDL2-devel mesa-libGL-devel mesa-libEGL-devel mesa-libgbm-devel cairo-devel pango-devel pulseaudio-libs-devel libX11-devel libXext-devel libXrandr-devel wayland-devel wayland-protocols-devel json-glib-devel zlib-devel gcc-c++ qt6-qtbase-devel qt6-qtdeclarative-devel qt6-qtshadertools-devel)
       ;;
     pacman)
       install_command=("${admin[@]}" pacman -S --needed)
-      engine_packages=(base-devel pkgconf sdl2 mesa cairo pango libpulse libx11 libxext libxrandr wayland wayland-protocols json-glib zlib)
+      engine_packages=(base-devel pkgconf sdl2 mesa cairo pango libpulse libx11 libxext libxrandr wayland wayland-protocols json-glib zlib qt6-base qt6-declarative qt6-shadertools)
       ;;
   esac
 
   local engine_state=missing
   if installer_engine_build_ready; then engine_state=present; fi
-  printf '  Required     Native OpenGL 4.6 / Wayland build toolchain: %s\n' "$engine_state"
+  printf '  Required     Native OpenGL 4.6 / Wayland / Qt 6 build toolchain: %s\n' "$engine_state"
 
   if [[ "$engine_state" != present ]]; then
     if [[ "$manager" != unsupported ]] && command -v "$manager" >/dev/null; then
-      offer_packages 'Install native OpenGL 4.6 / Wayland build dependencies.' \
+      offer_packages 'Install native OpenGL 4.6 / Wayland / Qt 6 build dependencies.' \
         "${install_command[@]}" "${engine_packages[@]}" || true
     else
-      printf 'Install a C compiler, make, pkg-config, wayland-scanner, and development headers for: %s\n' "${ENGINE_PKGCONFIG_MODS[*]}" >&2
+      printf 'Install C and C++20 compilers, Qt 6 moc and qsb, make, pkg-config, wayland-scanner, and development headers for: %s\n' "${ENGINE_PKGCONFIG_MODS[*]}" >&2
     fi
     if ! installer_engine_build_ready; then
       printf 'Native OpenGL engine build dependencies are still missing. Install them or use a prebuilt release (.deb / .tar.xz).\n' >&2

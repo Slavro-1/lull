@@ -257,6 +257,8 @@ void MediaService::loadArtwork(QString uri) {
         decode({});
         return;
     }
+    const auto offline = qEnvironmentVariable("LULL_OFFLINE").trimmed().toLower();
+    if (offline == "1" || offline == "true" || offline == "yes") return;
     QUrl url(uri);
     if (url.scheme()!="https" && url.scheme()!="http") return;
     QNetworkRequest req(url);

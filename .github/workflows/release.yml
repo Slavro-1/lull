@@ -31,12 +31,17 @@ jobs:
             libcairo2-dev libpango1.0-dev libpulse-dev libx11-dev libxext-dev libxrandr-dev \
             libwayland-dev wayland-protocols libjson-glib-dev zlib1g-dev \
             python3 python3-gi python3-cairo python3-pil \
-            desktop-file-utils appstream
+            qt6-base-dev libqt6opengl6-dev qt6-declarative-dev qt6-shader-baker \
+            qml6-module-qtquick qml6-module-qtquick-layouts qml6-module-qtqml-workerscript \
+            xvfb xauth libgl1-mesa-dri libxcb-cursor0 desktop-file-utils appstream
       - name: Build native engine and verify tests
         run: |
           make -C engine all
+          make -C qt_studio all
           /usr/bin/python3 installer/install_files.py validate
-          /usr/bin/python3 -m unittest discover -s tests -p 'test_*.py'
+          # Run the windowed Qt smoke test on the headless runner.
+          QT_QPA_PLATFORM=xcb LIBGL_ALWAYS_SOFTWARE=1 MESA_GL_VERSION_OVERRIDE=4.6 MESA_GLSL_VERSION_OVERRIDE=460 \
+            xvfb-run -a /usr/bin/python3 -m unittest discover -s tests -p 'test_*.py'
       - name: Build reproducible .deb and portable .tar.xz
         run: |
           export SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"
