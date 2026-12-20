@@ -1,0 +1,63 @@
+#!/usr/bin/python3
+"""Lull — Living Canvas CLI entrypoint."""
+import sys
+from pathlib import Path
+
+here = Path(__file__).resolve().parent
+source = here if (here / 'lull_app').is_dir() else here.parent / 'lib/lull'
+if not (source / 'lull_app').is_dir():
+    source = Path('/usr/local/lib/lull')
+sys.path.insert(0, str(source))
+
+from lull_app.version import VERSION
+
+_HELP = """Usage: lull [OPTION]...
+Lull — Living Canvas: native OpenGL 4.6 ambient worlds, procedural soundscapes, and live wallpapers.
+
+Stage & Studio:
+  lull                         Start the fullscreen screensaver / native stage
+  --studio                     Open Lull Studio (world browser, inspector, and audio mixer)
+  --world NAME                 Start directly in a specific world
+  --windowed                   Open in a resizable window instead of fullscreen
+  --wallpaper [PRESET]         Apply a live desktop wallpaper preset
+  wallpaper diagnose           Print X11 / Wayland wallpaper backend diagnostics
+  wallpaper apply [WORLD]      Start live OpenGL 4.6 wallpaper (wallpaper restore to stop)
+  --ambient [--stop]           Start or stop zero-GPU background ambient audio
+  ctl <command>                Send a live control command to the running stage
+  export [ARGS...]             Export a world frame (4K PNG) or silent MP4 clip
+  lock-sync [status|apply|restore]
+                               Sync KDE lockscreen wallpaper with the current world
+  shortcuts [status|install|remove]
+                               Manage optional KDE global shortcuts
+  ambilight [ARGS...]          Run the physical room / keyboard Ambilight bridge
+
+Companion tools:
+  lull-config                  Open Lull Studio
+  lull-idle                    Manage automatic idle launching (--diagnose, --test, --pause)
+  lull-tray                    Start the zero-Qt5 StatusNotifierItem system tray
+
+Options:
+  -h, --help                   Show this help message and exit
+  -V, --version                Show version information and exit
+
+Environment:
+  LULL_OFFLINE=1               Disable all external network requests (weather, cosmos, geo)
+"""
+
+
+def main(argv=None) -> int:
+    args = list(sys.argv[1:] if argv is None else argv)
+    first = args[0] if args else ''
+    if first in ('-h', '--help'):
+        print(_HELP, end='')
+        return 0
+    if first in ('-V', '--version'):
+        print(f'Lull {VERSION}')
+        return 0
+    from lull_app.studio import cli
+
+    return cli(args)
+
+
+if __name__ == '__main__':
+    sys.exit(main())

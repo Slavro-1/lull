@@ -1,0 +1,36 @@
+name = "Selvedge"
+subtitle = "Champagne silk and midnight satin on a slow, rolling bias"
+category = "Astra Original"
+tags = "textile, abstract, silk, ribbon"
+main_shader = "main.frag"
+sound = "loom_press"
+clock_zone = "top_left"
+bloom_intensity = 0.2
+bloom_threshold = 0.7
+exposure = 1.00
+vignette = 0.16
+grain = 0.005
+audio_reactive = true
+plasma_compatible = true
+
+[[param]]
+name = "twist"
+label = "Twist"
+min = 0.0
+max = 1.0
+default = 0.6
+
+[[param]]
+name = "gold"
+label = "Gold thread"
+min = 0.0
+max = 1.0
+default = 0.6
+
+[[param]]
+name = "lustre"
+label = "Lustre"
+min = 0.0
+max = 1.0
+default = 0.65
+

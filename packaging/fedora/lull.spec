@@ -1,0 +1,84 @@
+Name:           lull
+Version:        1.0.0
+Release:        1%{?dist}
+Summary:        Living Canvas — OpenGL 4.6 ambient worlds, procedural soundscapes, and live wallpapers
+License:        MIT
+URL:            https://github.com/Slavro-1/lull
+Source0:        https://github.com/Slavro-1/lull/archive/refs/tags/v%{version}.tar.gz
+
+BuildRequires:  gcc
+BuildRequires:  make
+BuildRequires:  pkgconf-pkg-config
+BuildRequires:  SDL2-devel
+BuildRequires:  mesa-libGL-devel
+BuildRequires:  mesa-libEGL-devel
+BuildRequires:  mesa-libgbm-devel
+BuildRequires:  cairo-devel
+BuildRequires:  pango-devel
+BuildRequires:  pulseaudio-libs-devel
+BuildRequires:  libX11-devel
+BuildRequires:  libXext-devel
+BuildRequires:  libXrandr-devel
+BuildRequires:  wayland-devel
+BuildRequires:  wayland-protocols-devel
+BuildRequires:  json-glib-devel
+BuildRequires:  glib2-devel
+BuildRequires:  zlib-devel
+BuildRequires:  python3 >= 3.11
+
+Requires:       SDL2
+Requires:       mesa-libGL
+Requires:       mesa-libEGL
+Requires:       mesa-libgbm
+Requires:       cairo
+Requires:       pango
+Requires:       pulseaudio-libs
+Requires:       libX11
+Requires:       libXext
+Requires:       libXrandr
+Requires:       wayland
+Requires:       json-glib
+Requires:       glib2
+Requires:       zlib
+Requires:       python3 >= 3.11
+Requires:       python3-gobject
+Requires:       python3-cairo
+Requires:       python3-pillow
+
+Recommends:     xprintidle
+Recommends:     ffmpeg
+
+%description
+Lull (Living Canvas) ships 24 native OpenGL 4.6 ambient worlds, bespoke
+clocks, a 2-layer procedural soundscape mixer, live X11 and Wayland
+(zwlr_layer_shell_v1) wallpapers, graphical-session idle activation, and a
+zero-Qt5 StatusNotifierItem system tray.
+
+%prep
+%autosetup -n lull-%{version}
+
+%build
+%make_build -C engine all
+
+%install
+python3 -I packaging/stage_install.py --destdir %{buildroot} --prefix /usr
+
+%check
+./engine/bin/lull-stage --version
+python3 -I installer/install_files.py validate
+
+%files
+%license LICENSE
+%{_bindir}/lull
+%{_bindir}/lull-config
+%{_bindir}/lull-idle
+%{_bindir}/lull-tray
+%{_prefix}/lib/lull/
+%{_datadir}/applications/lull.desktop
+%{_datadir}/icons/hicolor/scalable/apps/lull.svg
+%{_datadir}/metainfo/io.github.slavro_1.lull.metainfo.xml
+%{_datadir}/doc/lull/copyright
+
+%changelog
+* Sun Dec 20 2026 Slavro-1 <Slavro-1@users.noreply.github.com> - 1.0.0-1
+- Initial standalone Lull (Living Canvas) RPM specification

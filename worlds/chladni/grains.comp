@@ -1,0 +1,66 @@
+layout(local_size_x = 256) in;
+layout(std430, binding = 0) buffer Agents { vec4 agents[]; };
+layout(rgba16f, binding = 0) writeonly uniform image2D u_ImgRead;
+
+const vec2 modes[8] = vec2[8](vec2(8,3), vec2(5,2), vec2(9,4), vec2(6,1),
+                              vec2(7,2), vec2(6,4), vec2(9,2), vec2(5,4));
+
+// Plate deflection and its exact x,y derivatives in radians.
+vec3 mode(vec2 p, vec2 nm) {
+    vec4 k = nm.xxyy;
+    vec4 c = cos(p.xyxy * k), d = -k * sin(p.xyxy * k);
+    return vec3(c.x*c.w - c.z*c.y, d.x*c.w - d.z*c.y, c.x*d.w - c.z*d.y);
+}
+
+void main() {
+    uint i = gl_GlobalInvocationID.x;
+    vec4 a = agents[i];
+    vec2 seed = vec2(i & 1023u, i >> 10u);
+    vec2 rnd = fun_hash22(seed + 19.17);
+    vec2 kick = fun_hash22(seed + mod(u_Frame,4096.0) * vec2(.481,.392)) * 2.0 - 1.0;
+    float dt = clamp(u_Delta*60.0, .0, 1.7);
+    float phase = u_Time * .10;
+    float drive = 0.0;
+    if (u_AudioActive > .05) {
+        vec3 bands = clamp(vec3(u_Bass,u_Mid,u_Treble)*u_AudioGain,0.0,1.0);
+        float tone = clamp(fun_fft(.11) - fun_fft(.46) + .5*fun_fft(.79), -1.,1.);
+        phase += .22*bands.x + .09*bands.y + .16*tone + .06*u_Beat;
+        drive = dot(bands,vec3(.65,.34,.38)) + .8*u_Beat + .38*min(fun_fft(rnd.x),1.0);
+    }
+    int j = int(floor(phase)) & 7;
+    float mixMode = smoothstep(.28,.94,fract(phase));
+    float scale = 3.14159265/u_Resolution.y;
+    vec2 p = (a.xy-.5) * u_Resolution * scale;
+    vec3 wave = mix(mode(p,modes[j]),mode(p,modes[(j+1)&7]),mixMode);
+    if (u_TouchEnergy > .001) {
+        // A travelling pluck and its radial derivative in plate radians.
+        // A finite contact patch keeps the gradient smooth at the centre.
+        vec2 offset = (a.xy-u_TouchUV)*u_Resolution*scale;
+        float radius = sqrt(dot(offset,offset)+.0016);
+        float s = radius-3.14159265*u_Touch.z;
+        float envelope = .22*u_TouchEnergy*exp(-6.*s*s);
+        float crest = cos(16.*s);
+        float gradient = -16.*sin(16.*s)-12.*s*crest;
+        wave += envelope*vec3(crest,gradient*offset/radius);
+    }
+    // Damped descent of time-averaged vibration energy. A regularized
+    // Jacobian lets the piles widen at crossings and soft antinodes.
+    float slope = sqrt(dot(wave.yz,wave.yz) + .48);
+    vec2 normal = wave.yz / slope;
+    float dist = wave.x / (scale*slope);
+    float spread = (rnd.x+rnd.y-1.0) * (13.0 + 15.0 * pow(rnd.y, 7.0));
+    float excitation = min(1.0, abs(dist)*.035);
+    vec2 force = -normal * clamp((dist-spread)*.043, -1.6,1.6);
+    float jitter = .045 + excitation*.43 + drive*.69;
+    vec2 vel = mix(a.zw, (force + kick*jitter)*2.8, 1.0-exp(-.44*dt));
+    vec2 uv = a.xy + dt * vel / u_Resolution;
+    // A few bouncing grains scatter out of the nodal piles each second.
+    if (any(lessThan(uv,vec2(0.))) || any(greaterThanEqual(uv,vec2(1.))) ||
+        fun_hash12(seed + mod(u_Frame,4096.0)*.792) < .00115*dt) {
+        uv = kick*.499 + .5;
+        vel = vec2(0);
+    }
+    agents[i] = vec4(uv,vel);
+    // Occupancy only. Coincident grains write identical bits, never add in place.
+    imageStore(u_ImgRead, ivec2(uv*u_Resolution), vec4(1.0));
+}

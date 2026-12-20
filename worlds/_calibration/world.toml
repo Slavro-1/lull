@@ -1,0 +1,12 @@
+name = "Pipeline Calibration"
+subtitle = "HDR Bloom, ACES Tonemapping & Blue-Noise Dither Self-Check"
+category = "Atmosphere"
+main_shader = "main.frag"
+bloom_intensity = 0.42
+bloom_threshold = 0.78
+exposure = 1.0
+vignette = 0.14
+grain = 0.006
+clock_zone = "top_left"
+sound = "night"
+hidden = true

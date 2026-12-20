@@ -1,0 +1,20 @@
+# Lull — Living Canvas • Obsidian
+# sRGB channels and opacity, normalized to 0–1
+glass_tint     = [0.039, 0.044, 0.058, 0.745]
+glass_border   = [1.000, 0.980, 0.930, 0.310]
+card_tint      = [0.045, 0.050, 0.070, 0.820]
+pill_tint      = [0.040, 0.045, 0.060, 0.670]
+accent         = [0.985, 0.842, 0.640, 1.000]
+text_primary   = [0.995, 0.986, 0.962, 0.990]
+text_secondary = [0.848, 0.861, 0.900, 0.900]
+
+# Dimensions at 1080p. Capsule radii clamp to half the short edge.
+panel_radius = 32.0
+card_radius = 20.0
+pill_radius = 999.0
+glass_refract = 7.5
+glass_shadow = 0.85
+
+font_display = "Inter Display"
+font_serif = "Noto Serif Display"
+font_mono = "JetBrains Mono"

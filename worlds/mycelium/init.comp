@@ -1,0 +1,16 @@
+layout(local_size_x = 256) in;
+layout(std430, binding = 0) buffer Agents { vec4 agents[]; };
+
+void main() {
+    uint i = gl_GlobalInvocationID.x;
+    vec2 seed = vec2(i & 1023u, i >> 10u);
+    vec2 a = fun_hash22(seed+12.75), b = fun_hash22(seed+44.15);
+    // Germinate colonies around two meandering spines. Neighbouring lanes
+    // of the SSBO start in the same part of the substrate for texture locality.
+    float t = (seed.y+a.x)/1024.;
+    float y = .28 + .42*t + .17*sin(7.8*t-.1);
+    if (b.x < .34) y = .41 + .33*sin(6.*t-2.7);
+    vec2 p = vec2(t, y+(a.y+b.y-1.)*(.09+.26*b.x));
+    if (b.x < .05) p.y = a.y;
+    agents[i] = vec4(fract(p),6.283185*a.x,b.y);
+}

@@ -1,0 +1,35 @@
+name = "Ember House"
+subtitle = "Handmade paper pendants and a single stem in a cedar alcove"
+category = "2.5D Diorama"
+tags = "lanterns, cedar, pottery, sunlight"
+main_shader = "main.frag"
+sound = "hearth_alcove"
+clock_zone = "top_left"
+solar_reactive = true
+plasma_compatible = true
+bloom_intensity = 0.21
+bloom_threshold = 0.78
+exposure = 1.0
+vignette = 0.15
+grain = 0.006
+
+[[param]]
+name = "lamplight"
+label = "Lamplight"
+min = 0.0
+max = 1.0
+default = 0.56
+
+[[param]]
+name = "sun_screens"
+label = "Sun screens"
+min = 0.0
+max = 1.0
+default = 0.64
+
+[[param]]
+name = "breeze"
+label = "Breeze"
+min = 0.0
+max = 1.0
+default = 0.53

@@ -1,0 +1,33 @@
+name = "Gilded Physarum"
+subtitle = "A living tracery of alabaster and gold on brushed bronze"
+category = "Living Sim"
+tags = "physarum, mycelium, botanical, bronze, gold"
+sound = "magnetic_lab"
+main_shader = "main.frag"
+bloom_intensity = 0.28
+bloom_threshold = 0.80
+exposure = 1.0
+vignette = 0.19
+grain = 0.003
+clock_zone = "top_left"
+agent_count = 1048576
+agent_stride = 4
+init_compute = "init.comp"
+
+[[pass]]
+kind = "frag_pingpong"
+target = 1
+shader = "clear.frag"
+
+[[pass]]
+kind = "compute_agents"
+target = 1
+shader = "forage.comp"
+workgroup_x = 256
+
+[[pass]]
+kind = "compute_image"
+target = 0
+shader = "diffuse.comp"
+workgroup_x = 16
+workgroup_y = 16

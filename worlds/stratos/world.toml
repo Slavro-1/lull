@@ -1,0 +1,13 @@
+name = "Above the Cloud Deck"
+subtitle = "Sunlight through a high sea of cumulus"
+category = "Atmosphere"
+sound = "stratos_air"
+solar_reactive = true
+plasma_compatible = true
+main_shader = "main.frag"
+bloom_intensity = 0.22
+bloom_threshold = 1.1
+exposure = 1.0
+vignette = 0.16
+grain = 0.004
+clock_zone = "top_left"

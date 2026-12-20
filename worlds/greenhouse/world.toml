@@ -1,0 +1,17 @@
+name = "Botanical Glasshouse"
+subtitle = "Changing light under a Victorian glass roof"
+category = "2.5D Diorama"
+sound = "glasshouse"
+clock_zone = "top_left"
+main_shader = "main.frag"
+bloom_intensity = 0.26
+bloom_threshold = 0.62
+exposure = 0.96
+vignette = 0.18
+grain = 0.009
+solar_reactive = true
+[plates]
+albedo = "albedo.png"
+normal = "normal.png"
+depth = "depth.png"
+emissive = "emissive.png"

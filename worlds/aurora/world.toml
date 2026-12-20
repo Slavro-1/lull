@@ -1,0 +1,13 @@
+name = "Magnetosphere"
+subtitle = "Polar light over a glacial fjord"
+category = "Atmosphere"
+sound = "aurora_choir"
+audio_reactive = true
+plasma_compatible = true
+main_shader = "main.frag"
+bloom_intensity = 0.24
+bloom_threshold = 0.64
+exposure = 1.0
+vignette = 0.16
+grain = 0.004
+clock_zone = "top_left"

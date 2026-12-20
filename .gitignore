@@ -1,0 +1,7 @@
+__pycache__/
+*.py[cod]
+engine/build/
+engine/build-asan/
+engine/bin/
+dist/
+.pytest_cache/

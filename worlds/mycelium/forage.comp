@@ -1,0 +1,49 @@
+layout(local_size_x = 256) in;
+layout(std430, binding = 0) buffer Agents { vec4 agents[]; };
+layout(rgba16f, binding = 0) writeonly uniform image2D u_ImgRead;
+
+vec2 polar(float a) { return vec2(cos(a),sin(a)); }
+
+float sense(vec2 p) {
+    vec3 field = textureLod(u_Pass0,fract(p),0.).xyz;
+    return field.x + .14*field.y - .24*field.z;
+}
+
+void main() {
+    uint i = gl_GlobalInvocationID.x;
+    vec4 a = agents[i];
+    vec2 seed = vec2(i & 1023u, i >> 10u);
+    vec2 rnd = fun_hash22(seed+mod(u_Frame,4096.)*vec2(.39,.501))-.5;
+    float dt = clamp(u_Delta*60.,0.,1.8);
+    float range = (5.5 + 29.*a.w*a.w) * (1.+.21*sin(u_Time*.28));
+    float aperture = .72-.51*a.w;
+    vec2 ray = range/u_Resolution;
+    float f = sense(a.xy + polar(a.z)*ray);
+    float l = sense(a.xy + polar(a.z+aperture)*ray);
+    float r = sense(a.xy + polar(a.z-aperture)*ray);
+    float turn = 0.;
+    if (f < min(l,r)) turn = sign(rnd.x);
+    else if (f < max(l,r)) turn = sign(l-r);
+    float wander = .16 + .29*(1.-smoothstep(.02,.22,max(f,max(r,l))));
+    if (u_TouchEnergy > .001) {
+        // Turn up the scent gradient without overriding trail following.
+        vec2 scent = (u_TouchUV-a.xy)*u_Resolution/(.145*u_Resolution.y);
+        vec2 heading = polar(a.z);
+        float lateral = dot(vec2(-heading.y,heading.x),scent);
+        a.z += .16*dt*u_TouchEnergy*lateral*exp(-.5*dot(scent,scent));
+    }
+    a.z += (.31-.215*a.w)*turn*dt + wander*rnd.y*sqrt(dt);
+    a.z = mod(a.z,6.283185);
+    a.xy = fract(a.xy + dt*(.94+1.1*a.w)*polar(a.z)/u_Resolution);
+    // Colonise fresh substrate continuously. New tips migrate across the
+    // sheet in loose plumes, replacing paths pruned by the positive feedback.
+    if (rnd.x+.5 < .0028*dt) {
+        vec2 spore = fun_hash22(seed-mod(u_Frame,4096.)*.721);
+        float spine = .49 + .29*sin(6.28*spore.x - .26*u_Time)
+                           + .13*sin(13.*spore.x + .35*u_Time);
+        a.xy = fract(vec2(spore.x,spine + (spore.y+rnd.y-.5)*.36));
+        a.z = spore.y*6.283185;
+    }
+    agents[i] = a;
+    imageStore(u_ImgRead,ivec2(a.xy*u_Resolution),vec4(1.));
+}

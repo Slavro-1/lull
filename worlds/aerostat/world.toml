@@ -1,0 +1,38 @@
+name = "The Midnight Airlift"
+subtitle = "Apartments adrift under lanterns of pleated silk"
+category = "2.5D Diorama"
+tags = "balloon, flight, architecture, nocturne, lantern, sky"
+main_shader = "main.frag"
+sound = "stratos_air"
+clock_zone = "top_left"
+solar_reactive = true
+plasma_compatible = true
+bloom_intensity = 0.19
+bloom_threshold = 0.60
+exposure = 1.0
+vignette = 0.15
+grain = 0.006
+
+[plates]
+albedo = "albedo.png"
+
+[[param]]
+name = "lift"
+label = "Thermal lift"
+min = 0.0
+max = 1.0
+default = 0.55
+
+[[param]]
+name = "fire"
+label = "Lantern warmth"
+min = 0.0
+max = 1.0
+default = 0.65
+
+[[param]]
+name = "mist"
+label = "Cloud cover"
+min = 0.0
+max = 1.0
+default = 0.46

@@ -1,0 +1,55 @@
+# Maintainer: Slavro-1 <Slavro-1@users.noreply.github.com>
+pkgname=lull
+pkgver=1.0.0
+pkgrel=1
+pkgdesc="Living Canvas — OpenGL 4.6 ambient worlds, procedural soundscapes, and live wallpapers"
+arch=('x86_64' 'aarch64')
+url="https://github.com/Slavro-1/lull"
+license=('MIT')
+depends=(
+  'sdl2'
+  'libglvnd'
+  'mesa'
+  'cairo'
+  'pango'
+  'libpulse'
+  'libx11'
+  'libxext'
+  'libxrandr'
+  'wayland'
+  'json-glib'
+  'glib2'
+  'zlib'
+  'python'
+  'python-gobject'
+  'python-cairo'
+  'python-pillow'
+)
+makedepends=(
+  'base-devel'
+  'pkgconf'
+  'wayland-protocols'
+)
+optdepends=(
+  'xprintidle: X11 graphical-session idle detection'
+  'ffmpeg: 15s H.264 MP4 video export'
+)
+source=("${pkgname}-${pkgver}.tar.gz::${url}/archive/refs/tags/v${pkgver}.tar.gz")
+sha256sums=('SKIP')
+
+build() {
+  cd "${srcdir}/${pkgname}-${pkgver}"
+  make -C engine all
+}
+
+check() {
+  cd "${srcdir}/${pkgname}-${pkgver}"
+  ./engine/bin/lull-stage --version
+  python3 -I installer/install_files.py validate
+}
+
+package() {
+  cd "${srcdir}/${pkgname}-${pkgver}"
+  python3 -I packaging/stage_install.py --destdir "${pkgdir}" --prefix /usr
+  install -Dm644 LICENSE "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"
+}

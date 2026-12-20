@@ -1,0 +1,219 @@
+#!/usr/bin/env bash
+# Build a reproducible, portable, zero-sudo Linux .tar.xz release bundle containing prebuilt lull-stage.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+VERSION="$(tr -d '[:space:]' < "$ROOT/VERSION")"
+ARCH="$(uname -m)"
+OUT_DIR="${1:-$ROOT/dist}"
+mkdir -p "$OUT_DIR"
+
+echo "Ensuring native engine (lull-stage) is up to date..."
+make -C "$ROOT/engine" all
+
+EPOCH="${SOURCE_DATE_EPOCH:-$(git -C "$ROOT" log -1 --format=%ct 2>/dev/null || date +%s)}"
+STAGE="$(mktemp -d "${TMPDIR:-/tmp}/lull-tar.XXXXXX")"
+trap 'rm -rf "$STAGE"' EXIT
+
+BUNDLE_NAME="lull-${VERSION}-linux-${ARCH}"
+BUNDLE_DIR="$STAGE/$BUNDLE_NAME"
+mkdir -p "$BUNDLE_DIR"
+
+/usr/bin/python3 -I "$ROOT/packaging/stage_install.py" --destdir "$BUNDLE_DIR" --prefix "" --no-doc
+cp "$ROOT/LICENSE" "$BUNDLE_DIR/LICENSE"
+
+cat > "$BUNDLE_DIR/install-user.sh" <<'EOF'
+#!/usr/bin/env bash
+# Manifest-verified, zero-sudo per-user installer for Lull (Living Canvas).
+# Never overwrites unowned existing files. Respects XDG_DATA_HOME.
+set -euo pipefail
+HERE="$(cd "$(dirname "$0")" && pwd)"
+PREFIX="${1:-$HOME/.local}"
+exec /usr/bin/python3 -I - "$HERE" "$PREFIX" <<'PY'
+import hashlib, json, os, shutil, sys
+from pathlib import Path
+
+here = Path(sys.argv[1]).resolve()
+prefix = Path(sys.argv[2]).expanduser().resolve()
+xdg_data = Path(os.environ.get('XDG_DATA_HOME') or (Path.home() / '.local' / 'share')).expanduser().resolve()
+manifest_path = prefix / 'lib' / 'lull' / '.portable-manifest.json'
+
+def sha256(p: Path) -> str:
+    h = hashlib.sha256()
+    with p.open('rb') as fh:
+        for chunk in iter(lambda: fh.read(65536), b''):
+            h.update(chunk)
+    return h.hexdigest()
+
+def quote_desktop_exec(path_str: str) -> str:
+    if any(ch in path_str for ch in ' \t\n"\'\\'):
+        esc = path_str.replace('\\', '\\\\').replace('"', '\\"')
+        return f'"{esc}"'
+    return path_str
+
+old_owned: dict[str, str] = {}
+if manifest_path.is_file():
+    try:
+        old_owned = json.loads(manifest_path.read_text(encoding='utf-8')).get('files', {})
+    except Exception as exc:
+        sys.exit(f'Refusing to proceed: unreadable manifest {manifest_path}: {exc}')
+
+# Build source -> destination plan (bytes or source file)
+plan: list[tuple[Path, Path | None, bytes | None, int]] = []
+for sub in ('bin', 'lib/lull'):
+    src_root = here / sub
+    for src in sorted(src_root.rglob('*')):
+        if src.is_file():
+            rel = src.relative_to(here)
+            mode = 0o755 if (os.access(src, os.X_OK) or sub == 'bin') else 0o644
+            plan.append((prefix / rel, src, None, mode))
+
+exec_cmd = quote_desktop_exec(str(prefix / 'bin' / 'lull-config'))
+desktop_src = (here / 'share' / 'applications' / 'lull.desktop').read_text(encoding='utf-8')
+desktop_lines = []
+for line in desktop_src.splitlines():
+    if line.startswith('Exec='):
+        desktop_lines.append(f'Exec={exec_cmd}')
+    elif line.startswith('TryExec='):
+        desktop_lines.append(f'TryExec={prefix / "bin" / "lull-config"}')
+    else:
+        desktop_lines.append(line)
+plan.append((xdg_data / 'applications' / 'lull.desktop', None, ('\n'.join(desktop_lines) + '\n').encode('utf-8'), 0o644))
+for rel in ('icons/hicolor/scalable/apps/lull.svg', 'metainfo/io.github.slavro_1.lull.metainfo.xml'):
+    src = here / 'share' / rel
+    if src.is_file():
+        plan.append((xdg_data / rel, src, None, 0o644))
+
+# Preflight: refuse to overwrite unowned or externally modified files
+conflicts = []
+for dst, _, _, _ in plan:
+    if dst.exists() or dst.is_symlink():
+        key = str(dst)
+        if key not in old_owned or dst.is_symlink() or not dst.is_file() or sha256(dst) != old_owned[key]:
+            conflicts.append(key)
+if conflicts:
+    sys.stderr.write('Refusing to overwrite unowned or modified files:\n')
+    for c in conflicts[:15]:
+        sys.stderr.write(f'  {c}\n')
+    sys.exit(1)
+
+new_files: dict[str, str] = {}
+for dst, src, payload, mode in plan:
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    tmp = dst.with_name(f'.{dst.name}.tmp.{os.getpid()}')
+    if src is not None:
+        shutil.copy2(src, tmp)
+    else:
+        tmp.write_bytes(payload)
+    os.chmod(tmp, mode)
+    os.replace(tmp, dst)
+    new_files[str(dst)] = sha256(dst)
+
+# Remove obsolete files that belonged solely to the previous portable manifest
+for old_path, old_hash in old_owned.items():
+    if old_path not in new_files:
+        p = Path(old_path)
+        if p.is_file() and not p.is_symlink() and sha256(p) == old_hash:
+            p.unlink()
+
+manifest_path.parent.mkdir(parents=True, exist_ok=True)
+manifest_tmp = manifest_path.with_name(f'.manifest.tmp.{os.getpid()}')
+manifest_tmp.write_text(json.dumps({'version': 1, 'prefix': str(prefix), 'files': new_files}, indent=2) + '\n', encoding='utf-8')
+os.replace(manifest_tmp, manifest_path)
+
+print(f'Installed Lull (Living Canvas) into {prefix}')
+if str(prefix / 'bin') not in os.environ.get('PATH', '').split(':'):
+    print(f"Note: add {prefix / 'bin'} to your PATH to run 'lull' and 'lull-config' directly.")
+print(f'Try it now: {prefix / "bin" / "lull"} --studio')
+PY
+EOF
+chmod 0755 "$BUNDLE_DIR/install-user.sh"
+
+cat > "$BUNDLE_DIR/uninstall-user.sh" <<'EOF'
+#!/usr/bin/env bash
+# Manifest-verified uninstaller for the portable Lull user install.
+# Only removes files whose SHA-256 still matches the portable manifest; preserves ~/.config/lull.
+set -euo pipefail
+PREFIX="${1:-$HOME/.local}"
+exec /usr/bin/python3 -I - "$PREFIX" <<'PY'
+import hashlib, json, os, sys
+from pathlib import Path
+
+prefix = Path(sys.argv[1]).expanduser().resolve()
+manifest_path = prefix / 'lib' / 'lull' / '.portable-manifest.json'
+if not manifest_path.is_file():
+    sys.exit(f'No portable manifest found at {manifest_path}; nothing removed.')
+
+def sha256(p: Path) -> str:
+    h = hashlib.sha256()
+    with p.open('rb') as fh:
+        for chunk in iter(lambda: fh.read(65536), b''):
+            h.update(chunk)
+    return h.hexdigest()
+
+data = json.loads(manifest_path.read_text(encoding='utf-8'))
+files = data.get('files', {})
+skipped = []
+removed = 0
+for raw_path, expected in sorted(files.items(), reverse=True):
+    p = Path(raw_path)
+    if not p.exists() and not p.is_symlink():
+        continue
+    if p.is_symlink() or not p.is_file() or sha256(p) != expected:
+        skipped.append(raw_path)
+        continue
+    p.unlink()
+    removed += 1
+
+if not skipped:
+    manifest_path.unlink(missing_ok=True)
+    lib_lull = prefix / 'lib' / 'lull'
+    if lib_lull.is_dir():
+        for pyc in sorted(lib_lull.rglob('__pycache__/*.pyc')):
+            if pyc.is_file() and not pyc.is_symlink():
+                pyc.unlink(missing_ok=True)
+        for d in sorted(lib_lull.rglob('*'), reverse=True):
+            if d.is_dir():
+                try:
+                    d.rmdir()
+                except OSError:
+                    pass
+        try:
+            lib_lull.rmdir()
+        except OSError:
+            pass
+else:
+    sys.stderr.write('Skipped modified or unowned files:\n')
+    for s in skipped:
+        sys.stderr.write(f'  {s}\n')
+    sys.exit(1)
+
+print(f'Removed {removed} manifest-verified Lull files from {prefix} (saved settings kept in ~/.config/lull).')
+PY
+EOF
+chmod 0755 "$BUNDLE_DIR/uninstall-user.sh"
+
+cat > "$BUNDLE_DIR/README-PORTABLE.txt" <<EOF
+Lull ${VERSION} (Living Canvas) — Portable Linux Bundle (${ARCH})
+
+Run directly without installing:
+  ./bin/lull --studio
+  ./bin/lull --windowed --world rainroom
+  ./bin/lull --help
+
+Or install for your user into ~/.local (no sudo required, manifest-verified):
+  ./install-user.sh
+
+Uninstall user installation (only removes manifest-verified files):
+  ./uninstall-user.sh
+
+Runtime notes:
+- Built on Ubuntu 24.04-era glibc (>= 2.38). Works on Ubuntu 24.04+, Pop!_OS 24.04+,
+  Debian 13+, Fedora 39+, and Arch Linux with SDL2, OpenGL 4.6, Cairo, Pango,
+  PulseAudio/PipeWire, X11/Wayland, Python 3.11+, PyGObject, PyCairo, and Pillow.
+- Optional: xprintidle (X11 idle detection), ffmpeg (15s H.264 MP4 video exports).
+EOF
+
+TAR_PATH="$OUT_DIR/${BUNDLE_NAME}.tar.xz"
+tar -C "$STAGE" --sort=name --mtime="@${EPOCH}" --owner=0 --group=0 --numeric-owner -cJf "$TAR_PATH" "$BUNDLE_NAME"
+echo "Built: $TAR_PATH"

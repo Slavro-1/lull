@@ -1,0 +1,51 @@
+name = "Ferrofluid Study"
+subtitle = "Magnetic Rosensweig crowns and capillary ripples in brushed bronze"
+category = "Living Sim"
+tags = "ferrofluid, sculpture, magnetic, studio, iridescent, bronze"
+main_shader = "main.frag"
+sound = "magnetic_lab"
+clock_zone = "top_left"
+bloom_intensity = 0.12
+bloom_threshold = 0.92
+exposure = 1.04
+vignette = 0.16
+grain = 0.004
+audio_reactive = true
+solar_reactive = true
+plasma_compatible = true
+
+[[pass]]
+kind = "frag_pingpong"
+shader = "wave.frag"
+target = 0
+scale = 1.0
+iterations = 1
+
+[[pass]]
+kind = "compute_image"
+shader = "horizon.comp"
+target = 1
+scale = 1.0
+workgroup_x = 1
+workgroup_y = 256
+
+[[param]]
+name = "field"
+label = "Magnetic flux"
+min = 0.0
+max = 1.0
+default = 0.62
+
+[[param]]
+name = "iridescence"
+label = "Oil iridescence"
+min = 0.0
+max = 1.0
+default = 0.39
+
+[[param]]
+name = "ember"
+label = "Induction glow"
+min = 0.0
+max = 1.0
+default = 0.50

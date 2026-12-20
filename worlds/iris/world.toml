@@ -1,0 +1,39 @@
+name = "Eleven Blades"
+subtitle = "A macro lens breathing in a pool of studio light"
+category = "Astra Original"
+tags = "camera, optics, aperture, industrial design, titanium"
+main_shader = "main.frag"
+sound = "optical_atelier"
+clock_zone = "top_left"
+solar_reactive = true
+audio_reactive = true
+plasma_compatible = true
+bloom_intensity = 0.14
+bloom_threshold = 0.78
+exposure = 1.0
+vignette = 0.22
+grain = 0.003
+
+[plates]
+albedo = "albedo.png"
+
+[[param]]
+name = "travel"
+label = "Aperture travel"
+min = 0.0
+max = 1.0
+default = 0.78
+
+[[param]]
+name = "coating"
+label = "Coating hue"
+min = 0.0
+max = 1.0
+default = 0.40
+
+[[param]]
+name = "light"
+label = "Light through glass"
+min = 0.0
+max = 1.0
+default = 0.62

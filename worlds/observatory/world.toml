@@ -1,0 +1,47 @@
+name = "Celestial Planisphere"
+subtitle = "A gilded moving rete over the sidereal sky"
+category = "Horology & Space"
+tags = "astronomy, clock, star chart, moon, brass"
+solar_reactive = true
+plasma_compatible = true
+sound = "horology"
+clock_zone = "bottom_left"
+main_shader = "main.frag"
+bloom_intensity = 0.15
+bloom_threshold = 0.62
+exposure = 1.0
+vignette = 0.18
+grain = 0.004
+
+[[pass]]
+kind = "frag_pingpong"
+shader = "sweep.frag"
+target = 0
+scale = 0.0625
+
+[plates]
+albedo = "albedo.png"
+normal = "normal.png"
+depth = "depth.png"
+emissive = "emissive.png"
+
+[[param]]
+name = "galaxy"
+label = "Milky Way"
+min = 0.0
+max = 1.0
+default = 0.64
+
+[[param]]
+name = "atlas"
+label = "Constellation tracery"
+min = 0.0
+max = 1.0
+default = 0.68
+
+[[param]]
+name = "gilt"
+label = "Gilding"
+min = 0.0
+max = 1.0
+default = 0.62

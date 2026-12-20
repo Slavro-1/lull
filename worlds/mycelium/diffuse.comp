@@ -1,0 +1,28 @@
+layout(local_size_x = 16, local_size_y = 16) in;
+layout(rgba16f, binding = 0) readonly uniform image2D u_ImgRead;
+layout(rgba16f, binding = 1) writeonly uniform image2D u_ImgWrite;
+
+// Bilinear samples midway between sites give a separable 1:2:1 kernel.
+vec3 blur(vec2 p, float radius) {
+    vec2 d = radius/u_Resolution;
+    return .25*(textureLod(u_Pass0, fract(p+d),0.).rgb
+              + textureLod(u_Pass0, fract(p-d),0.).rgb
+              + textureLod(u_Pass0, fract(p+vec2(d.x,-d.y)),0.).rgb
+              + textureLod(u_Pass0, fract(p+vec2(-d.x,d.y)),0.).rgb);
+}
+
+void main() {
+    ivec2 px = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(px,imageSize(u_ImgWrite)))) return;
+    vec2 uv = (vec2(px)+.5)/u_Resolution;
+    vec3 old = imageLoad(u_ImgRead,px).rgb;
+    float mark = texelFetch(u_Pass1,px,0).r;
+    vec3 nearField = blur(uv,.5);
+    float broad = blur(uv,2.7).z;
+    float dt = clamp(u_Delta*60.,0.,1.8);
+    // Fast attractant, slower mineral relief, broad depletion field.
+    vec3 average = vec3(nearField.xy,broad);
+    vec3 next = mix(old,average,min(dt*vec3(.92,.36,.52),vec3(1.)));
+    next = mix(next,vec3(mark,nearField.x,nearField.y),dt*vec3(.094,.044,.023));
+    imageStore(u_ImgWrite,px,vec4(next,mark));
+}

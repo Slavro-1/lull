@@ -1,0 +1,44 @@
+// Build a monotone visibility profile down every column of the bowl.
+// A binary search can then find the FIRST contact, even with a needle
+// thinner than a normal ray march step. Each lane processes a short run.
+layout(local_size_x=1,local_size_y=256) in;
+layout(rgba16f,binding=1) writeonly uniform image2D profile;
+shared float crest[256];
+
+float heightAt(ivec2 p) {
+    vec2 h = texelFetch(u_Pass0,clamp(p,ivec2(0),ivec2(u_Resolution)-1),0).rg;
+    return h.x+h.y/4096.;
+}
+
+void main() {
+    if (gl_WorkGroupID.y != 0) return;
+    int x = int(gl_WorkGroupID.x);
+    int lane = int(gl_LocalInvocationID.y);
+    int rows = int(u_Resolution.y);
+    int start = lane*rows/256;
+    int end = (lane+1)*rows/256;
+    float slope = .377 + .019*sin(.074*u_Time) + .033*u_Parallax.y;
+    float high = -3.;
+    vec2 stepSize = 4.2/u_Resolution;
+    for (int y=start; y<end; ++y) {
+        float h = heightAt(ivec2(x,y));
+        high = max(high,h+slope*((y+.5)*stepSize.y-2.1));
+    }
+    crest[lane] = high;
+    barrier();
+    for (int k=1; k<256; k*=2) {
+        if (lane>=k) high = max(high,crest[lane-k]);
+        barrier();
+        crest[lane] = high;
+        barrier();
+    }
+    high = lane>0 ? crest[lane-1] : -3.;
+    for (int y=start; y<end; ++y) {
+        ivec2 pos = ivec2(x,y);
+        float h = heightAt(pos);
+        vec2 grad = vec2(heightAt(pos+ivec2(1,0))-heightAt(pos-ivec2(1,0)),
+                         heightAt(pos+ivec2(0,1))-heightAt(pos-ivec2(0,1)));
+        high = max(high,h+slope*((y+.5)*stepSize.y-2.1));
+        imageStore(profile,pos,vec4(h,grad/(2.*stepSize),high));
+    }
+}

@@ -1,0 +1,13 @@
+name = "Caustic Glass & Obsidian"
+subtitle = "A mobile in optical glass, mercury and slate"
+category = "Atmosphere"
+sound = "crystal_bowl"
+audio_reactive = true
+plasma_compatible = true
+main_shader = "main.frag"
+bloom_intensity = 0.21
+bloom_threshold = 1.0
+exposure = 1.0
+vignette = 0.16
+grain = 0.004
+clock_zone = "top_left"

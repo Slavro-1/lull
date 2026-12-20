@@ -1,0 +1,35 @@
+#!/usr/bin/python3
+"""Open Lull Studio (world browser, audio mixer, wallpaper, and idle settings)."""
+import sys
+from pathlib import Path
+
+here = Path(__file__).resolve().parent
+source = here if (here / 'lull_app').is_dir() else here.parent / 'lib/lull'
+if not (source / 'lull_app').is_dir():
+    source = Path('/usr/local/lib/lull')
+sys.path.insert(0, str(source))
+
+from lull_app.version import VERSION
+
+_HELP = """usage: lull-config [--windowed | ...]
+
+Open Lull Studio to browse ambient worlds, mix procedural soundscapes, and manage live wallpaper and idle settings.
+
+Options:
+  --windowed             Open Lull Studio in a resizable window
+  -h, --help             Show this help message and exit
+  -V, --version          Show version information and exit
+"""
+
+
+if __name__ == '__main__':
+    first = sys.argv[1] if len(sys.argv) > 1 else ''
+    if first in ('-h', '--help'):
+        print(_HELP, end='')
+        sys.exit(0)
+    if first in ('-V', '--version'):
+        print(f'lull-config {VERSION}')
+        sys.exit(0)
+    from lull_app.studio import cli
+
+    sys.exit(cli(['--studio', *sys.argv[1:]]))

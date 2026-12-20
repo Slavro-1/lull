@@ -1,0 +1,25 @@
+name = "Morphogenesis Reef"
+subtitle = "Two colonies of porcelain and rose grow under refracted light"
+category = "Living Sim"
+tags = "reaction-diffusion, underwater, coral, jade"
+sound = "reef_flow"
+main_shader = "main.frag"
+bloom_intensity = 0.27
+bloom_threshold = 0.85
+exposure = 1.0
+vignette = 0.20
+grain = 0.003
+clock_zone = "top_left"
+
+[[pass]]
+kind = "frag_pingpong"
+target = 1
+scale = 0.265
+shader = "tide.frag"
+
+[[pass]]
+kind = "frag_pingpong"
+target = 0
+scale = 0.265
+iterations = 8
+shader = "grow.frag"

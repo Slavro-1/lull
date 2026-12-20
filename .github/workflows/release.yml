@@ -1,0 +1,69 @@
+name: Release Lull
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-linux-packages:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Verify tag matches VERSION
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          EXPECTED="v$(tr -d '[:space:]' < VERSION)"
+          if [[ "${GITHUB_REF_NAME}" != "${EXPECTED}" ]]; then
+            echo "ERROR: tag ${GITHUB_REF_NAME} does not match VERSION (${EXPECTED})" >&2
+            exit 1
+          fi
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential pkg-config libsdl2-dev libgl-dev libegl-dev libgbm-dev \
+            libcairo2-dev libpango1.0-dev libpulse-dev libx11-dev libxext-dev libxrandr-dev \
+            libwayland-dev wayland-protocols libjson-glib-dev zlib1g-dev \
+            python3 python3-gi python3-cairo python3-pil \
+            desktop-file-utils appstream
+      - name: Build native engine and verify tests
+        run: |
+          make -C engine all
+          /usr/bin/python3 installer/install_files.py validate
+          /usr/bin/python3 -m unittest discover -s tests -p 'test_*.py'
+      - name: Build reproducible .deb and portable .tar.xz
+        run: |
+          export SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"
+          bash packaging/build-deb.sh dist
+          bash packaging/build-tarball.sh dist
+          (cd dist && sha256sum lull_* lull-* > SHA256SUMS)
+          cat dist/SHA256SUMS
+      - name: Smoke-test built .deb
+        run: |
+          sudo apt-get install -y ./dist/lull_*.deb
+          desktop-file-validate /usr/share/applications/lull.desktop
+          appstreamcli validate --no-net /usr/share/metainfo/io.github.slavro_1.lull.metainfo.xml
+          /usr/bin/lull --version
+          /usr/bin/lull-tray --check
+      - name: Upload workflow artifacts
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: lull-linux-x86_64
+          path: dist/*
+      - name: Attach assets to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/* --clobber
+          else
+            gh release create "$TAG" dist/* --title "Lull ${TAG}" --generate-notes
+          fi

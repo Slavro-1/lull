@@ -1,0 +1,38 @@
+name = "Sumi-e Ink Currents"
+subtitle = "Indigo washes and drifting gold leaf on handmade washi"
+category = "Living Sim"
+tags = "ink, Japan, fluid, kintsugi, washi"
+sound = "zen_ink"
+audio_reactive = true
+main_shader = "main.frag"
+bloom_intensity = 0.17
+bloom_threshold = 1.12
+exposure = 1.0
+vignette = 0.07
+grain = 0.004
+clock_zone = "top_left"
+
+[[pass]]
+kind = "frag_pingpong"
+shader = "flow.frag"
+target = 0
+scale = 0.375
+
+[[pass]]
+kind = "frag_pingpong"
+shader = "pressure.frag"
+target = 1
+scale = 0.375
+iterations = 12
+
+[[pass]]
+kind = "frag_pingpong"
+shader = "project.frag"
+target = 2
+scale = 0.375
+
+[[pass]]
+kind = "frag_pingpong"
+shader = "ink.frag"
+target = 3
+scale = 0.75

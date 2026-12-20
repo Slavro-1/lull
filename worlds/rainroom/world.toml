@@ -1,0 +1,17 @@
+name = "Midnight Studio Window"
+subtitle = "Tea, lamplight and a city in the rain"
+category = "2.5D Diorama"
+sound = "window_rain"
+clock_zone = "diegetic"
+main_shader = "main.frag"
+bloom_intensity = 0.32
+bloom_threshold = 0.62
+exposure = 1.0
+vignette = 0.18
+grain = 0.009
+
+[plates]
+albedo = "albedo.png"
+normal = "normal.png"
+depth = "depth.png"
+emissive = "emissive.png"

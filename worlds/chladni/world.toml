@@ -1,0 +1,32 @@
+name = "Resonant Slate"
+subtitle = "Brass grains trace the silent nodes of a vibrating plate"
+category = "Living Sim"
+tags = "acoustics, sand, brass, slate"
+sound = "crystal_bowl"
+audio_reactive = true
+main_shader = "main.frag"
+bloom_intensity = 0.24
+bloom_threshold = 0.95
+exposure = 1.0
+vignette = 0.19
+grain = 0.003
+clock_zone = "top_left"
+agent_count = 458752
+agent_stride = 4
+init_compute = "init.comp"
+
+[[pass]]
+kind = "frag_pingpong"
+target = 0
+shader = "clear.frag"
+
+[[pass]]
+kind = "compute_agents"
+target = 0
+shader = "grains.comp"
+workgroup_x = 256
+
+[[pass]]
+kind = "frag_pingpong"
+target = 1
+shader = "pile.frag"

@@ -1,0 +1,13 @@
+name = "Open Swell"
+subtitle = "Offshore light on an endless rolling sea"
+category = "Atmosphere"
+sound = "deep_swell"
+solar_reactive = true
+plasma_compatible = true
+main_shader = "main.frag"
+bloom_intensity = 0.28
+bloom_threshold = 0.94
+exposure = 1.0
+vignette = 0.16
+grain = 0.004
+clock_zone = "top_left"

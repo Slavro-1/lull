@@ -1,0 +1,16 @@
+#!/usr/bin/python3
+"""Start the zero-Qt5 StatusNotifierItem system tray for Lull."""
+import sys
+from pathlib import Path
+
+here = Path(__file__).resolve().parent
+source = here if (here / 'lull_app').is_dir() else here.parent / 'lib/lull'
+if not (source / 'lull_app').is_dir():
+    source = Path('/usr/local/lib/lull')
+sys.path.insert(0, str(source))
+
+from lull_app.tray import cli
+
+
+if __name__ == '__main__':
+    sys.exit(cli())

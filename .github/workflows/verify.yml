@@ -1,0 +1,82 @@
+name: Verify Lull
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Install native build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential pkg-config libsdl2-dev libgl-dev libegl-dev libgbm-dev \
+            libcairo2-dev libpango1.0-dev libpulse-dev libx11-dev libxext-dev libxrandr-dev \
+            libwayland-dev wayland-protocols libjson-glib-dev zlib1g-dev \
+            python3 python3-gi python3-cairo python3-pil \
+            desktop-file-utils appstream
+      - name: Build native engine
+        run: make -C engine all
+      - name: Check Bash syntax
+        run: |
+          for script in install.sh uninstall.sh installer/dependencies.sh packaging/build-deb.sh packaging/build-tarball.sh; do
+            bash -n "$script" || exit 1
+          done
+      - name: Compile Python
+        run: |
+          /usr/bin/python3 -m py_compile lull lull-config lull-idle lull-tray packaging/stage_install.py
+          /usr/bin/python3 -m compileall -q lull_app installer tests
+      - name: Validate installer manifest
+        run: /usr/bin/python3 installer/install_files.py validate
+      - name: Run unit and integration tests
+        run: /usr/bin/python3 -m unittest discover -s tests -p 'test_*.py'
+      - name: Build reproducible .deb and portable .tar.xz packages
+        run: |
+          export SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"
+          bash packaging/build-deb.sh dist
+          bash packaging/build-tarball.sh dist
+          ls -lh dist/
+      - name: Verify .deb installation in system prefix (/usr)
+        run: |
+          sudo apt-get install -y ./dist/lull_*.deb
+          desktop-file-validate /usr/share/applications/lull.desktop
+          appstreamcli validate --no-net /usr/share/metainfo/io.github.slavro_1.lull.metainfo.xml
+          /usr/bin/lull --version
+          /usr/bin/lull --help >/dev/null
+          /usr/bin/lull-config --help >/dev/null
+          /usr/bin/lull-tray --check
+          /usr/lib/lull/engine/bin/lull-stage --version
+          /usr/lib/lull/engine/bin/lull-stage --help >/dev/null
+          TMPP="$(mktemp -d)"
+          trap 'rm -rf "$TMPP"' EXIT
+          /usr/bin/python3 /usr/lib/lull/worlds/rainroom/build_plates.py "$TMPP" 320 180
+          test -s "$TMPP/albedo.png"
+          sudo apt-get remove -y lull
+          test ! -e /usr/bin/lull
+          test ! -e /usr/share/applications/lull.desktop
+          test ! -e /usr/lib/lull/engine/bin/lull-stage
+      - name: Verify portable zero-sudo tarball install (custom XDG and spaces in prefix)
+        run: |
+          TMPH="$(mktemp -d)"
+          trap 'rm -rf "$TMPH"' EXIT
+          tar -xf dist/lull-*-linux-*.tar.xz -C "$TMPH"
+          BUNDLE="$(find "$TMPH" -mindepth 1 -maxdepth 1 -type d | head -n 1)"
+          PREF="$TMPH/my local prefix"
+          XDGDATA="$TMPH/custom-xdg-share"
+          HOME="$TMPH/home" XDG_DATA_HOME="$XDGDATA" "$BUNDLE/install-user.sh" "$PREF"
+          test -f "$XDGDATA/applications/lull.desktop"
+          HOME="$TMPH/home" "$PREF/bin/lull" --version
+          HOME="$TMPH/home" "$PREF/bin/lull-tray" --check
+          HOME="$TMPH/home" "$BUNDLE/uninstall-user.sh" "$PREF"
+          test ! -e "$PREF/bin/lull"
+          test ! -e "$XDGDATA/applications/lull.desktop"
+          test ! -d "$PREF/lib/lull"

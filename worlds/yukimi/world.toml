@@ -1,0 +1,42 @@
+name = "Yukimi"
+subtitle = "First snow at the temple of the red sun"
+category = "Astra Original"
+tags = "winter, woodblock, mountain, snow"
+main_shader = "main.frag"
+sound = "snow_temple"
+clock_zone = "top_right"
+bloom_intensity = 0.065
+bloom_threshold = 0.78
+exposure = 0.86
+vignette = 0.115
+grain = 0.005
+audio_reactive = true
+plasma_compatible = true
+
+[plates]
+albedo = "albedo.png"
+normal = "normal.png"
+depth = "depth.png"
+emissive = "emissive.png"
+
+[[param]]
+name = "snow"
+label = "Snowfall"
+min = 0.0
+max = 1.0
+default = 0.64
+
+[[param]]
+name = "mist"
+label = "Valley mist"
+min = 0.0
+max = 1.0
+default = 0.55
+
+[[param]]
+name = "fire"
+label = "Lantern light"
+min = 0.0
+max = 1.0
+default = 0.68
+
