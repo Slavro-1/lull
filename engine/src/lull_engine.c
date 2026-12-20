@@ -277,7 +277,7 @@ LullEngine *lull_engine_create(const char *worlds_dir,
     e->ctrl.show_clock = true;
     e->ctrl.clock_style = FUN_CLOCK_STYLE_SIGNATURE;
     e->ctrl.clock_pos = FUN_CLOCK_POS_AUTO;
-    e->ctrl.clock_24h = true;
+    e->ctrl.clock_24h = false;
     e->ctrl.amber_mode = FUN_AMBER_AUTO;
     e->ctrl.vinyl_mood = true;
     e->ctrl.touch_canvas = true;

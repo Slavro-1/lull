@@ -38,6 +38,7 @@ qt_studio/shaders/rounded_card.frag.qsb	lib/lull/qt_studio/shaders/rounded_card.
 qt_studio/qml/main.qml	lib/lull/qt_studio/qml/main.qml
 qt_studio/qml/components/LiquidGlass.qml	lib/lull/qt_studio/qml/components/LiquidGlass.qml
 qt_studio/qml/components/DockIcon.qml	lib/lull/qt_studio/qml/components/DockIcon.qml
+qt_studio/qml/components/NowPlayingCard.qml	lib/lull/qt_studio/qml/components/NowPlayingCard.qml
 qt_studio/qml/components/GlassButton.qml	lib/lull/qt_studio/qml/components/GlassButton.qml
 qt_studio/qml/components/GlassTooltip.qml	lib/lull/qt_studio/qml/components/GlassTooltip.qml
 qt_studio/qml/components/GlassSwitch.qml	lib/lull/qt_studio/qml/components/GlassSwitch.qml

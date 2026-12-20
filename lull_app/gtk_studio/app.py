@@ -880,7 +880,7 @@ class LullStudioApp(Adw.Application):
             show_clock=bool(s.get('show_clock', True)),
             clock_style=str(s.get('clock_style', 'auto')),
             clock_pos=str(s.get('clock_pos', 'auto')),
-            clock_24h=bool(s.get('clock_24h', True)),
+            clock_24h=bool(s.get('clock_24h', False)),
             clock_subtle=bool(s.get('clock_subtle', False)),
             amber_mode=str(s.get('amber_mode', 'auto')),
             vinyl_mood=bool(s.get('vinyl_mood', True)),

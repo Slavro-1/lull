@@ -92,7 +92,7 @@ DEFAULT_STUDIO_SETTINGS = {
     'order': 'random',
     'world': '',
     'clock_style': 'auto',
-    'clock_24h': True,
+    'clock_24h': False,
     'clock_pos': 'auto',
     'clock_subtle': False,
     'show_clock': True,

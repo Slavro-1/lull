@@ -786,7 +786,9 @@ def _run_stage(args, *, live):
         command.extend(('--pair-world', str(settings['pair_world'])))
     if is_wallpaper_active():
         command.append('--wallpaper-active')
-    if not settings['clock_24h']:
+    if settings['clock_24h']:
+        command.append('--clock-24h')
+    else:
         command.append('--clock-12h')
     if settings['clock_subtle']:
         command.append('--clock-subtle')

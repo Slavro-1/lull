@@ -646,7 +646,7 @@ void StudioController::pushAllStateToEngine() {
         m_settings.value(QStringLiteral("show_clock"), true).toBool(),
         m_settings.value(QStringLiteral("clock_style"), QStringLiteral("auto")).toString(),
         m_settings.value(QStringLiteral("clock_pos"), QStringLiteral("auto")).toString(),
-        m_settings.value(QStringLiteral("clock_24h"), true).toBool(),
+        m_settings.value(QStringLiteral("clock_24h"), false).toBool(),
         m_settings.value(QStringLiteral("clock_subtle"), false).toBool(),
         m_settings.value(QStringLiteral("amber_mode"), QStringLiteral("auto")).toString(),
         m_settings.value(QStringLiteral("vinyl_mood"), true).toBool(),

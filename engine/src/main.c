@@ -135,7 +135,7 @@ static void default_args(AppArgs *a) {
     a->show_weather = false;
     a->weather_enabled = false;
     snprintf(a->clock_style, sizeof(a->clock_style), "auto");
-    a->clock_24h = true;
+    a->clock_24h = false;
     snprintf(a->clock_pos, sizeof(a->clock_pos), "auto");
     a->clock_subtle = false;
     snprintf(a->media_mode, sizeof(a->media_mode), "playing");
@@ -265,6 +265,8 @@ static bool parse_args(int argc, char **argv, AppArgs *a) {
             a->show_clock = false; a->clock_set = true;
         } else if (strcmp(arg, "--clock-12h") == 0) {
             a->clock_24h = false; a->has_clock_24h = true;
+        } else if (strcmp(arg, "--clock-24h") == 0) {
+            a->clock_24h = true; a->has_clock_24h = true;
         } else if (strcmp(arg, "--clock-pos") == 0 && has_value) {
             snprintf(a->clock_pos, sizeof(a->clock_pos), "%s", argv[++i]); a->has_clock_pos = true;
         } else if (strcmp(arg, "--clock-subtle") == 0) {

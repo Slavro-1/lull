@@ -429,7 +429,7 @@ Item {
                                 renderType: Text.NativeRendering
                             }
                             GlassSwitch {
-                                checked: Boolean(studio.settings.clock_24h !== undefined ? studio.settings.clock_24h : true)
+                                checked: Boolean(studio.settings.clock_24h !== undefined ? studio.settings.clock_24h : false)
                                 onToggled: function(v) { studio.setSetting("clock_24h", v) }
                             }
                         }

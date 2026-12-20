@@ -779,7 +779,7 @@ class LookSheet(Gtk.Box):
             pos_keys = [k for k, _ in CLOCK_POSITIONS]
             self._pos_dd.set_selected(pos_keys.index(pos) if pos in pos_keys else 0)
 
-            self._clock_24h_sw.set_active(bool(settings.get('clock_24h', True)))
+            self._clock_24h_sw.set_active(bool(settings.get('clock_24h', False)))
             self._clock_subtle_sw.set_active(bool(settings.get('clock_subtle', False)))
 
             amber = str(settings.get('amber_mode', 'auto'))
