@@ -1,15 +1,17 @@
 # Lull World & Shader Contract
 
-Canonical specification for OpenGL 4.60 Living Canvas worlds under `worlds/<id>/`.
+Canonical specification for OpenGL 4.60 worlds under `worlds/<id>/`.
 
 ## Shader Environment (`GLSL 4.60 core`)
-- Engine auto-prepends `#version 460 core` and `engine/shaders/common.glsl` to every `.frag` / `.comp` file; **do not** declare `#version` or re-declare `FunGlobals` / shared samplers.
-- Fragment shaders output `layout(location = 0) out vec4 FragColor;` (linear HDR RGB; engine applies bloom, ACES tonemapping, vignette, and film grain).
+- The engine auto-prepends `#version 460 core` and `engine/shaders/common.glsl` to every `.frag` / `.comp` file; **do not** declare `#version` or re-declare `FunGlobals` or shared samplers.
+- Fragment shaders output `layout(location = 0) out vec4 FragColor;` (linear HDR RGB; the engine applies bloom, ACES tonemapping, vignette, and film grain).
 - Shared UBO `FunGlobals` (`std140, binding = 0`) and shorthand macros:
   - `u_ResTime` (`u_Resolution`, `u_Time`, `u_Delta`) — viewport px, elapsed s, frame dt s
   - `u_Mouse` (`u_MouseUV`, `u_Parallax`) — normalized pointer `[0,1]`, smooth parallax `[-1,1]`
   - `u_Audio` (`u_Bass`, `u_Mid`, `u_Treble`, `u_Beat`) & `u_AudioMeta` (`u_Energy`, `u_AudioActive`, `u_AudioGain`, `u_Speed`)
-  - `u_Clock` (`x=hour 0..23, y=min 0..59, z=sec 0..60, w=day_frac`)
+  - `u_Clock` (`x=hour 1..12 or 0..23`, `y=min 0..59`, `z=sec 0..60`, `w=day_frac`)
+  - `u_Date` (`x=year`, `y=month 1..12`, `z=day 1..31`, `w=weekday 0=Sun..6=Sat`)
+  - `u_ClockMeta` (`u_BuiltinClock`, `u_ClassicClock`, `u_ClockPM`, `u_Clock24h`, `u_ClockSubtle`) — 3-mode clock state (`0=off`, `1=builtin`, `2=classic`)
   - `u_Astro` (`u_SunElev -1..1`, `u_MoonPhase 0..1`, `u_Sidereal rad`, `u_WeatherKind`)
   - `u_Weather` (`u_Precip`, `u_Wind`, `z=temp_c`, `w=weather_valid`)
   - `u_Param0` / `u_Param1` — up to 8 custom `[[param]]` sliders (`0..3`, `4..7`)
@@ -17,7 +19,9 @@ Canonical specification for OpenGL 4.60 Living Canvas worlds under `worlds/<id>/
   - `u_Life` (`u_Stillness`, `u_Tide`, `u_Season`, `u_NightDepth`) & `u_Touch` (`u_TouchUV`, `z=radius`, `u_TouchEnergy`)
   - `u_Cosmos` (`u_KpNorm`, `u_SolarBz`, `u_IssProx`, `u_MeteorPeak`) — live NOAA SWPC Kp/Bz, ISS proximity & meteor-shower curve
 - Shared samplers (`binding = 0..10`): `u_Pass0..u_Pass3` (ping-pong/sim), `u_AudioFFT` (64x1 R32F, use `fun_fft(f)`), `u_BlueNoise` (64x64 tileable), `u_PlateAlbedo`, `u_PlateNormal`, `u_PlateDepth`, `u_PlateEmissive`, `u_AlbumArt` (live MPRIS cover).
-- Built-in helpers: `fun_fft`, `fun_hash12`, `fun_hash22`, `fun_noise2`, `fun_fbm`, `fun_sd_rounded_box`, `fun_srgb_to_linear`.
+- Built-in helpers in `common.glsl`:
+  - Noise & math: `fun_fft`, `fun_hash12`, `fun_hash22`, `fun_noise2`, `fun_fbm`, `fun_sd_rounded_box`, `fun_srgb_to_linear`
+  - Horology & vector typography: `fun_seg`, `fun_arc`, `fun_digit`, `fun_letter`, `fun_clock_time_d`, `fun_clock_date_d`, `fun_clock_stack_d`, `fun_clock_hand`
 
 ## Manifest (`worlds/<id>/world.toml`)
 - Core metadata: `name`, `subtitle`, `category` (`Living Sim` | `Atmosphere` | `2.5D Diorama` | `Horology & Space` | `Astra Original`), `tags`, `main_shader = "main.frag"`.
@@ -26,10 +30,14 @@ Canonical specification for OpenGL 4.60 Living Canvas worlds under `worlds/<id>/
 - Optional `[[param]]` (max 8): `name`, `label`, `min`, `max`, `default` (mapped sequentially to `u_Param0.xyzw`, `u_Param1.xyzw`).
 - Optional `[[pass]]`: multi-pass simulation (`kind = "frag_pingpong"` or `"compute_agents"`, `target = 0..3`, `shader`, optional `workgroup_x`; agent worlds set `agent_count`, `agent_stride`, `init_compute`).
 
+## Built-in Clock Contract
+- Built-in clocks (`u_BuiltinClock > 0.5`) should belong physically to the scene's own material, lighting, or geometry without overwhelming the center of the artwork.
+- Never write clock state into persistent simulation buffers (`SSBO` agents or ping-pong textures) — switching to `Classic` or `Off` must remove the clock cleanly on the very next frame.
+
 ## Performance & Headless QA
-- **GPU Budget**: `< 2.0 ms` per frame at `1920x1080` on RTX 4050 (supports 60/144 Hz harmonic Whisper pacing without fan spin-up). Avoid unbounded raymarch loops and NaN/Inf outputs.
+- **GPU Budget**: `< 2.0 ms` per frame at `1920x1080` on mid-range discrete GPUs (avoid unbounded raymarch loops and NaN/Inf outputs).
 - **Headless QA Capture**:
   ```bash
-  ./engine/bin/lull-stage --worlds-dir worlds --headless-capture <id> --times 2,10 --out /tmp/qa --res 1920x1080
+  ./engine/bin/lull-stage --clock-mode builtin --headless-capture <id>
   ```
-  Verify clean GLSL compilation, `< 2.0 ms` reported GPU time, and artifact-free PNG output across timestamps.
+  Verify clean GLSL compilation, GPU timing, and artifact-free PNG output across timestamps and all three clock modes (`builtin`, `classic`, `off`).

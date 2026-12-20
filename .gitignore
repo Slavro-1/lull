@@ -9,3 +9,9 @@ qt_studio/bin/
 qt_studio/shaders/*.qsb
 dist/
 .pytest_cache/
+.DS_Store
+*.swp
+*.swo
+*.orig
+.vscode/
+.idea/

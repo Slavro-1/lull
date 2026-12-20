@@ -1,0 +1,43 @@
+name: Bug Report
+description: Report a rendering, Studio UI, audio, wallpaper, or idle-watcher bug in Lull
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened?
+      description: Describe the issue clearly and concisely.
+    validations:
+      required: true
+
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Run `lull --studio`
+        2. Switch to world `...`
+        3. ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: Include distro, desktop environment (X11/Wayland), GPU/driver, and `lull --version`.
+      placeholder: |
+        - OS: Ubuntu 24.04 / Arch / Fedora
+        - Session: KDE Plasma X11 / Hyprland Wayland
+        - GPU & Driver: ...
+        - Lull version: ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Logs or diagnostics (optional)
+      description: Output of `lull wallpaper diagnose` or `lull-idle --diagnose` if relevant.
+      render: shell
