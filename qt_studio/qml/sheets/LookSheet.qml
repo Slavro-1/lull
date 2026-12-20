@@ -4,7 +4,8 @@ import LullStudio 1.0
 import "../components"
 
 /* Bespoke Warm Optical Liquid Glass Look & Clocks Sheet:
-   - Anchors dynamically OPPOSITE the active clock so you watch every change live
+   - Anchors steadily on the right edge (matching Sound & Lab sheets) so controls
+     never jump out from under the cursor when switching clock mode or placement
    - Diegetic-aware Timepiece section: honors built-in world clocks cleanly and
      curates a razor-sharp 6-face fallback grid for abstract & atmospheric worlds
    - Interactive 5-point Spatial Placement Pad + Atmosphere + Per-World Scene Tuning */
@@ -22,13 +23,7 @@ Item {
     property bool fineExpanded: false
 
     readonly property string curClockMode: studio.clockMode
-    readonly property bool anchorLeft: curClockMode === "classic"
-        ? (studio.effectiveClockZone === "top_right" || studio.effectiveClockZone === "bottom_right")
-        : (studio.activeWorldId === "rainroom"
-           || studio.activeWorldId === "sumi"
-           || studio.activeWorldId === "aerostat"
-           || studio.activeWorldId === "carillon"
-           || studio.activeWorldId === "aurora")
+    readonly property bool anchorLeft: false
     readonly property string curClockStyle: String(studio.settings.clock_style || "auto")
     readonly property string curClockPos: String(studio.settings.clock_pos || "auto")
     readonly property string curAmber: String(studio.settings.amber_mode || "auto")
