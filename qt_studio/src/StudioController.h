@@ -33,6 +33,7 @@ class StudioController : public QObject {
 
     Q_PROPERTY(QString activeSheet READ activeSheet WRITE setActiveSheet NOTIFY activeSheetChanged)
     Q_PROPERTY(bool zenMode READ zenMode WRITE setZenMode NOTIFY zenModeChanged)
+    Q_PROPERTY(bool fullscreen READ isFullscreen NOTIFY fullscreenChanged)
     Q_PROPERTY(bool showWelcome READ showWelcome NOTIFY showWelcomeChanged)
     Q_PROPERTY(double speed READ speed WRITE setSpeed NOTIFY speedChanged)
 
@@ -87,15 +88,17 @@ public:
     QString effectiveClockZone() const;
 
     QString activeSheet() const { return m_activeSheet; }
-    void setActiveSheet(const QString &name);
+    Q_INVOKABLE void setActiveSheet(const QString &name);
 
     bool zenMode() const { return m_zenMode; }
-    void setZenMode(bool zen);
+    Q_INVOKABLE void setZenMode(bool zen);
+
+    bool isFullscreen() const;
 
     bool showWelcome() const { return m_showWelcome; }
 
     double speed() const { return m_speed; }
-    void setSpeed(double s);
+    Q_INVOKABLE void setSpeed(double s);
 
     bool focusActive() const;
     QString focusLabel() const;
@@ -126,6 +129,9 @@ public:
     Q_INVOKABLE void closeSheets();
     Q_INVOKABLE void toggleZen();
     Q_INVOKABLE void toggleFullscreen();
+    Q_INVOKABLE void exitFullscreen();
+    Q_INVOKABLE void quitApp();
+    Q_INVOKABLE void showNotice(const QString &msg, int ms = 2200);
     Q_INVOKABLE void dismissWelcome();
 
     Q_INVOKABLE void selectWorld(const QString &wid, bool closeDrawer = false);
@@ -163,6 +169,7 @@ signals:
     void activeWorldChanged();
     void activeSheetChanged();
     void zenModeChanged();
+    void fullscreenChanged();
     void showWelcomeChanged();
     void speedChanged();
     void statusPillsChanged();

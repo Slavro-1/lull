@@ -17,11 +17,20 @@ Window {
     property bool dockAwake: true
     property bool showMetrics: initialShowMetrics
     property bool dockHovered: false
+    property bool zenEdgeHovered: false
+    property bool zenPillHovered: false
+
+    property double lastEscUnwindMs: 0
+    readonly property int escExitGuardMs: 700
+
+    property var tooltipAnchor: null
+    property var tooltipEdge: null
 
     readonly property bool alwaysShowDock: Boolean(studio.settings.always_show_dock)
     readonly property bool hideRestingHandle: Boolean(studio.settings.hide_resting_handle)
     readonly property bool reducedTrans: Boolean(studio.settings.reduced_transparency)
     readonly property bool anySheetOpen: studio.activeSheet.length > 0
+    readonly property bool showZenRecovery: studio.zenMode && (zenEdgeHovered || zenPillHovered)
     readonly property bool pointerOverChrome: (dockShell.visible && dockHovered)
         || (worldsSheet.visible && worldsSheet.hovered)
         || (soundSheet.visible && soundSheet.hovered)
@@ -49,6 +58,8 @@ Window {
 
     readonly property bool anyGlassVisible: dockSpring.value > 0.01
         || whisperSpring.value > 0.01
+        || dockTooltip.visible
+        || zenRecoveryPill.visible
         || worldsSheet.visible
         || soundSheet.visible
         || lookSheet.visible
@@ -71,10 +82,108 @@ Window {
         idleHideTimer.restart()
     }
 
+    function notifyEscUnwind() {
+        lastEscUnwindMs = Date.now()
+    }
+
+    function handleEscape(isAutoRepeat) {
+        if (isAutoRepeat) return
+        dismissTooltip()
+        if (studio.activeSheet === "tour") {
+            tourSheet.finishTour()
+            notifyEscUnwind()
+            keyScope.forceActiveFocus()
+            return
+        }
+        if (win.anySheetOpen) {
+            studio.closeSheets()
+            notifyEscUnwind()
+            keyScope.forceActiveFocus()
+            return
+        }
+        if (studio.zenMode) {
+            studio.setZenMode(false)
+            notifyEscUnwind()
+            win.wakeDock()
+            return
+        }
+        if (win.showMetrics) {
+            win.showMetrics = false
+            notifyEscUnwind()
+            return
+        }
+        if (studio.fullscreen) {
+            studio.exitFullscreen()
+            notifyEscUnwind()
+            return
+        }
+        var now = Date.now()
+        if (lastEscUnwindMs > 0 && (now - lastEscUnwindMs) < escExitGuardMs) {
+            studio.showNotice("Press Esc again or Q to close", 2000)
+            return
+        }
+        studio.quitApp()
+    }
+
+    function syncTooltipAnchor() {
+        if (!tooltipAnchor) return
+        var pt = tooltipAnchor.mapToItem(keyScope, tooltipAnchor.width * 0.5, 0)
+        var edge = tooltipEdge || tooltipAnchor
+        var edgePt = edge.mapToItem(keyScope, 0, dockTooltip.placement === "below" ? edge.height : 0)
+        dockTooltip.anchorCenterX = pt.x
+        dockTooltip.anchorY = edgePt.y
+    }
+
+    function requestTooltip(targetItem, edgeItem, label, shortcut, placement) {
+        if (!label || label.length === 0) return
+        tooltipHideTimer.stop()
+        tooltipAnchor = targetItem
+        tooltipEdge = edgeItem || targetItem
+        dockTooltip.label = label
+        dockTooltip.shortcut = shortcut || ""
+        dockTooltip.placement = placement || "above"
+        syncTooltipAnchor()
+        if (dockTooltip.shown) {
+            tooltipShowTimer.stop()
+        } else {
+            tooltipShowTimer.restart()
+        }
+    }
+
+    function clearTooltip(targetItem) {
+        if (tooltipAnchor !== targetItem) return
+        tooltipShowTimer.stop()
+        tooltipHideTimer.restart()
+    }
+
+    function dismissTooltip() {
+        tooltipShowTimer.stop()
+        tooltipHideTimer.stop()
+        dockTooltip.shown = false
+        tooltipAnchor = null
+        tooltipEdge = null
+    }
+
+    onShouldShowDockChanged: {
+        if (!shouldShowDock && tooltipEdge === dockShell) dismissTooltip()
+    }
+
+    onWidthChanged: syncTooltipAnchor()
+    onHeightChanged: syncTooltipAnchor()
+
     Connections {
         target: windowActivity
         function onPointerActivity(x, y) {
-            win.wakeDock()
+            if (studio.zenMode) {
+                if (y >= win.height - 68) {
+                    zenHideGrace.stop()
+                    win.zenEdgeHovered = true
+                } else if (win.zenEdgeHovered && !win.zenPillHovered) {
+                    zenHideGrace.restart()
+                }
+            } else {
+                win.wakeDock()
+            }
             if (win.width > 0 && win.height > 0) {
                 lullCanvas.setPointerNorm(x / win.width, y / win.height)
             }
@@ -106,6 +215,65 @@ Window {
         }
     }
 
+    Timer {
+        id: tooltipShowTimer
+        interval: 220
+        repeat: false
+        onTriggered: {
+            if (win.tooltipAnchor) {
+                win.syncTooltipAnchor()
+                dockTooltip.shown = true
+            }
+        }
+    }
+
+    Timer {
+        id: tooltipHideTimer
+        interval: 95
+        repeat: false
+        onTriggered: {
+            dockTooltip.shown = false
+            win.tooltipAnchor = null
+            win.tooltipEdge = null
+        }
+    }
+
+    Timer {
+        id: zenHideGrace
+        interval: 260
+        repeat: false
+        onTriggered: {
+            if (!win.zenPillHovered) win.zenEdgeHovered = false
+        }
+    }
+
+    /* Global window shortcuts that always work (even while a TextInput has focus) */
+    Shortcut {
+        sequence: "Ctrl+Q"
+        context: Qt.WindowShortcut
+        onActivated: studio.quitApp()
+    }
+    Shortcut {
+        sequence: "Ctrl+K"
+        context: Qt.WindowShortcut
+        onActivated: studio.toggleSheet("palette")
+    }
+    Shortcut {
+        sequence: "Ctrl+,"
+        context: Qt.WindowShortcut
+        onActivated: studio.toggleSheet("settings")
+    }
+    Shortcut {
+        sequence: "F11"
+        context: Qt.WindowShortcut
+        onActivated: studio.toggleFullscreen()
+    }
+    Shortcut {
+        sequence: "F1"
+        context: Qt.WindowShortcut
+        onActivated: studio.toggleSheet("shortcuts")
+    }
+
     /* ========= 144 Hz Analytical Springs ========= */
     SpringValue {
         id: dockSpring
@@ -119,6 +287,13 @@ Window {
         target: win.shouldShowWhisper ? 1.0 : 0.0
         stiffness: 380
         dampingRatio: 0.90
+    }
+
+    SpringValue {
+        id: zenRecoverySpring
+        target: win.showZenRecovery ? 1.0 : 0.0
+        stiffness: 420
+        dampingRatio: 0.86
     }
 
     SpringValue {
@@ -162,56 +337,49 @@ Window {
         target: studio
         function onActiveSheetChanged() {
             win.syncDockCapsule()
+            win.dismissTooltip()
             if (!win.anySheetOpen) {
                 idleHideTimer.restart()
                 Qt.callLater(function() { keyScope.forceActiveFocus() })
             }
         }
+        function onZenModeChanged() {
+            win.zenEdgeHovered = false
+            win.zenPillHovered = false
+            zenHideGrace.stop()
+            if (!studio.zenMode) {
+                win.wakeDock()
+            } else {
+                win.dismissTooltip()
+            }
+        }
     }
 
-    /* Global keyboard shortcuts (never steals keys when a TextInput has focus) */
+    /* Root keyboard & visual scope (wraps all sheets so unhandled keys bubble cleanly) */
     Item {
         id: keyScope
         anchors.fill: parent
         focus: true
         Keys.onPressed: function(event) {
-            var ctrl = Boolean(event.modifiers & Qt.ControlModifier)
             if (event.key === Qt.Key_Escape) {
-                if (win.anySheetOpen) {
-                    studio.closeSheets()
-                    keyScope.forceActiveFocus()
-                    event.accepted = true
-                } else if (studio.zenMode) {
-                    studio.setZenMode(false)
-                    event.accepted = true
-                }
-                return
-            }
-            if (ctrl && event.key === Qt.Key_K) {
-                studio.toggleSheet("palette")
-                event.accepted = true
-                return
-            }
-            if (ctrl && event.key === Qt.Key_Comma) {
-                studio.toggleSheet("settings")
-                event.accepted = true
-                return
-            }
-            if (event.key === Qt.Key_F11) {
-                studio.toggleFullscreen()
-                event.accepted = true
-                return
-            }
-            if (event.key === Qt.Key_F1) {
-                studio.toggleSheet("shortcuts")
+                win.handleEscape(event.isAutoRepeat)
                 event.accepted = true
                 return
             }
 
-            /* Respect active TextInput (Search / Palette) */
+            /* Respect active TextInput (Search / Palette) for bare letter/symbol shortcuts */
             if (win.activeFocusItem && win.activeFocusItem.hasOwnProperty("cursorPosition")) {
                 return
             }
+
+            var noCmdMods = !(event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier))
+            if (noCmdMods && event.key === Qt.Key_Q) {
+                if (!event.isAutoRepeat) studio.quitApp()
+                event.accepted = true
+                return
+            }
+
+            if (!noCmdMods) return
 
             if (event.key === Qt.Key_G) { studio.toggleSheet("worlds"); event.accepted = true }
             else if (event.key === Qt.Key_A) { studio.toggleSheet("sound"); event.accepted = true }
@@ -227,567 +395,809 @@ Window {
             else if (event.key === Qt.Key_Right) { studio.stepWorld(1); event.accepted = true }
             else if (event.key === Qt.Key_Left) { studio.stepWorld(-1); event.accepted = true }
         }
-    }
 
-    /* =========================================================================
-       1. Full-Bleed OpenGL 4.6 Living Canvas (liblull_engine.so)
-       ========================================================================= */
-    LullCanvas {
-        id: lullCanvas
-        objectName: "lullCanvas"
-        anchors.fill: parent
-    }
-
-    MouseArea {
-        id: canvasMouse
-        anchors.fill: parent
-        acceptedButtons: Qt.LeftButton
-        hoverEnabled: true
-        property real lastWakeX: -999
-        property real lastWakeY: -999
-
-        onEntered: win.wakeDock()
-        onPressed: function(mouse) {
-            win.wakeDock()
-            if (win.anySheetOpen) {
-                studio.closeSheets()
-                keyScope.forceActiveFocus()
-                return
-            }
-            if (Boolean(studio.settings.touch_canvas !== undefined ? studio.settings.touch_canvas : true)) {
-                lullCanvas.touchCanvas(mouse.x / Math.max(1, win.width), mouse.y / Math.max(1, win.height), 0.95, true)
-            }
-        }
-        onPositionChanged: function(mouse) {
-            if (Math.abs(mouse.x - lastWakeX) + Math.abs(mouse.y - lastWakeY) >= 1.5) {
-                lastWakeX = mouse.x
-                lastWakeY = mouse.y
-                win.wakeDock()
-                if (win.width > 0 && win.height > 0) {
-                    lullCanvas.setPointerNorm(mouse.x / win.width, mouse.y / win.height)
-                }
-            }
-            if (pressed && !win.anySheetOpen && Boolean(studio.settings.touch_canvas !== undefined ? studio.settings.touch_canvas : true)) {
-                lullCanvas.touchCanvas(mouse.x / Math.max(1, win.width), mouse.y / Math.max(1, win.height), 0.55, true)
-            }
-        }
-        onReleased: function(mouse) {
-            lullCanvas.touchCanvas(mouse.x / Math.max(1, win.width), mouse.y / Math.max(1, win.height), 0.0, false)
-        }
-    }
-
-    /* =========================================================================
-       2. Shared 2-Stage Kawase Optical Blur Pyramid (OFF when no glass visible!)
-       ========================================================================= */
-    ShaderEffectSource {
-        id: sharpSceneTex
-        sourceItem: lullCanvas
-        live: win.anyGlassVisible && !win.reducedTrans && !springClock.paused
-        hideSource: false
-        smooth: true
-        visible: false
-    }
-
-    ShaderEffect {
-        id: blurPass1
-        width: Math.max(64, Math.round(win.width * 0.25))
-        height: Math.max(64, Math.round(win.height * 0.25))
-        visible: false
-        property var u_Source: sharpSceneTex
-        property size u_TexelSize: Qt.size(1.0 / width, 1.0 / height)
-        property real u_Radius: 1.8
-        fragmentShader: shaderDirUrl + "/kawase_blur.frag.qsb"
-    }
-
-    ShaderEffectSource {
-        id: blurPass1Tex
-        sourceItem: blurPass1
-        live: win.anyGlassVisible && !win.reducedTrans && !springClock.paused
-        smooth: true
-        visible: false
-    }
-
-    ShaderEffect {
-        id: blurPass2
-        width: Math.max(48, Math.round(win.width * 0.125))
-        height: Math.max(48, Math.round(win.height * 0.125))
-        visible: false
-        property var u_Source: blurPass1Tex
-        property size u_TexelSize: Qt.size(1.0 / width, 1.0 / height)
-        property real u_Radius: 2.2
-        fragmentShader: shaderDirUrl + "/kawase_blur.frag.qsb"
-    }
-
-    ShaderEffectSource {
-        id: sharedBlurTex
-        sourceItem: blurPass2
-        live: win.anyGlassVisible && !win.reducedTrans && !springClock.paused
-        smooth: true
-        visible: false
-    }
-
-    /* =========================================================================
-       3. Collision-Free World Whisper Pill + Animated Favorite Star
-       ========================================================================= */
-    Item {
-        id: whisperBox
-        width: whisperRow.implicitWidth + 24
-        height: 38
-        x: studio.effectiveClockZone === "center" ? 20 : Math.round((win.width - width) * 0.5)
-        y: 18 - (1.0 - whisperSpring.value) * 10
-        opacity: Math.max(0.0, Math.min(1.0, whisperSpring.value))
-        visible: opacity > 0.01
-
-        LiquidGlass {
+        /* =========================================================================
+           1. Full-Bleed OpenGL 4.6 Living Canvas (liblull_engine.so)
+           ========================================================================= */
+        LullCanvas {
+            id: lullCanvas
+            objectName: "lullCanvas"
             anchors.fill: parent
-            blurSource: sharedBlurTex
-            sharpSource: sharpSceneTex
-            sceneWidth: win.width
-            sceneHeight: win.height
-            originX: whisperBox.x
-            originY: whisperBox.y
-            glassRadius: 19
-            shadowPad: 36
-            tintColor: Qt.rgba(0.063, 0.078, 0.110, 0.44)
-            refractStrength: 3.5
-            shadowStrength: 0.65
-            reducedTransparency: win.reducedTrans
-        }
-
-        Row {
-            id: whisperRow
-            anchors.centerIn: parent
-            spacing: 8
-
-            Text {
-                anchors.verticalCenter: parent.verticalCenter
-                text: studio.activeWorldName
-                color: "#FFFBF2"
-                font.pixelSize: 13
-                font.weight: Font.DemiBold
-                renderType: Text.NativeRendering
-            }
-
-            GlassStarButton {
-                anchors.verticalCenter: parent.verticalCenter
-                buttonSize: 26
-                starred: studio.activeWorldFavorite
-                onClicked: studio.toggleFavorite(studio.activeWorldId)
-            }
-        }
-    }
-
-    /* =========================================================================
-       4. Top-Right Status Pills (Focus Timer / Auto-Idle Snooze — ONLY when active!)
-       ========================================================================= */
-    Row {
-        id: statusPills
-        anchors.top: parent.top
-        anchors.right: parent.right
-        anchors.topMargin: 18
-        anchors.rightMargin: 18
-        spacing: 8
-        visible: studio.focusActive || studio.snoozeActive
-
-        GlassButton {
-            visible: studio.focusActive
-            text: studio.focusLabel
-            compact: true
-            accent: true
-            onClicked: studio.setFocusTimer(0)
-        }
-
-        GlassButton {
-            visible: studio.snoozeActive
-            text: studio.snoozeLabel
-            compact: true
-            accent: true
-            onClicked: studio.applySnooze("off")
-        }
-    }
-
-    /* =========================================================================
-       5. Guaranteed-Contrast Bottom-Left Liquid Glass Media Pill
-       ========================================================================= */
-    Item {
-        id: mediaPill
-        width: Math.min(280, Math.max(210, mediaCol.implicitWidth + 28))
-        height: 54
-        x: 20 - (1.0 - mediaSpring.value) * 24
-        y: win.height - height - 22
-        opacity: Math.max(0.0, Math.min(1.0, mediaSpring.value))
-        visible: opacity > 0.01
-
-        LiquidGlass {
-            anchors.fill: parent
-            blurSource: sharedBlurTex
-            sharpSource: sharpSceneTex
-            sceneWidth: win.width
-            sceneHeight: win.height
-            originX: mediaPill.x
-            originY: mediaPill.y
-            glassRadius: 16
-            shadowPad: 38
-            tintColor: Qt.rgba(0.063, 0.078, 0.110, 0.56)
-            refractStrength: 3.6
-            shadowStrength: 0.78
-            reducedTransparency: win.reducedTrans
-        }
-
-        Column {
-            id: mediaCol
-            anchors.left: parent.left
-            anchors.right: parent.right
-            anchors.verticalCenter: parent.verticalCenter
-            anchors.leftMargin: 14
-            anchors.rightMargin: 14
-            spacing: 2
-
-            Text {
-                text: studio.mediaTitle
-                color: "#FFFBF2"
-                font.pixelSize: 13
-                font.weight: Font.DemiBold
-                elide: Text.ElideRight
-                width: parent.width
-                renderType: Text.NativeRendering
-            }
-            Text {
-                text: studio.mediaArtist
-                color: Qt.rgba(0.84, 0.85, 0.88, 0.78)
-                font.pixelSize: 11
-                elide: Text.ElideRight
-                width: parent.width
-                visible: text.length > 0
-                renderType: Text.NativeRendering
-            }
-        }
-    }
-
-    /* =========================================================================
-       6. Calm Stationary Bottom Resting Handle (morphs seamlessly into dock!)
-       ========================================================================= */
-    Item {
-        id: restingHandleArea
-        width: 140
-        height: 40
-        x: Math.round((win.width - width) * 0.5)
-        y: win.height - height - 4
-        visible: win.handleOpacity > 0.02
-
-        Rectangle {
-            anchors.horizontalCenter: parent.horizontalCenter
-            anchors.bottom: parent.bottom
-            anchors.bottomMargin: 10
-            width: 76
-            height: 5
-            radius: 2.5
-            color: Qt.rgba(1.0, 0.98, 0.94, 0.36 * win.handleOpacity)
-            border.width: 1
-            border.color: Qt.rgba(1.0, 0.98, 0.94, 0.22 * win.handleOpacity)
         }
 
         MouseArea {
+            id: canvasMouse
             anchors.fill: parent
+            acceptedButtons: Qt.LeftButton
             hoverEnabled: true
-            cursorShape: Qt.PointingHandCursor
+            property real lastWakeX: -999
+            property real lastWakeY: -999
+
             onEntered: win.wakeDock()
-            onClicked: win.wakeDock()
+            onPressed: function(mouse) {
+                win.wakeDock()
+                if (win.anySheetOpen) {
+                    studio.closeSheets()
+                    keyScope.forceActiveFocus()
+                    return
+                }
+                if (Boolean(studio.settings.touch_canvas !== undefined ? studio.settings.touch_canvas : true)) {
+                    lullCanvas.touchCanvas(mouse.x / Math.max(1, win.width), mouse.y / Math.max(1, win.height), 0.95, true)
+                }
+            }
+            onPositionChanged: function(mouse) {
+                if (Math.abs(mouse.x - lastWakeX) + Math.abs(mouse.y - lastWakeY) >= 1.5) {
+                    lastWakeX = mouse.x
+                    lastWakeY = mouse.y
+                    if (studio.zenMode) {
+                        if (mouse.y >= win.height - 68) {
+                            zenHideGrace.stop()
+                            win.zenEdgeHovered = true
+                        } else if (win.zenEdgeHovered && !win.zenPillHovered) {
+                            zenHideGrace.restart()
+                        }
+                    } else {
+                        win.wakeDock()
+                    }
+                    if (win.width > 0 && win.height > 0) {
+                        lullCanvas.setPointerNorm(mouse.x / win.width, mouse.y / win.height)
+                    }
+                }
+                if (pressed && !win.anySheetOpen && Boolean(studio.settings.touch_canvas !== undefined ? studio.settings.touch_canvas : true)) {
+                    lullCanvas.touchCanvas(mouse.x / Math.max(1, win.width), mouse.y / Math.max(1, win.height), 0.55, true)
+                }
+            }
+            onReleased: function(mouse) {
+                lullCanvas.touchCanvas(mouse.x / Math.max(1, win.width), mouse.y / Math.max(1, win.height), 0.0, false)
+            }
         }
-    }
 
-    /* =========================================================================
-       8. Auto-Hiding Morphing Liquid Glass Floating Dock
-          (4 Calm Verbs: Worlds · Sound · Look · Settings + Quick Jump · Fullscreen · Zen)
-       ========================================================================= */
-    Item {
-        id: dockShell
-        readonly property real fullW: dockRow.implicitWidth + 16
-        readonly property real fullH: 52
-        readonly property real t: Math.max(0.0, Math.min(1.0, dockSpring.value))
-
-        width: 76 + (fullW - 76) * t
-        height: 10 + (fullH - 10) * t
-        x: Math.round((win.width - width) * 0.5)
-        y: win.height - height - (10 + 14 * t)
-        opacity: Math.max(0.0, Math.min(1.0, dockSpring.value * 1.35))
-        visible: dockSpring.value > 0.02
-
-        LiquidGlass {
-            anchors.fill: parent
-            blurSource: sharedBlurTex
-            sharpSource: sharpSceneTex
-            sceneWidth: win.width
-            sceneHeight: win.height
-            originX: dockShell.x
-            originY: dockShell.y
-            glassRadius: height * 0.5
-            shadowPad: 46
-            tintColor: Qt.rgba(0.063, 0.078, 0.110, 0.48)
-            borderColor: Qt.rgba(1.0, 0.97, 0.91, 0.28)
-            refractStrength: 4.8
-            shadowStrength: 0.85
-            reducedTransparency: win.reducedTrans
+        /* =========================================================================
+           2. Shared 2-Stage Kawase Optical Blur Pyramid (OFF when no glass visible!)
+           ========================================================================= */
+        ShaderEffectSource {
+            id: sharpSceneTex
+            sourceItem: lullCanvas
+            live: win.anyGlassVisible && !win.reducedTrans && !springClock.paused
+            hideSource: false
+            smooth: true
+            visible: false
         }
 
-        HoverHandler {
-            onHoveredChanged: {
-                win.dockHovered = hovered
-                if (hovered) win.wakeDock()
-                else idleHideTimer.restart()
+        ShaderEffect {
+            id: blurPass1
+            width: Math.max(64, Math.round(win.width * 0.25))
+            height: Math.max(64, Math.round(win.height * 0.25))
+            visible: false
+            property var u_Source: sharpSceneTex
+            property size u_TexelSize: Qt.size(1.0 / width, 1.0 / height)
+            property real u_Radius: 1.8
+            fragmentShader: shaderDirUrl + "/kawase_blur.frag.qsb"
+        }
+
+        ShaderEffectSource {
+            id: blurPass1Tex
+            sourceItem: blurPass1
+            live: win.anyGlassVisible && !win.reducedTrans && !springClock.paused
+            smooth: true
+            visible: false
+        }
+
+        ShaderEffect {
+            id: blurPass2
+            width: Math.max(48, Math.round(win.width * 0.125))
+            height: Math.max(48, Math.round(win.height * 0.125))
+            visible: false
+            property var u_Source: blurPass1Tex
+            property size u_TexelSize: Qt.size(1.0 / width, 1.0 / height)
+            property real u_Radius: 2.2
+            fragmentShader: shaderDirUrl + "/kawase_blur.frag.qsb"
+        }
+
+        ShaderEffectSource {
+            id: sharedBlurTex
+            sourceItem: blurPass2
+            live: win.anyGlassVisible && !win.reducedTrans && !springClock.paused
+            smooth: true
+            visible: false
+        }
+
+        /* =========================================================================
+           3. Collision-Free World Whisper Pill + Animated Favorite Star
+           ========================================================================= */
+        Item {
+            id: whisperBox
+            width: whisperRow.implicitWidth + 24
+            height: 38
+            x: studio.effectiveClockZone === "center" ? 20 : Math.round((win.width - width) * 0.5)
+            y: 18 - (1.0 - whisperSpring.value) * 10
+            opacity: Math.max(0.0, Math.min(1.0, whisperSpring.value))
+            visible: opacity > 0.01
+
+            LiquidGlass {
+                anchors.fill: parent
+                blurSource: sharedBlurTex
+                sharpSource: sharpSceneTex
+                sceneWidth: win.width
+                sceneHeight: win.height
+                originX: whisperBox.x
+                originY: whisperBox.y
+                glassRadius: 19
+                shadowPad: 36
+                tintColor: Qt.rgba(0.063, 0.078, 0.110, 0.44)
+                refractStrength: 3.5
+                shadowStrength: 0.65
+                reducedTransparency: win.reducedTrans
+            }
+
+            Row {
+                id: whisperRow
+                anchors.centerIn: parent
+                spacing: 8
+
+                Text {
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: studio.activeWorldName
+                    color: "#FFFBF2"
+                    font.pixelSize: 13
+                    font.weight: Font.DemiBold
+                    renderType: Text.NativeRendering
+                }
+
+                GlassStarButton {
+                    id: whisperStar
+                    anchors.verticalCenter: parent.verticalCenter
+                    buttonSize: 26
+                    starred: studio.activeWorldFavorite
+                    onHoveredChanged: {
+                        if (hovered) {
+                            win.requestTooltip(
+                                whisperStar,
+                                whisperBox,
+                                studio.activeWorldFavorite ? "Remove Favorite" : "Favorite World",
+                                "S",
+                                "below"
+                            )
+                        } else {
+                            win.clearTooltip(whisperStar)
+                        }
+                    }
+                    onClicked: {
+                        win.dismissTooltip()
+                        studio.toggleFavorite(studio.activeWorldId)
+                    }
+                }
+            }
+        }
+
+        /* =========================================================================
+           4. Top-Right Status Pills (Focus Timer / Auto-Idle Snooze — ONLY when active!)
+           ========================================================================= */
+        Row {
+            id: statusPills
+            anchors.top: parent.top
+            anchors.right: parent.right
+            anchors.topMargin: 18
+            anchors.rightMargin: 18
+            spacing: 8
+            visible: studio.focusActive || studio.snoozeActive
+
+            GlassButton {
+                id: btnFocusPill
+                visible: studio.focusActive
+                text: studio.focusLabel
+                compact: true
+                accent: true
+                onHoveredChanged: {
+                    if (hovered) win.requestTooltip(btnFocusPill, statusPills, "Stop Focus Timer", "", "below")
+                    else win.clearTooltip(btnFocusPill)
+                }
+                onClicked: {
+                    win.dismissTooltip()
+                    studio.setFocusTimer(0)
+                }
+            }
+
+            GlassButton {
+                id: btnSnoozePill
+                visible: studio.snoozeActive
+                text: studio.snoozeLabel
+                compact: true
+                accent: true
+                onHoveredChanged: {
+                    if (hovered) win.requestTooltip(btnSnoozePill, statusPills, "Resume Auto-Idle", "", "below")
+                    else win.clearTooltip(btnSnoozePill)
+                }
+                onClicked: {
+                    win.dismissTooltip()
+                    studio.applySnooze("off")
+                }
+            }
+        }
+
+        /* =========================================================================
+           5. Guaranteed-Contrast Bottom-Left Liquid Glass Media Pill
+           ========================================================================= */
+        Item {
+            id: mediaPill
+            width: Math.min(280, Math.max(210, mediaCol.implicitWidth + 28))
+            height: 54
+            x: 20 - (1.0 - mediaSpring.value) * 24
+            y: win.height - height - 22
+            opacity: Math.max(0.0, Math.min(1.0, mediaSpring.value))
+            visible: opacity > 0.01
+
+            LiquidGlass {
+                anchors.fill: parent
+                blurSource: sharedBlurTex
+                sharpSource: sharpSceneTex
+                sceneWidth: win.width
+                sceneHeight: win.height
+                originX: mediaPill.x
+                originY: mediaPill.y
+                glassRadius: 16
+                shadowPad: 38
+                tintColor: Qt.rgba(0.063, 0.078, 0.110, 0.56)
+                refractStrength: 3.6
+                shadowStrength: 0.78
+                reducedTransparency: win.reducedTrans
+            }
+
+            Column {
+                id: mediaCol
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                anchors.leftMargin: 14
+                anchors.rightMargin: 14
+                spacing: 2
+
+                Text {
+                    text: studio.mediaTitle
+                    color: "#FFFBF2"
+                    font.pixelSize: 13
+                    font.weight: Font.DemiBold
+                    elide: Text.ElideRight
+                    width: parent.width
+                    renderType: Text.NativeRendering
+                }
+                Text {
+                    text: studio.mediaArtist
+                    color: Qt.rgba(0.84, 0.85, 0.88, 0.78)
+                    font.pixelSize: 11
+                    elide: Text.ElideRight
+                    width: parent.width
+                    visible: text.length > 0
+                    renderType: Text.NativeRendering
+                }
+            }
+        }
+
+        /* =========================================================================
+           6. Calm Stationary Bottom Resting Handle (morphs seamlessly into dock!)
+           ========================================================================= */
+        Item {
+            id: restingHandleArea
+            width: 140
+            height: 40
+            x: Math.round((win.width - width) * 0.5)
+            y: win.height - height - 4
+            visible: win.handleOpacity > 0.02
+
+            Rectangle {
+                anchors.horizontalCenter: parent.horizontalCenter
+                anchors.bottom: parent.bottom
+                anchors.bottomMargin: 10
+                width: 76
+                height: 5
+                radius: 2.5
+                color: Qt.rgba(1.0, 0.98, 0.94, 0.36 * win.handleOpacity)
+                border.width: 1
+                border.color: Qt.rgba(1.0, 0.98, 0.94, 0.22 * win.handleOpacity)
+            }
+
+            MouseArea {
+                anchors.fill: parent
+                hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
+                onEntered: win.wakeDock()
+                onClicked: win.wakeDock()
+            }
+        }
+
+        /* =========================================================================
+           7. Effortless Pure-Canvas / Zen Mode Bottom-Edge Recovery Pill
+              (Zero chrome while viewing; move cursor to bottom edge to restore controls!)
+           ========================================================================= */
+        Item {
+            id: zenRevealZone
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.bottom: parent.bottom
+            height: 68
+            visible: studio.zenMode
+
+            HoverHandler {
+                onHoveredChanged: {
+                    if (hovered) {
+                        zenHideGrace.stop()
+                        win.zenEdgeHovered = true
+                    } else {
+                        zenHideGrace.restart()
+                    }
+                }
             }
         }
 
         Item {
-            anchors.fill: parent
-            anchors.leftMargin: 8
-            anchors.rightMargin: 8
-            opacity: Math.max(0.0, Math.min(1.0, (dockSpring.value - 0.35) / 0.65))
-            clip: true
+            id: zenRecoveryPill
+            readonly property real t: Math.max(0.0, Math.min(1.0, zenRecoverySpring.value))
+            width: zenRecRow.implicitWidth + 28
+            height: 42
+            x: Math.round((win.width - width) * 0.5)
+            y: Math.round(win.height - height - 20 + (1.0 - t) * 26)
+            opacity: Math.max(0.0, Math.min(1.0, t * 1.35))
+            visible: zenRecoverySpring.value > 0.01
 
-            /* Gliding active champagne glass pill */
-            Rectangle {
-                x: dockPillX.value
-                y: Math.round((parent.height - 38) * 0.5)
-                width: Math.max(40, dockPillW.value)
-                height: 38
-                radius: 19
-                opacity: dockPillAlpha.value
-                visible: opacity > 0.02
-                color: Qt.rgba(0.965, 0.808, 0.569, 0.20)
-                border.width: 1
-                border.color: Qt.rgba(0.965, 0.808, 0.569, 0.44)
+            SpringValue {
+                id: zenPillScale
+                target: zenPillMa.pressed ? 0.965 : (zenPillMa.containsMouse ? 1.018 : 1.0)
+                stiffness: 680
+                dampingRatio: 0.78
+            }
+
+            scale: zenPillScale.value
+
+            LiquidGlass {
+                anchors.fill: parent
+                blurSource: sharedBlurTex
+                sharpSource: sharpSceneTex
+                sceneWidth: win.width
+                sceneHeight: win.height
+                originX: zenRecoveryPill.x
+                originY: zenRecoveryPill.y
+                glassRadius: 21
+                shadowPad: 38
+                tintColor: Qt.rgba(0.058, 0.072, 0.104, 0.76)
+                borderColor: Qt.rgba(0.965, 0.808, 0.569, zenPillMa.containsMouse ? 0.58 : 0.36)
+                refractStrength: 3.8
+                shadowStrength: 0.82
+                reducedTransparency: win.reducedTrans
             }
 
             Row {
-                id: dockRow
-                anchors.verticalCenter: parent.verticalCenter
-                spacing: 4
+                id: zenRecRow
+                anchors.centerIn: parent
+                spacing: 9
 
-                GlassButton {
-                    id: btnWorlds
-                    text: "Worlds"
-                    active: studio.activeSheet === "worlds"
-                    onClicked: studio.toggleSheet("worlds")
+                DockIcon {
+                    anchors.verticalCenter: parent.verticalCenter
+                    iconName: "restore_ui"
+                    iconSize: 16
+                    iconColor: "#F6CE91"
                 }
-                GlassButton {
-                    id: btnSound
-                    text: "Sound"
-                    active: studio.activeSheet === "sound"
-                    onClicked: studio.toggleSheet("sound")
-                }
-                GlassButton {
-                    id: btnLook
-                    text: "Look"
-                    active: studio.activeSheet === "look"
-                    onClicked: studio.toggleSheet("look")
-                }
-                GlassButton {
-                    id: btnSettings
-                    text: "Settings"
-                    active: studio.activeSheet === "settings"
-                    onClicked: studio.toggleSheet("settings")
+
+                Text {
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: "Show Controls"
+                    color: "#FFFBF2"
+                    font.pixelSize: 13
+                    font.weight: Font.DemiBold
+                    renderType: Text.NativeRendering
                 }
 
                 Rectangle {
-                    width: 1
-                    height: 22
                     anchors.verticalCenter: parent.verticalCenter
-                    color: Qt.rgba(1.0, 0.97, 0.91, 0.16)
+                    implicitWidth: zenKeyLbl.implicitWidth + 11
+                    implicitHeight: 20
+                    radius: 6
+                    color: Qt.rgba(0.965, 0.808, 0.569, 0.16)
+                    border.width: 1
+                    border.color: Qt.rgba(0.965, 0.808, 0.569, 0.38)
+                    Text {
+                        id: zenKeyLbl
+                        anchors.centerIn: parent
+                        text: "H"
+                        color: "#F6CE91"
+                        font.family: "JetBrains Mono"
+                        font.pixelSize: 10
+                        font.weight: Font.Bold
+                        renderType: Text.NativeRendering
+                    }
                 }
+            }
 
-                GlassButton {
-                    text: "⌕"
-                    horizontalPadding: 11
-                    fontSize: 16
-                    onClicked: studio.toggleSheet("palette")
+            MouseArea {
+                id: zenPillMa
+                anchors.fill: parent
+                hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
+                onEntered: {
+                    zenHideGrace.stop()
+                    win.zenPillHovered = true
                 }
-                GlassButton {
-                    text: "⛶"
-                    horizontalPadding: 11
-                    fontSize: 15
-                    onClicked: studio.toggleFullscreen()
+                onExited: {
+                    win.zenPillHovered = false
+                    zenHideGrace.restart()
                 }
-                GlassButton {
-                    text: "◌"
-                    horizontalPadding: 11
-                    fontSize: 15
-                    onClicked: studio.toggleZen()
+                onClicked: {
+                    win.zenEdgeHovered = false
+                    win.zenPillHovered = false
+                    studio.setZenMode(false)
+                    win.wakeDock()
                 }
             }
         }
-    }
 
-    /* =========================================================================
-       9. Transient Warm Optical Liquid Glass Sheets (Only one open at a time)
-       ========================================================================= */
-    WorldsSheet {
-        id: worldsSheet
-        blurSource: sharedBlurTex
-        sharpSource: sharpSceneTex
-        sceneWidth: win.width
-        sceneHeight: win.height
-        isOpen: studio.activeSheet === "worlds"
-        reducedTransparency: win.reducedTrans
-    }
+        /* =========================================================================
+           8. Auto-Hiding Morphing Liquid Glass Floating Dock
+              (4 Calm Verbs: Worlds · Sound · Look · Settings + Search · Fullscreen · Shortcuts)
+           ========================================================================= */
+        Item {
+            id: dockShell
+            readonly property real fullW: dockRow.implicitWidth + 16
+            readonly property real fullH: 52
+            readonly property real t: Math.max(0.0, Math.min(1.0, dockSpring.value))
 
-    SoundSheet {
-        id: soundSheet
-        blurSource: sharedBlurTex
-        sharpSource: sharpSceneTex
-        sceneWidth: win.width
-        sceneHeight: win.height
-        isOpen: studio.activeSheet === "sound"
-        reducedTransparency: win.reducedTrans
-    }
+            width: 76 + (fullW - 76) * t
+            height: 10 + (fullH - 10) * t
+            x: Math.round((win.width - width) * 0.5)
+            y: win.height - height - (10 + 14 * t)
+            opacity: Math.max(0.0, Math.min(1.0, dockSpring.value * 1.35))
+            visible: dockSpring.value > 0.02
 
-    LookSheet {
-        id: lookSheet
-        blurSource: sharedBlurTex
-        sharpSource: sharpSceneTex
-        sceneWidth: win.width
-        sceneHeight: win.height
-        isOpen: studio.activeSheet === "look"
-        reducedTransparency: win.reducedTrans
-    }
+            LiquidGlass {
+                anchors.fill: parent
+                blurSource: sharedBlurTex
+                sharpSource: sharpSceneTex
+                sceneWidth: win.width
+                sceneHeight: win.height
+                originX: dockShell.x
+                originY: dockShell.y
+                glassRadius: height * 0.5
+                shadowPad: 46
+                tintColor: Qt.rgba(0.063, 0.078, 0.110, 0.48)
+                borderColor: Qt.rgba(1.0, 0.97, 0.91, 0.28)
+                refractStrength: 4.8
+                shadowStrength: 0.85
+                reducedTransparency: win.reducedTrans
+            }
 
-    LabSheet {
-        id: labSheet
-        blurSource: sharedBlurTex
-        sharpSource: sharpSceneTex
-        sceneWidth: win.width
-        sceneHeight: win.height
-        isOpen: studio.activeSheet === "lab"
-        reducedTransparency: win.reducedTrans
-    }
+            HoverHandler {
+                onHoveredChanged: {
+                    win.dockHovered = hovered
+                    if (hovered) win.wakeDock()
+                    else idleHideTimer.restart()
+                }
+            }
 
-    SettingsSheet {
-        id: settingsSheet
-        blurSource: sharedBlurTex
-        sharpSource: sharpSceneTex
-        sceneWidth: win.width
-        sceneHeight: win.height
-        isOpen: studio.activeSheet === "settings"
-        reducedTransparency: win.reducedTrans
-    }
+            Item {
+                anchors.fill: parent
+                anchors.leftMargin: 8
+                anchors.rightMargin: 8
+                opacity: Math.max(0.0, Math.min(1.0, (dockSpring.value - 0.35) / 0.65))
+                clip: true
 
-    PaletteSheet {
-        id: paletteSheet
-        blurSource: sharedBlurTex
-        sharpSource: sharpSceneTex
-        sceneWidth: win.width
-        sceneHeight: win.height
-        isOpen: studio.activeSheet === "palette"
-        reducedTransparency: win.reducedTrans
-    }
+                /* Gliding active champagne glass pill */
+                Rectangle {
+                    x: dockPillX.value
+                    y: Math.round((parent.height - 38) * 0.5)
+                    width: Math.max(40, dockPillW.value)
+                    height: 38
+                    radius: 19
+                    opacity: dockPillAlpha.value
+                    visible: opacity > 0.02
+                    color: Qt.rgba(0.965, 0.808, 0.569, 0.20)
+                    border.width: 1
+                    border.color: Qt.rgba(0.965, 0.808, 0.569, 0.44)
+                }
 
-    ShortcutsSheet {
-        id: shortcutsSheet
-        blurSource: sharedBlurTex
-        sharpSource: sharpSceneTex
-        sceneWidth: win.width
-        sceneHeight: win.height
-        isOpen: studio.activeSheet === "shortcuts"
-        reducedTransparency: win.reducedTrans
-    }
+                Row {
+                    id: dockRow
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: 4
 
-    TourSheet {
-        id: tourSheet
-        blurSource: sharedBlurTex
-        sharpSource: sharpSceneTex
-        sceneWidth: win.width
-        sceneHeight: win.height
-        isOpen: studio.activeSheet === "tour"
-        reducedTransparency: win.reducedTrans
-    }
+                    GlassButton {
+                        id: btnWorlds
+                        text: "Worlds"
+                        tooltipText: "Browse Worlds"
+                        tooltipShortcut: "G"
+                        active: studio.activeSheet === "worlds"
+                        onHoveredChanged: {
+                            if (hovered) win.requestTooltip(btnWorlds, dockShell, tooltipText, tooltipShortcut, "above")
+                            else win.clearTooltip(btnWorlds)
+                        }
+                        onClicked: {
+                            win.dismissTooltip()
+                            studio.toggleSheet("worlds")
+                        }
+                    }
+                    GlassButton {
+                        id: btnSound
+                        text: "Sound"
+                        tooltipText: "Soundscape Mixer"
+                        tooltipShortcut: "A"
+                        active: studio.activeSheet === "sound"
+                        onHoveredChanged: {
+                            if (hovered) win.requestTooltip(btnSound, dockShell, tooltipText, tooltipShortcut, "above")
+                            else win.clearTooltip(btnSound)
+                        }
+                        onClicked: {
+                            win.dismissTooltip()
+                            studio.toggleSheet("sound")
+                        }
+                    }
+                    GlassButton {
+                        id: btnLook
+                        text: "Look"
+                        tooltipText: "Look & Clocks"
+                        tooltipShortcut: "C"
+                        active: studio.activeSheet === "look"
+                        onHoveredChanged: {
+                            if (hovered) win.requestTooltip(btnLook, dockShell, tooltipText, tooltipShortcut, "above")
+                            else win.clearTooltip(btnLook)
+                        }
+                        onClicked: {
+                            win.dismissTooltip()
+                            studio.toggleSheet("look")
+                        }
+                    }
+                    GlassButton {
+                        id: btnSettings
+                        text: "Settings"
+                        tooltipText: "Settings"
+                        tooltipShortcut: "Ctrl+,"
+                        active: studio.activeSheet === "settings"
+                        onHoveredChanged: {
+                            if (hovered) win.requestTooltip(btnSettings, dockShell, tooltipText, tooltipShortcut, "above")
+                            else win.clearTooltip(btnSettings)
+                        }
+                        onClicked: {
+                            win.dismissTooltip()
+                            studio.toggleSheet("settings")
+                        }
+                    }
 
-    /* =========================================================================
-       10. Optional Subtle Toast Notification Pill & Performance Metrics Pill (M)
-       ========================================================================= */
-    Item {
-        id: toastPill
-        width: toastLbl.implicitWidth + 32
-        height: 36
-        x: Math.round((win.width - width) * 0.5)
-        y: 66 - (1.0 - toastSpring.value) * 10
-        opacity: Math.max(0.0, Math.min(1.0, toastSpring.value))
-        visible: opacity > 0.01
+                    Rectangle {
+                        width: 1
+                        height: 22
+                        anchors.verticalCenter: parent.verticalCenter
+                        color: Qt.rgba(1.0, 0.97, 0.91, 0.16)
+                    }
 
-        LiquidGlass {
-            anchors.fill: parent
+                    GlassButton {
+                        id: btnSearch
+                        iconName: "search"
+                        iconSize: 17
+                        tooltipText: "Quick Jump & Search"
+                        tooltipShortcut: "/"
+                        active: studio.activeSheet === "palette"
+                        onHoveredChanged: {
+                            if (hovered) win.requestTooltip(btnSearch, dockShell, tooltipText, tooltipShortcut, "above")
+                            else win.clearTooltip(btnSearch)
+                        }
+                        onClicked: {
+                            win.dismissTooltip()
+                            studio.toggleSheet("palette")
+                        }
+                    }
+                    GlassButton {
+                        id: btnFullscreen
+                        iconName: studio.fullscreen ? "fullscreen_exit" : "fullscreen"
+                        iconSize: 17
+                        tooltipText: studio.fullscreen ? "Exit Fullscreen" : "Enter Fullscreen"
+                        tooltipShortcut: "F"
+                        active: studio.fullscreen
+                        onHoveredChanged: {
+                            if (hovered) win.requestTooltip(btnFullscreen, dockShell, tooltipText, tooltipShortcut, "above")
+                            else win.clearTooltip(btnFullscreen)
+                        }
+                        onClicked: {
+                            win.dismissTooltip()
+                            studio.toggleFullscreen()
+                        }
+                    }
+                    GlassButton {
+                        id: btnShortcuts
+                        iconName: "shortcuts"
+                        iconSize: 17
+                        tooltipText: "Keyboard Shortcuts"
+                        tooltipShortcut: "?"
+                        active: studio.activeSheet === "shortcuts"
+                        onHoveredChanged: {
+                            if (hovered) win.requestTooltip(btnShortcuts, dockShell, tooltipText, tooltipShortcut, "above")
+                            else win.clearTooltip(btnShortcuts)
+                        }
+                        onClicked: {
+                            win.dismissTooltip()
+                            studio.toggleSheet("shortcuts")
+                        }
+                    }
+                }
+            }
+        }
+
+        /* Floating Liquid Glass Hover Tooltip (glides smoothly across dock & chrome controls) */
+        GlassTooltip {
+            id: dockTooltip
             blurSource: sharedBlurTex
             sharpSource: sharpSceneTex
             sceneWidth: win.width
             sceneHeight: win.height
-            originX: toastPill.x
-            originY: toastPill.y
-            glassRadius: 18
-            shadowPad: 36
-            tintColor: Qt.rgba(0.063, 0.078, 0.110, 0.68)
-            borderColor: Qt.rgba(0.965, 0.808, 0.569, 0.42)
-            refractStrength: 3.2
             reducedTransparency: win.reducedTrans
         }
 
-        Text {
-            id: toastLbl
-            anchors.centerIn: parent
-            text: studio.toastText
-            color: "#F6CE91"
-            font.pixelSize: 13
-            font.weight: Font.Medium
-            renderType: Text.NativeRendering
-        }
-    }
-
-    Item {
-        id: metricsPanel
-        width: Math.min(372, win.width - 40)
-        height: 144
-        x: win.width - width - 20 + (1.0 - metricsSpring.value) * 28
-        y: 64
-        opacity: Math.max(0.0, Math.min(1.0, metricsSpring.value))
-        visible: opacity > 0.01
-
-        LiquidGlass {
-            anchors.fill: parent
+        /* =========================================================================
+           9. Transient Warm Optical Liquid Glass Sheets (Only one open at a time)
+           ========================================================================= */
+        WorldsSheet {
+            id: worldsSheet
             blurSource: sharedBlurTex
             sharpSource: sharpSceneTex
             sceneWidth: win.width
             sceneHeight: win.height
-            originX: metricsPanel.x
-            originY: metricsPanel.y
-            glassRadius: 20
-            shadowPad: 44
-            tintColor: Qt.rgba(0.063, 0.078, 0.110, 0.68)
-            refractStrength: 3.8
+            isOpen: studio.activeSheet === "worlds"
             reducedTransparency: win.reducedTrans
         }
 
-        Column {
-            anchors.fill: parent
-            anchors.margins: 14
-            spacing: 5
+        SoundSheet {
+            id: soundSheet
+            blurSource: sharedBlurTex
+            sharpSource: sharpSceneTex
+            sceneWidth: win.width
+            sceneHeight: win.height
+            isOpen: studio.activeSheet === "sound"
+            reducedTransparency: win.reducedTrans
+        }
+
+        LookSheet {
+            id: lookSheet
+            blurSource: sharedBlurTex
+            sharpSource: sharpSceneTex
+            sceneWidth: win.width
+            sceneHeight: win.height
+            isOpen: studio.activeSheet === "look"
+            reducedTransparency: win.reducedTrans
+        }
+
+        LabSheet {
+            id: labSheet
+            blurSource: sharedBlurTex
+            sharpSource: sharpSceneTex
+            sceneWidth: win.width
+            sceneHeight: win.height
+            isOpen: studio.activeSheet === "lab"
+            reducedTransparency: win.reducedTrans
+        }
+
+        SettingsSheet {
+            id: settingsSheet
+            blurSource: sharedBlurTex
+            sharpSource: sharpSceneTex
+            sceneWidth: win.width
+            sceneHeight: win.height
+            isOpen: studio.activeSheet === "settings"
+            reducedTransparency: win.reducedTrans
+        }
+
+        PaletteSheet {
+            id: paletteSheet
+            blurSource: sharedBlurTex
+            sharpSource: sharpSceneTex
+            sceneWidth: win.width
+            sceneHeight: win.height
+            isOpen: studio.activeSheet === "palette"
+            reducedTransparency: win.reducedTrans
+        }
+
+        ShortcutsSheet {
+            id: shortcutsSheet
+            blurSource: sharedBlurTex
+            sharpSource: sharpSceneTex
+            sceneWidth: win.width
+            sceneHeight: win.height
+            isOpen: studio.activeSheet === "shortcuts"
+            reducedTransparency: win.reducedTrans
+        }
+
+        TourSheet {
+            id: tourSheet
+            blurSource: sharedBlurTex
+            sharpSource: sharpSceneTex
+            sceneWidth: win.width
+            sceneHeight: win.height
+            isOpen: studio.activeSheet === "tour"
+            reducedTransparency: win.reducedTrans
+        }
+
+        /* =========================================================================
+           10. Optional Subtle Toast Notification Pill & Performance Metrics Pill (M)
+           ========================================================================= */
+        Item {
+            id: toastPill
+            width: toastLbl.implicitWidth + 32
+            height: 36
+            x: Math.round((win.width - width) * 0.5)
+            y: 66 - (1.0 - toastSpring.value) * 10
+            opacity: Math.max(0.0, Math.min(1.0, toastSpring.value))
+            visible: opacity > 0.01
+
+            LiquidGlass {
+                anchors.fill: parent
+                blurSource: sharedBlurTex
+                sharpSource: sharpSceneTex
+                sceneWidth: win.width
+                sceneHeight: win.height
+                originX: toastPill.x
+                originY: toastPill.y
+                glassRadius: 18
+                shadowPad: 36
+                tintColor: Qt.rgba(0.063, 0.078, 0.110, 0.68)
+                borderColor: Qt.rgba(0.965, 0.808, 0.569, 0.42)
+                refractStrength: 3.2
+                reducedTransparency: win.reducedTrans
+            }
 
             Text {
-                text: "LULL STUDIO · QT 6 QUICK 144 HZ"
-                color: "#F6CE91"; font.pixelSize: 11; font.weight: Font.Bold; font.letterSpacing: 1.0; renderType: Text.NativeRendering
+                id: toastLbl
+                anchors.centerIn: parent
+                text: studio.toastText
+                color: "#F6CE91"
+                font.pixelSize: 13
+                font.weight: Font.Medium
+                renderType: Text.NativeRendering
             }
-            Text {
-                text: "GL: " + String((studio.engineStatus || ({})).gl_version || "initializing…")
-                color: "#FFFBF2"; font.family: "JetBrains Mono"; font.pixelSize: 12; elide: Text.ElideRight; width: parent.width; renderType: Text.NativeRendering
+        }
+
+        Item {
+            id: metricsPanel
+            width: Math.min(372, win.width - 40)
+            height: 144
+            x: win.width - width - 20 + (1.0 - metricsSpring.value) * 28
+            y: 64
+            opacity: Math.max(0.0, Math.min(1.0, metricsSpring.value))
+            visible: opacity > 0.01
+
+            LiquidGlass {
+                anchors.fill: parent
+                blurSource: sharedBlurTex
+                sharpSource: sharpSceneTex
+                sceneWidth: win.width
+                sceneHeight: win.height
+                originX: metricsPanel.x
+                originY: metricsPanel.y
+                glassRadius: 20
+                shadowPad: 44
+                tintColor: Qt.rgba(0.063, 0.078, 0.110, 0.68)
+                refractStrength: 3.8
+                reducedTransparency: win.reducedTrans
             }
-            Text {
-                text: "UI Present: " + springClock.presentFps.toFixed(1) + " Hz  (p50 " + springClock.p50Ms.toFixed(2) + " / p95 " + springClock.p95Ms.toFixed(2) + " ms)"
-                color: "#FFFBF2"; font.family: "JetBrains Mono"; font.pixelSize: 12; renderType: Text.NativeRendering
-            }
-            Text {
-                text: "World (" + String(studio.settings.pacing || "whisper") + "): " + lullCanvas.worldFps.toFixed(1) + " fps · GPU " + Number((studio.engineStatus || ({})).gpu_ms || 0).toFixed(2) + " ms"
-                color: "#D5D7DF"; font.family: "JetBrains Mono"; font.pixelSize: 12; renderType: Text.NativeRendering
-            }
-            Text {
-                text: "Analytic Springs: " + springClock.springStepsPerSec.toFixed(1) + " steps/s  (active: " + springClock.activeSprings + ")"
-                color: "#D5D7DF"; font.family: "JetBrains Mono"; font.pixelSize: 12; renderType: Text.NativeRendering
+
+            Column {
+                anchors.fill: parent
+                anchors.margins: 14
+                spacing: 5
+
+                Text {
+                    text: "LULL STUDIO · QT 6 QUICK 144 HZ"
+                    color: "#F6CE91"; font.pixelSize: 11; font.weight: Font.Bold; font.letterSpacing: 1.0; renderType: Text.NativeRendering
+                }
+                Text {
+                    text: "GL: " + String((studio.engineStatus || ({})).gl_version || "initializing…")
+                    color: "#FFFBF2"; font.family: "JetBrains Mono"; font.pixelSize: 12; elide: Text.ElideRight; width: parent.width; renderType: Text.NativeRendering
+                }
+                Text {
+                    text: "UI Present: " + springClock.presentFps.toFixed(1) + " Hz  (p50 " + springClock.p50Ms.toFixed(2) + " / p95 " + springClock.p95Ms.toFixed(2) + " ms)"
+                    color: "#FFFBF2"; font.family: "JetBrains Mono"; font.pixelSize: 12; renderType: Text.NativeRendering
+                }
+                Text {
+                    text: "World (" + String(studio.settings.pacing || "whisper") + "): " + lullCanvas.worldFps.toFixed(1) + " fps · GPU " + Number((studio.engineStatus || ({})).gpu_ms || 0).toFixed(2) + " ms"
+                    color: "#D5D7DF"; font.family: "JetBrains Mono"; font.pixelSize: 12; renderType: Text.NativeRendering
+                }
+                Text {
+                    text: "Analytic Springs: " + springClock.springStepsPerSec.toFixed(1) + " steps/s  (active: " + springClock.activeSprings + ")"
+                    color: "#D5D7DF"; font.family: "JetBrains Mono"; font.pixelSize: 12; renderType: Text.NativeRendering
+                }
             }
         }
     }

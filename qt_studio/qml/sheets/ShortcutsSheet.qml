@@ -87,13 +87,15 @@ Item {
                         { key: "A",         label: "Soundscape Mixer" },
                         { key: "C",         label: "Look & Clocks" },
                         { key: "Ctrl+,",    label: "Settings" },
-                        { key: "Esc",       label: "Close Sheet / Exit Zen" },
+                        { key: "?  F1",     label: "Keyboard Shortcuts" },
                         { key: "←  →",      label: "Previous / Next World" },
                         { key: "S",         label: "Favorite Current World" },
-                        { key: "H",         label: "Zen Mode (Hide Chrome)" },
+                        { key: "H",         label: "Hide UI (Pure Canvas)" },
                         { key: "F  F11",    label: "Toggle Fullscreen" },
                         { key: "L",         label: "World Lab (GPU Profiler)" },
-                        { key: "R",         label: "Reload World Shaders" }
+                        { key: "R",         label: "Reload World Shaders" },
+                        { key: "Esc",       label: "Unwind Sheet / Mode / Close" },
+                        { key: "Q  Ctrl+Q", label: "Close Lull Studio" }
                     ]
                     delegate: RowLayout {
                         required property var modelData

@@ -64,7 +64,7 @@ Item {
         Keys.onPressed: function(event) {
             if (!sheet.isOpen) return
             if (event.key === Qt.Key_Escape) {
-                sheet.finishTour()
+                win.handleEscape(event.isAutoRepeat)
                 event.accepted = true
             } else if (event.key === Qt.Key_Right || event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
                 sheet.nextStep()
@@ -467,8 +467,8 @@ Item {
                             model: [
                                 { key: "G", label: "Worlds Gallery" },
                                 { key: "/", label: "Quick Jump & Search" },
-                                { key: "H", label: "Zen Mode" },
-                                { key: "?", label: "All Shortcuts" }
+                                { key: "?", label: "All Shortcuts & Hide UI" },
+                                { key: "Q", label: "Close Studio (or Esc)" }
                             ]
                             delegate: Rectangle {
                                 required property var modelData
@@ -555,7 +555,7 @@ Item {
 
                     Text {
                         Layout.alignment: Qt.AlignHCenter
-                        text: "Replay this tour anytime in Settings → Tools → Welcome tour"
+                        text: "Hover any dock icon for hints · Replay tour in Settings → Tools"
                         color: Qt.rgba(0.84, 0.85, 0.88, 0.68)
                         font.pixelSize: 12
                         renderType: Text.NativeRendering

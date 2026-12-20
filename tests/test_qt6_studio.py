@@ -127,6 +127,49 @@ class TestQt6Studio(unittest.TestCase):
             self.assertTrue(loaded['reduced_transparency'])
             self.assertTrue(loaded['reduced_motion'])
 
+    def test_dock_tooltips_zen_recovery_and_exit_shortcuts_wired(self) -> None:
+        qml_dir = ROOT / 'qt_studio' / 'qml'
+        main_qml = (qml_dir / 'main.qml').read_text(encoding='utf-8')
+        shortcuts_qml = (qml_dir / 'sheets' / 'ShortcutsSheet.qml').read_text(encoding='utf-8')
+        tour_qml = (qml_dir / 'sheets' / 'TourSheet.qml').read_text(encoding='utf-8')
+        ctrl_h = (ROOT / 'qt_studio' / 'src' / 'StudioController.h').read_text(encoding='utf-8')
+        manifest = (ROOT / 'installer' / 'program-files.tsv').read_text(encoding='utf-8')
+
+        # New reusable components exist and are packaged in the install manifest
+        for rel in ('qt_studio/qml/components/DockIcon.qml', 'qt_studio/qml/components/GlassTooltip.qml'):
+            self.assertTrue((ROOT / rel).is_file(), f'Missing {rel}')
+            self.assertIn(rel, manifest)
+
+        # Self-explanatory dock controls with Liquid Glass tooltips and zero cryptic zen glyph
+        self.assertNotIn('text: "◌"', main_qml)
+        self.assertNotIn('text: "⌕"', main_qml)
+        self.assertNotIn('text: "⛶"', main_qml)
+        self.assertIn('GlassTooltip {', main_qml)
+        self.assertIn('tooltipText: "Quick Jump & Search"', main_qml)
+        self.assertIn('tooltipText: studio.fullscreen ? "Exit Fullscreen" : "Enter Fullscreen"', main_qml)
+        self.assertIn('tooltipText: "Keyboard Shortcuts"', main_qml)
+
+        # Untrappable Zen mode recovery pill & entry hint
+        self.assertIn('id: zenRecoveryPill', main_qml)
+        self.assertIn('text: "Show Controls"', main_qml)
+
+        # Intuitive exit shortcuts (Ctrl+Q, bare Q outside TextInput, Esc unwind + double-tap guard)
+        self.assertIn('sequence: "Ctrl+Q"', main_qml)
+        self.assertIn('event.key === Qt.Key_Q', main_qml)
+        self.assertIn('function handleEscape(isAutoRepeat)', main_qml)
+        self.assertIn('escExitGuardMs', main_qml)
+        self.assertIn('Press Esc again or Q to close', main_qml)
+
+        # Controller exposes required Q_INVOKABLE methods for QML
+        for method in ('setActiveSheet', 'setZenMode', 'exitFullscreen', 'quitApp', 'showNotice'):
+            self.assertIn(f'Q_INVOKABLE void {method}(', ctrl_h)
+
+        # Shortcuts sheet & welcome tour stay in sync
+        self.assertIn('Close Lull Studio', shortcuts_qml)
+        self.assertIn('Unwind Sheet / Mode / Close', shortcuts_qml)
+        self.assertIn('Hide UI (Pure Canvas)', shortcuts_qml)
+        self.assertIn('Close Studio (or Esc)', tour_qml)
+
 
 if __name__ == '__main__':
     unittest.main()

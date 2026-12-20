@@ -40,8 +40,8 @@ Item {
             { title: "Toggle Ambient Sound",     sub: "Mute or resume procedural soundscape",               arg: "cmd:sound_toggle" },
             { title: "Toggle Timepiece",         sub: "Show or hide clock on canvas",                       arg: "cmd:clock_toggle" },
             { title: "Next World in Playlist",   sub: "Crossfade to next world now",                        arg: "cmd:rotate" },
-            { title: "Zen Mode",                 sub: "Hide all UI chrome cleanly (H)",                     arg: "cmd:zen" },
-            { title: "Toggle Fullscreen",        sub: "Fill the entire display (F)",                        arg: "cmd:fullscreen" },
+            { title: "Zen Mode · Hide UI",       sub: "Pure canvas — move to bottom edge or press H / Esc to restore", arg: "cmd:zen" },
+            { title: "Toggle Fullscreen",        sub: "Fill the entire display (F / F11)",                  arg: "cmd:fullscreen" },
             { title: "Focus Timer: 25 min",      sub: "Start a 25-minute calm focus session",               arg: "cmd:focus25" },
             { title: "Focus Timer: 50 min",      sub: "Start a 50-minute deep-work session",                arg: "cmd:focus50" },
             { title: "Snooze Auto-Idle: 1 hour", sub: "Pause screensaver watcher for 60 minutes",           arg: "cmd:snooze60" },
@@ -49,7 +49,8 @@ Item {
             { title: "Start Screensaver Now",    sub: "Launch fullscreen Lull screensaver",                 arg: "cmd:saver" },
             { title: "Open World Lab",           sub: "Live GPU pass timings & shader reload (L)",          arg: "sheet:lab" },
             { title: "Welcome Tour",             sub: "Replay the interactive 4-step Studio walkthrough",   arg: "sheet:tour" },
-            { title: "Keyboard Shortcuts",       sub: "View all navigation & canvas keys (?)",              arg: "sheet:shortcuts" }
+            { title: "Keyboard Shortcuts",       sub: "View all navigation & canvas keys (?)",              arg: "sheet:shortcuts" },
+            { title: "Close Lull Studio",        sub: "Save window state and exit cleanly (Q / Ctrl+Q)",    arg: "cmd:quit" }
         ]
 
         for (var j = 0; j < actions.length && out.length < 16; ++j) {
@@ -93,6 +94,8 @@ Item {
             studio.applySnooze("off")
         } else if (a === "cmd:saver") {
             studio.startScreensaver()
+        } else if (a === "cmd:quit") {
+            studio.quitApp()
         }
     }
 
@@ -172,7 +175,7 @@ Item {
                     anchors.rightMargin: 14
                     spacing: 10
 
-                    Text { text: "⌕"; color: "#F6CE91"; font.pixelSize: 18; renderType: Text.NativeRendering }
+                    DockIcon { iconName: "search"; iconSize: 17; iconColor: "#F6CE91" }
 
                     TextInput {
                         id: palInput
@@ -183,7 +186,10 @@ Item {
                         font.pixelSize: 15
                         clip: true
                         onTextChanged: sheet.query = text
-                        Keys.onEscapePressed: studio.closeSheets()
+                        Keys.onEscapePressed: function(event) {
+                            win.handleEscape(event.isAutoRepeat)
+                            event.accepted = true
+                        }
                         Keys.onDownPressed: {
                             if (sheet.items.length > 0) sheet.selectedIndex = (sheet.selectedIndex + 1) % sheet.items.length
                         }

@@ -7,6 +7,8 @@ Item {
     id: btn
 
     property string text: ""
+    property string iconName: ""
+    property int iconSize: 17
     property bool active: false
     property bool accent: false
     property bool subtle: false
@@ -16,10 +18,15 @@ Item {
     property int buttonHeight: compact ? 34 : 38
     property int fontSize: compact ? 13 : 14
     property string tooltipText: ""
+    property string tooltipShortcut: ""
+    readonly property bool hovered: ma.containsMouse
 
     signal clicked()
 
-    implicitWidth: Math.max(compact ? 34 : 44, lbl.implicitWidth + horizontalPadding * 2)
+    readonly property bool iconOnly: iconName.length > 0 && text.length === 0
+    implicitWidth: iconOnly
+        ? buttonHeight
+        : Math.max(compact ? 34 : 44, contentRow.implicitWidth + horizontalPadding * 2)
     implicitHeight: buttonHeight
 
     SpringValue {
@@ -58,17 +65,35 @@ Item {
                     ? Qt.rgba(0.965, 0.808, 0.569, 0.34)
                     : Qt.rgba(1.0, 0.97, 0.91, (btn.subtle ? 0.12 : 0.0) + 0.18 * hoverSpring.value)
 
-        Text {
-            id: lbl
+        Row {
+            id: contentRow
             anchors.centerIn: parent
-            text: btn.text
-            color: btn.destructive
-                ? "#FFB4B4"
-                : (btn.active || btn.accent) ? "#F6CE91" : "#FFFBF2"
-            opacity: (btn.active || btn.accent || btn.destructive) ? 1.0 : (0.86 + 0.14 * hoverSpring.value)
-            font.pixelSize: btn.fontSize
-            font.weight: (btn.active || btn.accent) ? Font.DemiBold : Font.Medium
-            renderType: Text.NativeRendering
+            spacing: 7
+
+            DockIcon {
+                anchors.verticalCenter: parent.verticalCenter
+                visible: btn.iconName.length > 0
+                iconName: btn.iconName
+                iconSize: btn.iconSize
+                iconColor: btn.destructive
+                    ? "#FFB4B4"
+                    : (btn.active || btn.accent) ? "#F6CE91" : "#FFFBF2"
+                opacity: (btn.active || btn.accent || btn.destructive) ? 1.0 : (0.86 + 0.14 * hoverSpring.value)
+            }
+
+            Text {
+                id: lbl
+                anchors.verticalCenter: parent.verticalCenter
+                visible: btn.text.length > 0
+                text: btn.text
+                color: btn.destructive
+                    ? "#FFB4B4"
+                    : (btn.active || btn.accent) ? "#F6CE91" : "#FFFBF2"
+                opacity: (btn.active || btn.accent || btn.destructive) ? 1.0 : (0.86 + 0.14 * hoverSpring.value)
+                font.pixelSize: btn.fontSize
+                font.weight: (btn.active || btn.accent) ? Font.DemiBold : Font.Medium
+                renderType: Text.NativeRendering
+            }
         }
     }
 

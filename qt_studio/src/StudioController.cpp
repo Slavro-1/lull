@@ -275,6 +275,11 @@ void StudioController::attachRuntime(QQuickWindow *window, LullCanvasItem *canva
     m_canvas = canvas;
     m_clock = clock;
 
+    if (m_window) {
+        connect(m_window, &QWindow::visibilityChanged, this, [this](QWindow::Visibility) {
+            emit fullscreenChanged();
+        });
+    }
     if (m_clock) {
         m_clock->setReducedMotion(m_settings.value(QStringLiteral("reduced_motion"), false).toBool());
     }
@@ -372,7 +377,9 @@ QJsonObject StudioController::handleIpcCommand(const QString &cmd) {
             {QStringLiteral("playlist_world_count"), plIds.size()},
             {QStringLiteral("gallery"), m_activeSheet == QStringLiteral("worlds")},
             {QStringLiteral("lab"), m_activeSheet == QStringLiteral("lab")},
+            {QStringLiteral("active_sheet"), m_activeSheet},
             {QStringLiteral("zen"), m_zenMode},
+            {QStringLiteral("fullscreen"), isFullscreen()},
             {QStringLiteral("fps"), std::round(fps * 10.0) / 10.0},
             {QStringLiteral("world_fps"), std::round((m_canvas ? m_canvas->worldFps() : 0.0) * 10.0) / 10.0},
             {QStringLiteral("gpu_ms"), std::round(m_engineStatus.value(QStringLiteral("gpu_ms"), 0.0).toDouble() * 100.0) / 100.0},
@@ -523,7 +530,12 @@ void StudioController::handleBridgeResponse(const QJsonObject &resp) {
     const QString op = resp.value(QStringLiteral("op")).toString();
     if (resp.contains(QStringLiteral("settings"))) {
         m_settings = resp.value(QStringLiteral("settings")).toObject().toVariantMap();
-        if (m_clock) {
+        if (m_window) {
+        connect(m_window, &QWindow::visibilityChanged, this, [this](QWindow::Visibility) {
+            emit fullscreenChanged();
+        });
+    }
+    if (m_clock) {
             m_clock->setReducedMotion(m_settings.value(QStringLiteral("reduced_motion"), false).toBool());
         }
         emit settingsChanged();
@@ -729,6 +741,13 @@ void StudioController::setZenMode(bool zen) {
         m_activeSheet.clear();
         emit activeSheetChanged();
     }
+    if (m_zenMode) {
+        showToast(QStringLiteral("UI hidden · Move to bottom edge, or press H / Esc"), 3400);
+    } else if (m_toastText.startsWith(QStringLiteral("UI hidden"))) {
+        m_toastTimer.stop();
+        m_toastText.clear();
+        emit toastChanged();
+    }
     pushAllStateToEngine();
     emit zenModeChanged();
     emit statusPillsChanged();
@@ -739,9 +758,28 @@ void StudioController::toggleZen() {
     setZenMode(!m_zenMode);
 }
 
+bool StudioController::isFullscreen() const {
+    return m_window && m_window->visibility() == QWindow::FullScreen;
+}
+
 void StudioController::toggleFullscreen() {
     if (!m_window) return;
     m_window->setVisibility(m_window->visibility() == QWindow::FullScreen ? QWindow::Windowed : QWindow::FullScreen);
+    emit fullscreenChanged();
+}
+
+void StudioController::exitFullscreen() {
+    if (!m_window || m_window->visibility() != QWindow::FullScreen) return;
+    m_window->setVisibility(QWindow::Windowed);
+    emit fullscreenChanged();
+}
+
+void StudioController::quitApp() {
+    QCoreApplication::quit();
+}
+
+void StudioController::showNotice(const QString &msg, int ms) {
+    showToast(msg, ms);
 }
 
 void StudioController::dismissWelcome() {

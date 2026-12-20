@@ -7,6 +7,7 @@ Item {
 
     property bool starred: false
     property int buttonSize: 30
+    readonly property bool hovered: starMa.containsMouse
     signal clicked()
 
     implicitWidth: buttonSize

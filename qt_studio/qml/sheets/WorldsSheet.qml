@@ -181,12 +181,11 @@ Item {
                     anchors.rightMargin: 10
                     spacing: 6
 
-                    Text {
-                        text: "⌕"
-                        color: "#D5D7DF"
-                        font.pixelSize: 15
+                    DockIcon {
+                        iconName: "search"
+                        iconSize: 15
+                        iconColor: "#D5D7DF"
                         opacity: 0.78
-                        renderType: Text.NativeRendering
                     }
 
                     TextInput {
@@ -199,9 +198,15 @@ Item {
                         clip: true
                         verticalAlignment: TextInput.AlignVCenter
                         onTextChanged: sheet.searchQuery = text
-                        Keys.onEscapePressed: {
-                            if (text.length > 0) text = ""
-                            else studio.closeSheets()
+                        Keys.onEscapePressed: function(event) {
+                            if (event.isAutoRepeat) { event.accepted = true; return }
+                            if (text.length > 0) {
+                                text = ""
+                                win.notifyEscUnwind()
+                            } else {
+                                win.handleEscape(false)
+                            }
+                            event.accepted = true
                         }
 
                         Text {
