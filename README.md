@@ -29,10 +29,10 @@ Lull turns an idle monitor—or your desktop wallpaper—into a quiet, real-time
 ## Launch Trailer
 
 <p align="center">
-  <a href="https://github.com/Slavro-1/lull/releases/download/v1.1.1/lull-trailer.mp4">
+  <a href="https://slavro-1.github.io/lull/">
     <img src="assets/gallery/trailer_poster.jpg" alt="Watch the Lull launch trailer (0:50, 1080p60 with sound)" width="100%">
   </a>
-  <br><sub><b>Launch Trailer</b> (0:50 · 1080p60 · sound on) — Click to watch or download the full <a href="https://github.com/Slavro-1/lull/releases/download/v1.1.1/lull-trailer.mp4">1080p60 MP4</a> from <a href="https://github.com/Slavro-1/lull/releases/tag/v1.1.1">v1.1.1 Releases</a></sub>
+  <br><sub><b>Launch Trailer</b> (0:50 · 1080p60 · sound on) — <a href="https://slavro-1.github.io/lull/">Watch in browser</a> · <a href="https://github.com/Slavro-1/lull/releases/download/v1.1.1/lull-trailer.mp4">Download full MP4</a> (<a href="https://github.com/Slavro-1/lull/releases/tag/v1.1.1">v1.1.1 Releases</a>)</sub>
 </p>
 
 ---

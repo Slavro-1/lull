@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Lull — Launch Trailer (1080p60)</title>
+  <meta name="description" content="Living ambient worlds, procedural soundscapes, and live wallpapers for Linux. Watch the 1080p60 launch trailer with sound.">
+  <meta property="og:title" content="Lull — Launch Trailer">
+  <meta property="og:description" content="Living ambient worlds, procedural soundscapes, and live wallpapers for Linux.">
+  <meta property="og:image" content="https://slavro-1.github.io/lull/trailer_poster.jpg">
+  <meta property="og:type" content="video.other">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" type="image/svg+xml" href="lull.svg">
+  <style>
+    :root {
+      --bg: #090b12;
+      --halo: #151b2b;
+      --ink: #fafbfd;
+      --muted: #b6becf;
+      --gold: #fbd7a3;
+      --rim: rgba(255, 250, 237, 0.14);
+      --glass: rgba(16, 20, 32, 0.72);
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      min-height: 100%;
+      background:
+        radial-gradient(960px 620px at 50% 34%, rgba(251, 215, 163, 0.08), transparent 65%),
+        radial-gradient(1200px 800px at 50% 42%, var(--halo), var(--bg) 72%);
+      color: var(--ink);
+      font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+    main {
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 28px 20px 36px;
+      gap: 20px;
+    }
+    header {
+      width: 100%;
+      max-width: 1180px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 12px;
+      color: var(--ink);
+      text-decoration: none;
+      font-weight: 700;
+      font-size: 20px;
+      letter-spacing: -0.02em;
+    }
+    .brand img {
+      width: 34px;
+      height: 34px;
+      display: block;
+    }
+    .brand span.tag {
+      font-weight: 500;
+      font-size: 13px;
+      color: var(--gold);
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: rgba(251, 215, 163, 0.10);
+      border: 1px solid rgba(251, 215, 163, 0.25);
+      letter-spacing: 0.01em;
+    }
+    .actions {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 9px 15px;
+      border-radius: 999px;
+      font-size: 13.5px;
+      font-weight: 500;
+      color: var(--ink);
+      text-decoration: none;
+      background: var(--glass);
+      border: 1px solid var(--rim);
+      backdrop-filter: blur(12px);
+      transition: border-color 0.18s ease, background 0.18s ease, transform 0.18s ease;
+    }
+    .btn:hover {
+      border-color: rgba(251, 215, 163, 0.45);
+      background: rgba(26, 32, 48, 0.85);
+      transform: translateY(-1px);
+    }
+    .btn.primary {
+      color: var(--gold);
+      border-color: rgba(251, 215, 163, 0.34);
+    }
+    .stage {
+      width: 100%;
+      max-width: 1180px;
+      aspect-ratio: 16 / 9;
+      border-radius: 18px;
+      overflow: hidden;
+      background: #05070c;
+      border: 1px solid var(--rim);
+      box-shadow:
+        0 32px 80px rgba(0, 0, 0, 0.65),
+        0 0 0 1px rgba(255, 255, 255, 0.03) inset;
+      position: relative;
+    }
+    video {
+      width: 100%;
+      height: 100%;
+      display: block;
+      object-fit: contain;
+      background: #05070c;
+    }
+    footer {
+      width: 100%;
+      max-width: 1180px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      color: var(--muted);
+      font-size: 13px;
+    }
+    footer code {
+      font-family: ui-monospace, SFMono-Regular, "JetBrains Mono", Menlo, monospace;
+      color: var(--gold);
+      background: rgba(251, 215, 163, 0.09);
+      padding: 2px 7px;
+      border-radius: 6px;
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <a class="brand" href="https://github.com/Slavro-1/lull">
+        <img src="lull.svg" alt="Lull">
+        <span>Lull</span>
+        <span class="tag">Launch Trailer · 1080p60</span>
+      </a>
+      <div class="actions">
+        <a class="btn primary" href="https://github.com/Slavro-1/lull">View on GitHub</a>
+        <a class="btn" href="https://github.com/Slavro-1/lull/releases/download/v1.1.1/lull-trailer.mp4" download>Download MP4 (80 MB)</a>
+      </div>
+    </header>
+
+    <div class="stage">
+      <video id="trailer" controls playsinline preload="metadata" poster="trailer_poster.jpg">
+        <source src="lull-trailer.mp4" type="video/mp4">
+        Your browser cannot play HTML5 MP4 video. <a href="https://github.com/Slavro-1/lull/releases/download/v1.1.1/lull-trailer.mp4">Download the MP4</a>.
+      </video>
+    </div>
+
+    <footer>
+      <span>Living ambient worlds, procedural soundscapes, and live wallpapers for Linux.</span>
+      <span>Install from <a href="https://github.com/Slavro-1/lull/releases/tag/v1.1.1" style="color:var(--ink)">v1.1.1 Releases</a> · run <code>lull --studio</code></span>
+    </footer>
+  </main>
+
+  <script>
+    const video = document.getElementById("trailer");
+    document.addEventListener("keydown", (e) => {
+      if (e.target.tagName === "A" || e.target.tagName === "BUTTON") return;
+      if (e.code === "Space" || e.key === "k") {
+        e.preventDefault();
+        video.paused ? video.play() : video.pause();
+      } else if (e.key === "f") {
+        document.fullscreenElement ? document.exitFullscreen() : video.requestFullscreen?.();
+      } else if (e.key === "m") {
+        video.muted = !video.muted;
+      }
+    });
+  </script>
+</body>
+</html>
