@@ -25,7 +25,6 @@ Most screens just go black when you step away. Lull puts something nicer on them
 
 It runs as an automatic idle screensaver, a desktop wallpaper, a standalone window (`lull --studio`), or just background audio with no GPU usage (`lull --ambient`).
 
-*Lull started inside [fun](https://github.com/Slavro-1/fun) and was split out into its own app so you can use either or both.*
 
 ## What it does
 
