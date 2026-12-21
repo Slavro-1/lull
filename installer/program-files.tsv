@@ -26,6 +26,7 @@ lull_app/qt_bridge.py	lib/lull/lull_app/qt_bridge.py
 lull_app/settings.py	lib/lull/lull_app/settings.py
 lull_app/studio.py	lib/lull/lull_app/studio.py
 lull_app/tray.py	lib/lull/lull_app/tray.py
+lull_app/updater.py	lib/lull/lull_app/updater.py
 lull_app/version.py	lib/lull/lull_app/version.py
 assets/icons/lull.svg	share/icons/hicolor/scalable/apps/lull.svg
 assets/icons/lull-symbolic.svg	share/icons/hicolor/scalable/apps/lull-symbolic.svg

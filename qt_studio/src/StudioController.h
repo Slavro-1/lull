@@ -81,6 +81,11 @@ class StudioController : public QObject {
 
     Q_PROPERTY(QString toastText READ toastText NOTIFY toastChanged)
     Q_PROPERTY(QString labNotice READ labNotice NOTIFY labNoticeChanged)
+    Q_PROPERTY(QString appVersion READ appVersion NOTIFY updateStateChanged)
+    Q_PROPERTY(QVariantMap updateState READ updateState NOTIFY updateStateChanged)
+    Q_PROPERTY(bool updateAvailable READ updateAvailable NOTIFY updateStateChanged)
+    Q_PROPERTY(bool updateBusy READ updateBusy NOTIFY updateStateChanged)
+    Q_PROPERTY(QString updatePillLabel READ updatePillLabel NOTIFY updateStateChanged)
 
     Q_PROPERTY(QVariantList moodCollections READ moodCollections CONSTANT)
     Q_PROPERTY(QVariantList soundGroups READ soundGroups CONSTANT)
@@ -179,6 +184,11 @@ public:
 
     QString toastText() const { return m_toastText; }
     QString labNotice() const { return m_labNotice; }
+    QString appVersion() const { return m_appVersion; }
+    QVariantMap updateState() const { return m_updateState; }
+    bool updateAvailable() const { return m_updateState.value(QStringLiteral("available"), false).toBool(); }
+    bool updateBusy() const { return m_updateState.value(QStringLiteral("busy"), false).toBool(); }
+    QString updatePillLabel() const;
 
     QVariantList moodCollections() const { return m_moodCollections; }
     QVariantList soundGroups() const { return m_soundGroups; }
@@ -223,11 +233,15 @@ public:
     Q_INVOKABLE void startScreensaver();
     Q_INVOKABLE void exportCapture(const QString &mode);
     Q_INVOKABLE void copyDiagnostics();
+    Q_INVOKABLE void checkForUpdates(bool force = true);
+    Q_INVOKABLE void installUpdate();
+    Q_INVOKABLE void openUpdateUrl();
     Q_INVOKABLE void resetAllPreferences();
 
 signals:
     void settingsChanged();
     void desktopStateChanged();
+    void updateStateChanged();
     void engineStatusChanged();
     void displayRefreshHzChanged();
     void effectiveReducedTransparencyChanged();
@@ -288,6 +302,8 @@ private:
     QVariantMap m_settings;
     QVariantMap m_worldParams; /* worldId -> QVariantMap(paramName -> double) */
     QVariantMap m_desktop;
+    QVariantMap m_updateState;
+    QString m_appVersion = QStringLiteral("1.1.1");
     void updatePacing();
     QString m_lastWorldError;
     QVariantMap m_engineStatus;

@@ -27,6 +27,8 @@ from .diagnostics import collect_diagnostics, save_diagnostics
 from .idle.runtime import Runtime as IdleRuntime
 from .paths import ROOT
 from .settings import load as load_idle_settings, save as save_idle_settings
+from .updater import apply_update, check_for_updates, detect_install_method
+from .version import VERSION
 
 
 def _world_params_path() -> Path:
@@ -114,18 +116,62 @@ def probe_desktop_state() -> dict[str, Any]:
     }
 
 
-def handle_request(req: dict[str, Any]) -> dict[str, Any]:
+def handle_request(
+    req: dict[str, Any],
+    *,
+    emit_async: Any = None,
+    update_cache: dict[str, Any] | None = None,
+    update_lock: threading.Lock | None = None,
+) -> dict[str, Any]:
     op = str(req.get('op', ''))
     req_id = req.get('id', 0)
 
     if op == 'init':
+        settings = load_studio_settings()
+        install = detect_install_method()
+        initial_update = {
+            'state': 'idle',
+            'available': False,
+            'busy': False,
+            'progress': 0.0,
+            'current_version': VERSION,
+            'latest_version': VERSION,
+            'update_kind': 'none',
+            'summary': '',
+            'release_url': 'https://github.com/Slavro-1/lull/releases',
+            'latest_commit': '',
+            'commit_summary': '',
+            'local_commit': install.get('local_commit', '')[:7],
+            'install_method': install['method'],
+            'install_label': install['label'],
+            'can_auto_install': bool(install['can_auto_install']),
+            'needs_auth': bool(install['needs_auth']),
+            'checked_at': 0,
+            'message': f'Lull v{VERSION} · {install["label"]}',
+            'error': '',
+            'relaunching': False,
+        }
+        if emit_async and settings.get('check_updates', True) and os.environ.get('LULL_QT_BRIDGE_NO_LIVE') != '1':
+            def _startup_check() -> None:
+                import time
+                time.sleep(2.2)
+                with suppress(Exception):
+                    res = check_for_updates(force=False)
+                    if update_cache is not None and update_lock is not None:
+                        with update_lock:
+                            update_cache.clear()
+                            update_cache.update(res)
+                    emit_async({'op': 'update_status', 'ok': True, 'manual': False, 'update': res})
+            threading.Thread(target=_startup_check, name='lull-update-startup', daemon=True).start()
         return {
             'id': req_id,
             'op': op,
             'ok': True,
-            'settings': load_studio_settings(),
+            'app_version': VERSION,
+            'settings': settings,
             'world_params': load_world_params(),
             'desktop': probe_desktop_state(),
+            'update': initial_update,
         }
 
     if op == 'reload_settings':
@@ -236,6 +282,50 @@ def handle_request(req: dict[str, Any]) -> dict[str, Any]:
             save_diagnostics(report)
         return {'id': req_id, 'op': op, 'ok': True, 'report': report}
 
+    if op == 'check_updates':
+        force = bool(req.get('force', True))
+        if emit_async:
+            def _run_check() -> None:
+                try:
+                    res = check_for_updates(force=force)
+                except Exception as exc:
+                    res = {'state': 'error', 'available': False, 'busy': False, 'error': str(exc), 'message': str(exc)}
+                if update_cache is not None and update_lock is not None:
+                    with update_lock:
+                        update_cache.clear()
+                        update_cache.update(res)
+                emit_async({'op': 'update_status', 'ok': True, 'manual': force, 'update': res})
+            threading.Thread(target=_run_check, name='lull-update-check', daemon=True).start()
+            return {'id': req_id, 'op': op, 'ok': True, 'queued': True}
+        res = check_for_updates(force=force)
+        return {'id': req_id, 'op': 'update_status', 'ok': True, 'manual': force, 'update': res}
+
+    if op == 'install_update':
+        studio_pid = int(req.get('studio_pid') or 0) or None
+        cached_info: dict[str, Any] | None = None
+        if update_cache is not None and update_lock is not None:
+            with update_lock:
+                if update_cache:
+                    cached_info = dict(update_cache)
+        if emit_async:
+            def _run_install() -> None:
+                def _on_prog(st: dict[str, Any]) -> None:
+                    if update_cache is not None and update_lock is not None:
+                        with update_lock:
+                            update_cache.clear()
+                            update_cache.update(st)
+                    emit_async({'op': 'update_status', 'ok': True, 'manual': True, 'update': st})
+                try:
+                    final = apply_update(cached_info, progress_cb=_on_prog, studio_pid=studio_pid, relaunch_studio=True)
+                    _on_prog(final)
+                except Exception as exc:
+                    _on_prog({'state': 'error', 'available': True, 'busy': False, 'progress': 0.0,
+                              'error': str(exc), 'message': str(exc), 'relaunching': False})
+            threading.Thread(target=_run_install, name='lull-update-install', daemon=True).start()
+            return {'id': req_id, 'op': op, 'ok': True, 'queued': True}
+        res = apply_update(cached_info, studio_pid=studio_pid, relaunch_studio=False)
+        return {'id': req_id, 'op': 'update_status', 'ok': True, 'manual': True, 'update': res}
+
     if op == 'quit':
         return {'id': req_id, 'op': op, 'ok': True, 'quit': True}
 
@@ -248,6 +338,15 @@ def main() -> int:
     proto_fd = os.dup(1)
     os.dup2(2, 1)
     proto_out = os.fdopen(proto_fd, 'w', encoding='utf-8', buffering=1)
+    proto_lock = threading.Lock()
+    update_cache: dict[str, Any] = {}
+    update_lock = threading.Lock()
+
+    def emit_json(payload: dict[str, Any]) -> None:
+        with proto_lock:
+            with suppress(OSError, ValueError):
+                proto_out.write(json.dumps(payload, ensure_ascii=False) + '\n')
+                proto_out.flush()
 
     stop_evt = threading.Event()
     bridge_thread: threading.Thread | None = None
@@ -272,19 +371,24 @@ def main() -> int:
                 if not isinstance(req, dict):
                     resp = {'ok': False, 'error': 'request must be a JSON object'}
                 else:
-                    resp = handle_request(req)
+                    resp = handle_request(
+                        req,
+                        emit_async=emit_json,
+                        update_cache=update_cache,
+                        update_lock=update_lock,
+                    )
             except Exception as exc:
                 resp = {'ok': False, 'error': str(exc)}
-            proto_out.write(json.dumps(resp, ensure_ascii=False) + '\n')
-            proto_out.flush()
+            emit_json(resp)
             if resp.get('quit'):
                 break
     finally:
         stop_evt.set()
         if bridge_thread is not None:
             bridge_thread.join(timeout=0.4)
-        with suppress(OSError):
-            proto_out.close()
+        with proto_lock:
+            with suppress(OSError):
+                proto_out.close()
     return 0
 
 

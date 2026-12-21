@@ -7,6 +7,7 @@
 #include <QCoreApplication>
 #include <QCursor>
 #include <QDateTime>
+#include <QDesktopServices>
 #include <QDir>
 #include <QFile>
 #include <QGuiApplication>
@@ -16,6 +17,7 @@
 #include <QProcessEnvironment>
 #include <QRandomGenerator>
 #include <QSet>
+#include <QUrl>
 
 #include <algorithm>
 #include <cmath>
@@ -571,6 +573,29 @@ void StudioController::handleBridgeResponse(const QJsonObject &resp) {
     if (resp.contains(QStringLiteral("world_params"))) {
         m_worldParams = resp.value(QStringLiteral("world_params")).toObject().toVariantMap();
         emit activeWorldChanged();
+    }
+    if (resp.contains(QStringLiteral("app_version"))) {
+        const QString ver = resp.value(QStringLiteral("app_version")).toString();
+        if (!ver.isEmpty()) m_appVersion = ver;
+    }
+    if (resp.contains(QStringLiteral("update"))) {
+        m_updateState = resp.value(QStringLiteral("update")).toObject().toVariantMap();
+        emit updateStateChanged();
+        emit statusPillsChanged();
+        const QString st = m_updateState.value(QStringLiteral("state")).toString();
+        const bool manual = resp.value(QStringLiteral("manual")).toBool(false);
+        if (m_updateState.value(QStringLiteral("relaunching"), false).toBool()) {
+            showToast(m_updateState.value(QStringLiteral("message"), QStringLiteral("Restarting Lull…")).toString(), 2200);
+            QTimer::singleShot(450, this, &StudioController::quitApp);
+        } else if (manual && st == QStringLiteral("up_to_date")) {
+            showToast(m_updateState.value(QStringLiteral("message"), QStringLiteral("Lull is up to date")).toString(), 2800);
+        } else if (st == QStringLiteral("available") && manual) {
+            showToast(m_updateState.value(QStringLiteral("message"), QStringLiteral("Update available")).toString(), 3200);
+        } else if (st == QStringLiteral("done")) {
+            showToast(m_updateState.value(QStringLiteral("message"), QStringLiteral("Update installed")).toString(), 3600);
+        } else if (st == QStringLiteral("error") && manual) {
+            showToast(m_updateState.value(QStringLiteral("error"), QStringLiteral("Update check failed")).toString(), 3600);
+        }
     }
     if (resp.contains(QStringLiteral("desktop"))) {
         m_desktop = resp.value(QStringLiteral("desktop")).toObject().toVariantMap();
@@ -1240,6 +1265,63 @@ void StudioController::exportCapture(const QString &mode) {
 
 void StudioController::copyDiagnostics() {
     sendBridgeRequest({{QStringLiteral("op"), QStringLiteral("diagnostics")}});
+}
+
+QString StudioController::updatePillLabel() const {
+    if (updateBusy()) {
+        const QString st = m_updateState.value(QStringLiteral("state")).toString();
+        if (st == QStringLiteral("checking")) return QStringLiteral("Checking…");
+        if (st == QStringLiteral("verifying")) return QStringLiteral("Verifying…");
+        if (st == QStringLiteral("installing")) return QStringLiteral("Installing…");
+        const int pct = qRound(m_updateState.value(QStringLiteral("progress"), 0.0).toDouble() * 100.0);
+        return pct > 0 ? QStringLiteral("Updating %1%").arg(pct) : QStringLiteral("Updating…");
+    }
+    const QString kind = m_updateState.value(QStringLiteral("update_kind")).toString();
+    if (kind == QStringLiteral("commit")) {
+        const QString sha = m_updateState.value(QStringLiteral("latest_commit")).toString();
+        return sha.isEmpty() ? QStringLiteral("↑ Update") : QStringLiteral("↑ Update · %1").arg(sha);
+    }
+    const QString ver = m_updateState.value(QStringLiteral("latest_version")).toString();
+    return ver.isEmpty() ? QStringLiteral("↑ Update") : QStringLiteral("↑ Update · v%1").arg(ver);
+}
+
+void StudioController::checkForUpdates(bool force) {
+    if (updateBusy()) return;
+    m_updateState.insert(QStringLiteral("state"), QStringLiteral("checking"));
+    m_updateState.insert(QStringLiteral("busy"), true);
+    m_updateState.insert(QStringLiteral("error"), QString());
+    m_updateState.insert(QStringLiteral("message"), QStringLiteral("Checking GitHub for updates…"));
+    emit updateStateChanged();
+    emit statusPillsChanged();
+    sendBridgeRequest({
+        {QStringLiteral("op"), QStringLiteral("check_updates")},
+        {QStringLiteral("force"), force},
+    });
+}
+
+void StudioController::installUpdate() {
+    if (updateBusy()) return;
+    if (!m_updateState.value(QStringLiteral("can_auto_install"), false).toBool()) {
+        openUpdateUrl();
+        return;
+    }
+    m_updateState.insert(QStringLiteral("state"), QStringLiteral("downloading"));
+    m_updateState.insert(QStringLiteral("busy"), true);
+    m_updateState.insert(QStringLiteral("progress"), 0.05);
+    m_updateState.insert(QStringLiteral("error"), QString());
+    m_updateState.insert(QStringLiteral("message"), QStringLiteral("Preparing update…"));
+    emit updateStateChanged();
+    emit statusPillsChanged();
+    sendBridgeRequest({
+        {QStringLiteral("op"), QStringLiteral("install_update")},
+        {QStringLiteral("studio_pid"), static_cast<qint64>(QCoreApplication::applicationPid())},
+    });
+}
+
+void StudioController::openUpdateUrl() {
+    QString url = m_updateState.value(QStringLiteral("release_url")).toString();
+    if (url.isEmpty()) url = QStringLiteral("https://github.com/Slavro-1/lull/releases");
+    QDesktopServices::openUrl(QUrl(url));
 }
 
 void StudioController::resetAllPreferences() {

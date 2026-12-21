@@ -106,7 +106,7 @@ Item {
                         renderType: Text.NativeRendering
                     }
                     Text {
-                        text: "Lull Studio · Living Canvas"
+                        text: "Lull Studio · v" + studio.appVersion
                         color: Qt.rgba(0.84, 0.85, 0.88, 0.68)
                         font.pixelSize: 12
                         renderType: Text.NativeRendering
@@ -122,7 +122,7 @@ Item {
                     options: [
                         { id: "playback", label: "Playback" },
                         { id: "desktop",  label: "Desktop" },
-                        { id: "tools",    label: "Tools" }
+                        { id: "tools",    label: studio.updateAvailable ? "Tools •" : "Tools" }
                     ]
                     currentValue: sheet.activeTab
                     onSelected: function(v) { sheet.activeTab = String(v) }
@@ -610,12 +610,152 @@ Item {
                     }
 
                     /* =========================================================
-                       TAB 3: CREATIVE TOOLS, DIAGNOSTICS & FACTORY RESET
+                       TAB 3: UPDATES, CREATIVE TOOLS, DIAGNOSTICS & FACTORY RESET
                        ========================================================= */
                     Column {
                         width: parent.width
                         spacing: 14
                         visible: sheet.activeTab === "tools"
+
+                        /* Card: Software Updates (GitHub Releases + SHA-256 Verified Install) */
+                        Rectangle {
+                            id: updatesCard
+                            width: parent.width
+                            implicitHeight: updCol.implicitHeight + 28
+                            radius: 18
+                            color: studio.updateAvailable
+                                ? Qt.rgba(0.965, 0.808, 0.569, 0.08)
+                                : Qt.rgba(1.0, 0.98, 0.94, 0.04)
+                            border.width: 1
+                            border.color: studio.updateAvailable
+                                ? Qt.rgba(0.965, 0.808, 0.569, 0.34)
+                                : Qt.rgba(1.0, 0.97, 0.91, 0.11)
+
+                            readonly property string updState: String(studio.updateState.state || "idle")
+                            readonly property string updMsg: String(studio.updateState.message || ("Lull v" + studio.appVersion))
+                            readonly property string updSummary: String(studio.updateState.summary || "")
+                            readonly property string updMethodLabel: String(studio.updateState.install_label || "Installed")
+                            readonly property bool updCanInstall: Boolean(studio.updateState.can_auto_install)
+                            readonly property bool updIsCommit: String(studio.updateState.update_kind || "") === "commit"
+                            readonly property real updProgress: Number(studio.updateState.progress || 0.0)
+
+                            Column {
+                                id: updCol
+                                anchors.fill: parent
+                                anchors.margins: 14
+                                spacing: 12
+
+                                RowLayout {
+                                    width: parent.width
+                                    spacing: 8
+                                    Text {
+                                        text: "UPDATES"
+                                        color: Qt.rgba(0.965, 0.808, 0.569, 0.82)
+                                        font.pixelSize: 11
+                                        font.weight: Font.Bold
+                                        font.letterSpacing: 1.1
+                                        renderType: Text.NativeRendering
+                                    }
+                                    Item { Layout.fillWidth: true }
+                                    Text {
+                                        text: "v" + studio.appVersion + " · " + updatesCard.updMethodLabel
+                                        color: Qt.rgba(0.84, 0.85, 0.88, 0.62)
+                                        font.pixelSize: 11
+                                        renderType: Text.NativeRendering
+                                    }
+                                }
+
+                                RowLayout {
+                                    width: parent.width
+                                    spacing: 10
+                                    Column {
+                                        Layout.fillWidth: true
+                                        spacing: 3
+                                        Text {
+                                            text: updatesCard.updMsg
+                                            color: updatesCard.updState === "error"
+                                                ? "#FFB4B4"
+                                                : (studio.updateAvailable ? "#F6CE91" : "#FFFBF2")
+                                            font.pixelSize: 14
+                                            font.weight: Font.Medium
+                                            elide: Text.ElideRight
+                                            width: parent.width
+                                            renderType: Text.NativeRendering
+                                        }
+                                        Text {
+                                            visible: updatesCard.updSummary.length > 0
+                                            text: updatesCard.updSummary
+                                            color: Qt.rgba(0.84, 0.85, 0.88, 0.72)
+                                            font.pixelSize: 12
+                                            wrapMode: Text.Wrap
+                                            maximumLineCount: 2
+                                            elide: Text.ElideRight
+                                            width: parent.width
+                                            renderType: Text.NativeRendering
+                                        }
+                                    }
+
+                                    GlassButton {
+                                        text: "Release ↗"
+                                        compact: true
+                                        subtle: true
+                                        visible: studio.updateAvailable && !studio.updateBusy
+                                        onClicked: studio.openUpdateUrl()
+                                    }
+
+                                    GlassButton {
+                                        text: studio.updateBusy ? "Working…" : "Check Now"
+                                        compact: true
+                                        subtle: true
+                                        enabled: !studio.updateBusy
+                                        onClicked: studio.checkForUpdates(true)
+                                    }
+
+                                    GlassButton {
+                                        text: updatesCard.updCanInstall
+                                            ? (updatesCard.updIsCommit ? "Pull & Rebuild" : "Download & Install")
+                                            : "Open Release"
+                                        compact: true
+                                        accent: true
+                                        visible: studio.updateAvailable && !studio.updateBusy
+                                        onClicked: studio.installUpdate()
+                                    }
+                                }
+
+                                /* Animated Champagne Progress Bar (visible during download / SHA-256 verify / install) */
+                                Rectangle {
+                                    visible: studio.updateBusy && updatesCard.updProgress > 0.0
+                                    width: parent.width
+                                    height: 5
+                                    radius: 2.5
+                                    color: Qt.rgba(1.0, 0.98, 0.94, 0.10)
+                                    Rectangle {
+                                        width: Math.max(12, parent.width * Math.min(1.0, updatesCard.updProgress))
+                                        height: parent.height
+                                        radius: parent.radius
+                                        color: "#F6CE91"
+                                        Behavior on width { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
+                                    }
+                                }
+
+                                Rectangle { width: parent.width; height: 1; color: Qt.rgba(1.0, 0.97, 0.91, 0.08) }
+
+                                RowLayout {
+                                    width: parent.width
+                                    spacing: 12
+                                    Column {
+                                        Layout.fillWidth: true
+                                        spacing: 2
+                                        Text { text: "Check for updates automatically"; color: "#FFFBF2"; font.pixelSize: 14; font.weight: Font.Medium; renderType: Text.NativeRendering }
+                                        Text { text: "Checks GitHub Releases on launch (SHA-256 verified · honors LULL_OFFLINE=1)"; color: Qt.rgba(0.84, 0.85, 0.88, 0.68); font.pixelSize: 12; renderType: Text.NativeRendering }
+                                    }
+                                    GlassSwitch {
+                                        checked: studio.settings.check_updates !== undefined ? Boolean(studio.settings.check_updates) : true
+                                        onToggled: function(v) { studio.setSetting("check_updates", v) }
+                                    }
+                                }
+                            }
+                        }
 
                         Rectangle {
                             width: parent.width

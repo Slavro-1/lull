@@ -32,6 +32,7 @@ Stage & Studio:
                                Pause or resume automatic idle launching
   diagnostics [--copy] [--save] [--json]
                                Print, save, or copy a privacy-scrubbed diagnostic report
+  update [--check|--apply]     Check GitHub for updates or download, verify, and install
   reset [--yes]                Reset studio.toml and clear world_params.toml safely
   ctl <command>                Send a live control command to the running stage
   export [ARGS...]             Export a world frame (4K PNG) or silent MP4 clip

@@ -682,7 +682,7 @@ Window {
         }
 
         /* =========================================================================
-           4. Top-Right Status Pills (Focus Timer / Auto-Idle Snooze — ONLY when active!)
+           4. Top-Right Status Pills (Update Available / Focus Timer / Snooze — ONLY when active!)
            ========================================================================= */
         Row {
             id: statusPills
@@ -691,7 +691,30 @@ Window {
             anchors.topMargin: 18
             anchors.rightMargin: 18
             spacing: 8
-            visible: studio.focusActive || studio.snoozeActive
+            visible: !studio.zenMode && (studio.updateAvailable || studio.updateBusy || studio.focusActive || studio.snoozeActive)
+
+            GlassButton {
+                id: btnUpdatePill
+                visible: studio.updateAvailable || studio.updateBusy
+                text: studio.updatePillLabel
+                compact: true
+                accent: true
+                onHoveredChanged: {
+                    if (hovered) {
+                        var tip = studio.updateBusy
+                            ? String(studio.updateState.message || "Updating Lull…")
+                            : "Open Updates in Settings"
+                        win.requestTooltip(btnUpdatePill, statusPills, tip, "", "below")
+                    } else {
+                        win.clearTooltip(btnUpdatePill)
+                    }
+                }
+                onClicked: {
+                    win.dismissTooltip()
+                    settingsSheet.activeTab = "tools"
+                    studio.setActiveSheet("settings")
+                }
+            }
 
             GlassButton {
                 id: btnFocusPill

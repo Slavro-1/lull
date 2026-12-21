@@ -47,6 +47,7 @@ Item {
             { title: "Snooze Auto-Idle: 1 hour", sub: "Pause screensaver watcher for 60 minutes",           arg: "cmd:snooze60" },
             { title: "Resume Auto-Idle",         sub: "Re-arm automatic screensaver watcher",               arg: "cmd:snooze_off" },
             { title: "Start Screensaver Now",    sub: "Launch fullscreen Lull screensaver",                 arg: "cmd:saver" },
+            { title: "Check for Updates",        sub: "Check GitHub for a newer Lull release or commit",    arg: "cmd:check_updates" },
             { title: "Open World Lab",           sub: "Live GPU pass timings & shader reload (L)",          arg: "sheet:lab" },
             { title: "Toggle Performance Pill",  sub: "Show or hide live FPS & GPU overlay (M)",            arg: "cmd:metrics" },
             { title: "Welcome Tour",             sub: "Replay the interactive 4-step Studio walkthrough",   arg: "sheet:tour" },
@@ -97,6 +98,10 @@ Item {
             studio.applySnooze("off")
         } else if (a === "cmd:saver") {
             studio.startScreensaver()
+        } else if (a === "cmd:check_updates") {
+            settingsSheet.activeTab = "tools"
+            studio.setActiveSheet("settings")
+            studio.checkForUpdates(true)
         } else if (a === "cmd:quit") {
             studio.quitApp()
         }

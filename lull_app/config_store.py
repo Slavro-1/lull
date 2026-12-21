@@ -138,6 +138,7 @@ DEFAULT_STUDIO_SETTINGS = {
     'hide_resting_handle': False,
     'reduced_transparency': False,
     'reduced_motion': False,
+    'check_updates': True,
     'pair_luma_bal': 1.0,
     'onboarding_completed': False,
     'window_x': -1,

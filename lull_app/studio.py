@@ -1667,6 +1667,9 @@ def main(argv=None):
             return wallpaper_cmd(options.action, options.world)
         if action == 'diagnostics':
             return diagnostics_cmd(args[1:])
+        if action == 'update':
+            from .updater import cli as updater_cli
+            return updater_cli(args[1:])
         if action == 'playlist':
             return playlist_cmd(args[1:])
         if action == 'favorites':
