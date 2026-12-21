@@ -23,9 +23,9 @@ class TestWave3Release(unittest.TestCase):
     def test_canonical_version_file_and_module(self):
         ver_file = ROOT / 'VERSION'
         self.assertTrue(ver_file.is_file())
-        self.assertEqual(ver_file.read_text(encoding='utf-8').strip(), '1.1.0')
-        self.assertEqual(version.VERSION, '1.1.0')
-        self.assertEqual(version._FALLBACK_VERSION, '1.1.0')
+        self.assertEqual(ver_file.read_text(encoding='utf-8').strip(), '1.1.1')
+        self.assertEqual(version.VERSION, '1.1.1')
+        self.assertEqual(version._FALLBACK_VERSION, '1.1.1')
 
     def test_linux_package_identity(self):
         packaging = ROOT / 'packaging'
@@ -40,7 +40,7 @@ class TestWave3Release(unittest.TestCase):
         self.assertIn("  'qt6-wayland'", arch)
         fedora = (packaging / 'fedora/lull.spec').read_text()
         self.assertRegex(fedora, r'(?m)^Name:[ \t]+lull$')
-        self.assertRegex(fedora, r'(?m)^Version:[ \t]+1\.1\.0$')
+        self.assertRegex(fedora, r'(?m)^Version:[ \t]+1\.1\.1$')
         self.assertRegex(fedora, r'(?m)^Requires:[ \t]+qt6-qtwayland$')
         self.assertRegex(
             fedora, r'(?m)^License:[ \t]+GPL-3\.0-or-later AND CC-BY-NC-SA-4\.0 AND HPND-sell-variant$',

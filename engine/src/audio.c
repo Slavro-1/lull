@@ -882,8 +882,11 @@ static void *synth_main(void *arg)
                 envelope = 0.0f;
                 ++zero_frames;
             }
-            buffer[2 * i] = tanhf(buffer[2 * i] * duck_gain * envelope);
-            buffer[2 * i + 1] = tanhf(buffer[2 * i + 1] * duck_gain * envelope);
+            /* Boost the whole mix before soft clipping so both layers and UI sounds
+               get the same lift while loud peaks stay within the output range. */
+            const float output_gain = 2.25f * duck_gain * envelope;
+            buffer[2 * i] = tanhf(buffer[2 * i] * output_gain);
+            buffer[2 * i + 1] = tanhf(buffer[2 * i + 1] * output_gain);
             mono[i] = .5f * (buffer[2 * i] + buffer[2 * i + 1]);
         }
         int err;

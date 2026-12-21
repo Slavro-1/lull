@@ -1,5 +1,5 @@
 Name:           lull
-Version:        1.1.0
+Version:        1.1.1
 Release:        1%{?dist}
 Summary:        Living Canvas — OpenGL 4.3+ ambient worlds, procedural soundscapes, and live wallpapers
 License:        GPL-3.0-or-later AND CC-BY-NC-SA-4.0 AND HPND-sell-variant
@@ -97,6 +97,9 @@ python3 -I installer/install_files.py validate
 %{_datadir}/doc/lull/copyright
 
 %changelog
+* Mon Dec 21 2026 Slavro-1 <Slavro-1@users.noreply.github.com> - 1.1.1-1
+- Raise playback gain for soundscapes, interface clicks, and chimes
+
 * Mon Dec 21 2026 Slavro-1 <Slavro-1@users.noreply.github.com> - 1.1.0-1
 - Update to Lull 1.1.0 with split licensing, Qt Wayland support, and GPU fallbacks
 

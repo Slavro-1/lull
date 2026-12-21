@@ -1,6 +1,6 @@
 # Maintainer: Slavro-1 <Slavro-1@users.noreply.github.com>
 pkgname=lull
-pkgver=1.1.0
+pkgver=1.1.1
 pkgrel=1
 pkgdesc="Living Canvas — OpenGL 4.3+ ambient worlds, procedural soundscapes, and live wallpapers"
 arch=('x86_64' 'aarch64')
@@ -44,7 +44,7 @@ optdepends=(
   'xclip: X11 clipboard diagnostics copy'
 )
 source=("${url}/releases/download/v${pkgver}/${pkgname}-${pkgver}.tar.gz")
-sha256sums=('3236708eea7953740a9f3706f1bc1d46c6ef49b5708d14f763a136c2c24681b5')
+sha256sums=("${LULL_SOURCE_SHA256:-UNPUBLISHED}")
 
 build() {
   cd "${srcdir}/${pkgname}-${pkgver}"

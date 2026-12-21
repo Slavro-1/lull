@@ -74,10 +74,10 @@ Lull turns an idle monitor—or your desktop wallpaper—into a quiet, real-time
 
 ### Debian 13+ / Ubuntu 24.04+ / Pop!_OS 24.04+ (`.deb` — Recommended)
 
-Download `lull_1.1.0_amd64.deb` from [GitHub Releases](https://github.com/Slavro-1/lull/releases) and install with `apt`:
+Download `lull_1.1.1_amd64.deb` from [GitHub Releases](https://github.com/Slavro-1/lull/releases) and install with `apt`:
 
 ```bash
-sudo apt install ./lull_1.1.0_amd64.deb
+sudo apt install ./lull_1.1.1_amd64.deb
 lull --studio
 ```
 
@@ -85,11 +85,11 @@ Uninstall anytime with `sudo apt remove lull` (your settings in `~/.config/lull`
 
 ### Portable Linux x86_64 Tarball (No `sudo`)
 
-Download and extract `lull-1.1.0-linux-x86_64.tar.xz` (uses your system's OpenGL 4.3+/3.3, Qt 6, and Python 3.11+ libraries):
+Download and extract `lull-1.1.1-linux-x86_64.tar.xz` (uses your system's OpenGL 4.3+/3.3, Qt 6, and Python 3.11+ libraries):
 
 ```bash
-tar -xf lull-1.1.0-linux-x86_64.tar.xz
-cd lull-1.1.0-linux-x86_64
+tar -xf lull-1.1.1-linux-x86_64.tar.xz
+cd lull-1.1.1-linux-x86_64
 
 # Run directly from the extracted folder:
 ./bin/lull --studio

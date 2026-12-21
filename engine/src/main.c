@@ -39,7 +39,7 @@
 #include "system_info.h"
 
 #ifndef LULL_VERSION
-#define LULL_VERSION "1.1.0"
+#define LULL_VERSION "1.1.1"
 #endif
 
 _Atomic int g_quit = 0;

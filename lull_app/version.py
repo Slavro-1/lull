@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from .paths import ROOT
 
-_FALLBACK_VERSION = '1.1.0'
+_FALLBACK_VERSION = '1.1.1'
 
 
 def read_version() -> str:

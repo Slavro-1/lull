@@ -1,6 +1,6 @@
 CC      ?= gcc
 VERSION_FILE := $(wildcard ../VERSION)
-LULL_VERSION := $(or $(shell cat $(VERSION_FILE) </dev/null),1.1.0)
+LULL_VERSION := $(or $(shell cat $(VERSION_FILE) </dev/null),1.1.1)
 VERSION_CPPFLAGS := -DLULL_VERSION='"$(LULL_VERSION)"'
 BASE_CFLAGS := -std=c11 -O2 -Wall -Wextra -Wno-unused-parameter -Wno-format-truncation -D_POSIX_C_SOURCE=200809L -DGL_GLEXT_PROTOTYPES
 ALL_CFLAGS  := $(BASE_CFLAGS) $(CFLAGS)
