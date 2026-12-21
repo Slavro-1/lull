@@ -55,8 +55,21 @@ static void send_ewmh_all_desktops(Display *dpy, Window xw) {
                SubstructureRedirectMask | SubstructureNotifyMask, &ev);
 }
 
+static int g_curtain_x11_err = 0;
+
+static int curtain_x11_err_handler(Display *dpy, XErrorEvent *ev) {
+    (void)dpy;
+    (void)ev;
+    g_curtain_x11_err = 1;
+    return 0;
+}
+
 uint8_t *capture_x11_curtain(int x, int y, int w, int h) {
     if (w <= 0 || h <= 0 || w > 7680 || h > 4320) return NULL;
+    /* XWayland root windows cannot read Wayland compositor pixels and throw BadMatch. */
+    const char *wl = getenv("WAYLAND_DISPLAY");
+    const char *stype = getenv("XDG_SESSION_TYPE");
+    if ((wl && wl[0]) || (stype && strcmp(stype, "wayland") == 0)) return NULL;
     Display *dpy = XOpenDisplay(NULL);
     if (!dpy) return NULL;
     Window root = DefaultRootWindow(dpy);
@@ -65,8 +78,16 @@ uint8_t *capture_x11_curtain(int x, int y, int w, int h) {
         XCloseDisplay(dpy);
         return NULL;
     }
+    g_curtain_x11_err = 0;
+    XErrorHandler prev_handler = XSetErrorHandler(curtain_x11_err_handler);
     XImage *img = XGetImage(dpy, root, x, y, (unsigned)w, (unsigned)h, AllPlanes, ZPixmap);
-    if (!img) { XCloseDisplay(dpy); return NULL; }
+    XSync(dpy, False);
+    XSetErrorHandler(prev_handler);
+    if (!img || g_curtain_x11_err) {
+        if (img) XDestroyImage(img);
+        XCloseDisplay(dpy);
+        return NULL;
+    }
     uint8_t *rgba = (uint8_t *)malloc((size_t)w * (size_t)h * 4);
     if (rgba) {
         for (int py = 0; py < h; ++py) {
