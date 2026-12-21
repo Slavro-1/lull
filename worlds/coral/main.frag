@@ -65,30 +65,26 @@ void main() {
         float asp = u_Resolution.x / u_Resolution.y;
         vec2 org = vec2(0.5 * asp - 0.290, -0.320);
         vec2 cp = (p - org) / 0.098;
-        if (abs(cp.x) < 2.50 && abs(cp.y) < 0.94) {
+        float d0 = 1.0;
+        if (abs(cp.x) < 2.50 && abs(cp.y) < 0.94) d0 = coralClockD(cp);
+        // Reuse the ridge in neighboring fragments for its normal, avoiding four
+        // extra glyph evaluations per pixel. Evaluate derivatives before branching on moat.
+        float moat = 1.0 - smoothstep(0.12, 0.25, d0);
+        float ridge = 1.0 - smoothstep(0.024, 0.115, d0);
+        vec2 ridgeSlope = vec2(dFdx(ridge), dFdy(ridge)) * (0.098 * u_Resolution.y);
+        if (moat > 0.001) {
             float pres = mix(1.0, 0.68, u_ClockSubtle);
-            float d0 = coralClockD(cp);
-            // Dark abyssal reef moat around the calcified letters + raised carbonate ridge inside
-            float moat = smoothstep(0.25, 0.12, d0);
-            float ridge = smoothstep(0.115, 0.024, d0);
-            if (moat > 0.001) {
-                float eps = 0.014;
-                float rX = smoothstep(0.115, 0.024, coralClockD(cp + vec2(eps, 0.0)))
-                         - smoothstep(0.115, 0.024, coralClockD(cp - vec2(eps, 0.0)));
-                float rY = smoothstep(0.115, 0.024, coralClockD(cp + vec2(0.0, eps)))
-                         - smoothstep(0.115, 0.024, coralClockD(cp - vec2(0.0, eps)));
-                // Depress competing coral plates in the surrounding trough
-                float clearFactor = mix(1.0, 0.10, moat * (1.0 - ridge) * pres);
-                c.x *= clearFactor;
-                dx.x *= clearFactor;
-                dy.x *= clearFactor;
-                // Raise terraced calcified skeleton along the numerals, keeping live polyps (c.y) active!
-                float targetH = 0.36 + 0.12 * c.y;
-                c.x = mix(c.x, max(c.x, targetH), ridge * pres);
-                dx.x += (rX / (2.0 * eps)) * 0.011 * pres;
-                dy.x += (rY / (2.0 * eps)) * 0.011 * pres;
-                coralClockMask = ridge * pres;
-            }
+            // Depress competing coral plates in the surrounding trough.
+            float clearFactor = mix(1.0, 0.10, moat * (1.0 - ridge) * pres);
+            c.x *= clearFactor;
+            dx.x *= clearFactor;
+            dy.x *= clearFactor;
+            // Raise the calcified letters while keeping the live polyps active.
+            float targetH = 0.36 + 0.12 * c.y;
+            c.x = mix(c.x, max(c.x, targetH), ridge * pres);
+            dx.x += ridgeSlope.x * 0.011 * pres;
+            dy.x += ridgeSlope.y * 0.011 * pres;
+            coralClockMask = ridge * pres;
         }
     }
     float flesh = smoothstep(.035,.215,c.x);

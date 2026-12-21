@@ -58,6 +58,20 @@ class LinuxHardening(unittest.TestCase):
                 self.assertGreater((self.path / version / 'stratos_t0.png').stat().st_size, 1000)
 
     @unittest.skipUnless(STAGE.exists(), 'build engine first')
+    def test_coral_with_builtin_clock_animates_on_gl33(self):
+        out = self.path / 'coral'
+        result = subprocess.run(
+            [STAGE, '--headless-capture', 'coral', '--clock-mode', 'builtin', '--times', '0,4',
+             '--width', '320', '--height', '180', '--out', out],
+            cwd=ROOT, env=self.env | mesa('3.3'), capture_output=True, text=True, timeout=45)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        first = (out / 'coral_t0.png').read_bytes()
+        later = (out / 'coral_t4.png').read_bytes()
+        self.assertGreater(len(first), 1000)
+        self.assertGreater(len(later), 1000)
+        self.assertNotEqual(first, later)
+
+    @unittest.skipUnless(STAGE.exists(), 'build engine first')
     def test_compute_rejected(self):
         result = self.capture('mycelium', '3.3')
         self.assertEqual(result.returncode, 1, result.stderr)
@@ -240,7 +254,18 @@ class LinuxHardening(unittest.TestCase):
 #include <assert.h>
 #include <stdlib.h>
 static GLint read_id = 7, draw_id = 8;
-void glGetIntegerv(GLenum k, GLint *v) { *v = k == GL_READ_FRAMEBUFFER_BINDING ? read_id : draw_id; }
+static const GLubyte *renderer = (const GLubyte *)"Mesa Intel(R) HD Graphics 3000 (SNB GT2)";
+static const GLubyte *version = (const GLubyte *)"3.3 (Core Profile) Mesa 25.0.7";
+const GLubyte *glGetString(GLenum k) {
+    if (k == GL_RENDERER) return renderer;
+    if (k == GL_VERSION) return version;
+    return (const GLubyte *)"Intel";
+}
+void glGetIntegerv(GLenum k, GLint *v) {
+    if (k == GL_MAJOR_VERSION || k == GL_MINOR_VERSION) *v = 3;
+    else *v = k == GL_READ_FRAMEBUFFER_BINDING ? read_id : draw_id;
+}
+static void *load_symbol(const char *name) { return (void *)glGetIntegerv; }
 static void bind(GLenum k, GLuint v) {
     if (k == GL_READ_FRAMEBUFFER) read_id = v; else draw_id = v;
 }
@@ -257,6 +282,10 @@ int main(void) {
     fun_gl_blit_fbo_cover(1,1920,1080,2,2520,1080);
     assert(read_id == 7 && draw_id == 8);
     unsetenv("LULL_GPU_TIER");
+    assert(fun_gl_load(load_symbol) && !fun_gl_caps()->has_timer_query);
+    assert(fun_gl_caps()->gpu_tier == FUN_GPU_INTEGRATED);
+    renderer = (const GLubyte *)"Mesa Intel(R) HD Graphics 4000 (IVB GT2)";
+    assert(fun_gl_load(load_symbol) && fun_gl_caps()->has_timer_query);
     assert(fun_gpu_classify("GeForce RTX 4050","NVIDIA") == FUN_GPU_DISCRETE);
     assert(fun_gpu_classify("Arc A770","Intel") == FUN_GPU_DISCRETE);
     assert(fun_gpu_classify("Radeon RX 6600","AMD") == FUN_GPU_DISCRETE);

@@ -153,8 +153,12 @@ bool fun_gl_load(FunGLProcFn loader) {
     OPTIONAL(TexStorage2D);
     caps.has_compute = v >= 43 && fgl_DispatchCompute && fgl_BindImageTexture && fgl_MemoryBarrier;
     caps.has_tex_storage = v >= 42 && fgl_TexStorage2D;
-    caps.has_timer_query = fgl_GenQueries && fgl_DeleteQueries && fgl_BeginQuery &&
-        fgl_EndQuery && fgl_GetQueryObjectui64v && fgl_GetQueryObjectiv;
+    /* Crocus on Sandy Bridge can abort when polling a completed timer query.
+       GPU timing is optional. Keep the hardware context and skip its queries. */
+    bool sandy_bridge_mesa = strstr(caps.version, "Mesa") &&
+        (strstr(caps.renderer, "(SNB ") || strstr(caps.renderer, "Sandybridge"));
+    caps.has_timer_query = !sandy_bridge_mesa && fgl_GenQueries && fgl_DeleteQueries &&
+        fgl_BeginQuery && fgl_EndQuery && fgl_GetQueryObjectui64v && fgl_GetQueryObjectiv;
     return true;
 }
 

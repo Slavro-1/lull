@@ -346,7 +346,11 @@ bool fun_pipeline_init(FunPipeline *p, int width, int height, const char *shader
     p->loc_qt_rect    = fgl_GetUniformLocation(p->prog_quad_tex,    "u_Rect");
     p->loc_qt_op      = fgl_GetUniformLocation(p->prog_quad_tex,    "u_Opacity");
     p->loc_qt_rad     = fgl_GetUniformLocation(p->prog_quad_tex,    "u_Radius");
-    p->dynamic_scale = fun_gl_caps()->gpu_tier == FUN_GPU_SOFTWARE ? .5f : 1.f;
+    const FunGLCaps *caps = fun_gl_caps();
+    p->dynamic_scale = 1.f;
+    if (caps->gpu_tier == FUN_GPU_SOFTWARE) p->dynamic_scale = .5f;
+    /* Without GPU timings the adaptive scaler cannot lower the scene resolution. */
+    else if (caps->gpu_tier == FUN_GPU_INTEGRATED && !caps->has_timer_query) p->dynamic_scale = .65f;
 
     generate_blue_noise_64(&p->tex_blue_noise);
 

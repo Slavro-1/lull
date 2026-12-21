@@ -158,7 +158,7 @@ EOF''')
                            'print((time.time_ns() - os.stat(os.environ["INPUT"]).st_mtime_ns) // 1000000)\n')
         counter.chmod(0o755)
         self.env.update(INPUT=str(activity), LULL_BIN=str(self.bin / 'native-saver'),
-                        XDG_CURRENT_DESKTOP='XFCE')
+                        XDG_CURRENT_DESKTOP='XFCE', LULL_IDLE_NO_LID='1')
         cli = str(ROOT / 'lull-idle')
         settings = self.cfg.read_bytes()
         with subprocess.Popen([cli, '--autostart'], env=self.env) as watcher:
