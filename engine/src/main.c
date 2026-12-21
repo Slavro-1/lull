@@ -5,6 +5,7 @@
 #include "ipc.h"
 #include "platform_x11.h"
 #include "platform_wayland.h"
+#include <sysexits.h>
 #include <EGL/egl.h>
 #include <cairo.h>
 #include <X11/Xlib.h>
@@ -23,6 +24,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <sys/stat.h>
 #include <sys/file.h>
 #include <sys/socket.h>
@@ -1043,7 +1045,7 @@ static int run_probe_wallpaper(void) {
     char comp_esc[192], occ_esc[128], det_esc[512];
     if (is_wayland_session()) {
         FunWaylandProbe p;
-        bool ok = fun_wayland_probe(&p);
+        bool ok = fun_wayland_probe(&p, true);
         json_escape(p.compositor, comp_esc, sizeof comp_esc);
         json_escape(p.occlusion_mode, occ_esc, sizeof occ_esc);
         json_escape(p.detail, det_esc, sizeof det_esc);
@@ -1097,7 +1099,8 @@ static void format_wallpaper_status_line(SDL_Window *win, bool active, char *out
     if (!out || cap == 0) return;
     if (is_wayland_session()) {
         FunWaylandProbe p;
-        if (fun_wayland_probe(&p)) {
+        // Probing EGL here would replace the current SDL context on this thread.
+        if (fun_wayland_probe(&p, false)) {
             snprintf(out, cap, "Wayland · %s · layer-shell · %s",
                      p.compositor[0] ? p.compositor : "wlroots",
                      active ? "Active" : "Ready");
@@ -1861,6 +1864,9 @@ static int run_interactive(AppArgs args) {
         return run_wayland_wallpaper(args);
     }
     merge_studio_toml(&args);
+    const char *software_env = getenv("LIBGL_ALWAYS_SOFTWARE");
+    const bool software_rendering = software_env &&
+                                    (!strcmp(software_env, "1") || !strcasecmp(software_env, "true"));
     const bool studio = !args.saver_mode && !args.wallpaper_mode;
     if (studio && (args.studio_open || args.with_gallery || args.with_tour)) args.windowed = true;
     const bool startup_fullscreen = studio && (args.has_window_geom ? args.window_fullscreen : !args.windowed);
@@ -1907,8 +1913,6 @@ static int run_interactive(AppArgs args) {
         SDL_EnableScreenSaver();
     }
 
-    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 4);
-    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 6);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
     SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
     SDL_GL_SetAttribute(SDL_GL_RED_SIZE, 8);
@@ -1950,14 +1954,31 @@ static int run_interactive(AppArgs args) {
         if (curtain_rgba) { curtain_w = primary_bounds.w; curtain_h = primary_bounds.h; }
     }
 
-    SDL_Window *win = SDL_CreateWindow("Lull — Living Canvas",
-                                       opening.x, opening.y, opening.w, opening.h, wflags);
+    SDL_Window *win = NULL;
+    SDL_GLContext glctx = NULL;
+    const int versions[] = {46, 45, 43, 33};
+    for (size_t i = 0; i < sizeof versions / sizeof versions[0]; ++i) {
+        SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, versions[i] / 10);
+        SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, versions[i] % 10);
+        win = SDL_CreateWindow("Lull — Living Canvas",
+                               opening.x, opening.y, opening.w, opening.h,
+                               wflags | SDL_WINDOW_HIDDEN);
+        if (win) {
+            glctx = SDL_GL_CreateContext(win);
+            if (glctx && SDL_GL_MakeCurrent(win, glctx) == 0) break;
+            if (glctx) SDL_GL_DeleteContext(glctx);
+            SDL_DestroyWindow(win);
+            win = NULL;
+        }
+        fprintf(stderr, "lull-stage: OpenGL %d.%d window/context failed: %s\n",
+                versions[i] / 10, versions[i] % 10, SDL_GetError());
+    }
     if (!win) {
         free(curtain_rgba);
-        fprintf(stderr, "lull-stage: SDL_CreateWindow failed: %s\n", SDL_GetError());
+        fprintf(stderr, "lull-stage: could not create an OpenGL 3.3+ Core window (4.3+ required for compute worlds).\n");
         SDL_Quit();
         fun_ipc_destroy(ipc);
-        return 1;
+        return EX_CONFIG;
     }
     const Uint32 primary_win_id = SDL_GetWindowID(win);
     if (!args.wallpaper_mode) set_window_icon(win);
@@ -1970,22 +1991,8 @@ static int run_interactive(AppArgs args) {
         SDL_SetWindowMinimumSize(win, SDL_min(640, opening.w), SDL_min(400, opening.h));
     }
 
-    SDL_GLContext glctx = NULL;
-    const int versions[] = {46, 45, 43, 33};
-    for (int i = 0; i < 4 && !glctx; ++i) {
-        SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, versions[i] / 10);
-        SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, versions[i] % 10);
-        glctx = SDL_GL_CreateContext(win);
-    }
-    if (!glctx) {
-        free(curtain_rgba);
-        fprintf(stderr, "lull-stage: OpenGL 3.3+ Core required (4.3+ for compute worlds). Try DRI_PRIME=1 or __NV_PRIME_RENDER_OFFLOAD=1 __GLX_VENDOR_LIBRARY_NAME=nvidia or lull --ambient. SDL: %s\n", SDL_GetError());
-        SDL_DestroyWindow(win);
-        SDL_Quit();
-        fun_ipc_destroy(ipc);
-        return 1;
-    }
-    SDL_GL_MakeCurrent(win, glctx);
+    if ((wflags & SDL_WINDOW_HIDDEN) == 0) SDL_ShowWindow(win);
+
     /* Use nanosecond monotonic pacing instead of blocking SwapInterval(1), which on X11/KWin
        multi-monitor setups locks FPS to 60 Hz or half-rate across dual swaps. */
     SDL_GL_SetSwapInterval(0);
@@ -1996,7 +2003,7 @@ static int run_interactive(AppArgs args) {
         SDL_DestroyWindow(win);
         SDL_Quit();
         fun_ipc_destroy(ipc);
-        return 1;
+        return EX_CONFIG;
     }
 
     int dw = 1920, dh = 1080;
@@ -2009,7 +2016,7 @@ static int run_interactive(AppArgs args) {
         SDL_DestroyWindow(win);
         SDL_Quit();
         fun_ipc_destroy(ipc);
-        return 1;
+        return EX_CONFIG;
     }
     if (curtain_rgba) {
         fun_pipeline_seed_curtain_rgba(&pipe, curtain_rgba, curtain_w, curtain_h);
@@ -2045,6 +2052,48 @@ static int run_interactive(AppArgs args) {
     int display_hz = query_window_refresh_hz(win, 60);
 
     FunMultiMonMode init_mm = multi_monitor_mode(args.multi_monitor);
+
+    FunStudioControls ctrl = studio_controls(args, &cat.items[cur_idx], display_hz);
+    if (!args.world_id[0]) {
+        int next = pick_next_world(&cat, -1, &ctrl, sys.hour);
+        if (next >= 0) cur_idx = next;
+        if (ctrl.sound_auto) ctrl.sound_preset = cat.items[cur_idx].sound_preset;
+    }
+    ctrl.ambient_active = sys.ambient_active;
+    ctrl.playlist_world_count = playlist_count(&cat, &ctrl, sys.hour);
+    ctrl.rotation_remaining_sec = fmax(0.0, ctrl.rotate_minutes * 60.0);
+    bool open_tour = studio && (args.with_tour ||
+        (!ctrl.onboarding_completed && !args.no_tour && !args.with_gallery &&
+         !args.with_palette && !args.with_lab && !args.with_placard));
+    fun_hud_set_gallery_open(hud, studio && !open_tour && (args.studio_open || args.with_gallery));
+    if (studio) fun_hud_set_palette_open(hud, args.with_palette && !open_tour);
+    if (open_tour) fun_hud_set_tour_open(hud, true);
+    load_idle_settings_toml(&ctrl.idle_enabled, &ctrl.idle_minutes);
+    format_wallpaper_status_line(win, ctrl.wallpaper_active, ctrl.wallpaper_status_line, sizeof ctrl.wallpaper_status_line);
+    SDL_GL_MakeCurrent(win, glctx);
+
+    char wp_wm_name[96] = "X11";
+    if (args.wallpaper_mode) x11_detect_wm_name(win, wp_wm_name, sizeof wp_wm_name);
+    const char *wp_layer_role = (strstr(wp_wm_name, "KWin") || strstr(wp_wm_name, "kwin"))
+        ? "ewmh_below_clickthrough" : "ewmh_desktop_clickthrough";
+    bool wp_sec_occluded[4] = {0};
+    bool gpu_paused = false;
+
+    FunWorldGPU gpu;
+    memset(&gpu, 0, sizeof(gpu));
+    if (!fun_world_gpu_load(&gpu, &cat.items[cur_idx], cur_idx, args.shaders_dir, pipe.fullscreen_vert)) {
+        fprintf(stderr, "lull-stage: failed loading %s: %s\n", cat.items[cur_idx].id, gpu.last_error);
+        fun_world_gpu_destroy(&gpu);
+        if (audio_eng) fun_audio_destroy(audio_eng);
+        fun_hud_destroy(hud);
+        fun_pipeline_destroy(&pipe);
+        SDL_GL_DeleteContext(glctx);
+        SDL_DestroyWindow(win);
+        SDL_Quit();
+        fun_ipc_destroy(ipc);
+        return EX_CONFIG;
+    }
+    if (ctrl.terrarium_memory) fun_pipeline_load_sim_state(&pipe, &gpu, cat.items[cur_idx].id);
 
     /* Secondary monitor windows (shared GL context for zero-cost mirror blit or saver curtain) */
     SDL_Window *sec_wins[4] = {0};
@@ -2086,39 +2135,6 @@ static int run_interactive(AppArgs args) {
         SDL_GL_SetSwapInterval(0);
         if (args.saver_mode) SDL_RaiseWindow(win);
     }
-
-    FunStudioControls ctrl = studio_controls(args, &cat.items[cur_idx], display_hz);
-    if (!args.world_id[0]) {
-        int next = pick_next_world(&cat, -1, &ctrl, sys.hour);
-        if (next >= 0) cur_idx = next;
-        if (ctrl.sound_auto) ctrl.sound_preset = cat.items[cur_idx].sound_preset;
-    }
-    ctrl.ambient_active = sys.ambient_active;
-    ctrl.playlist_world_count = playlist_count(&cat, &ctrl, sys.hour);
-    ctrl.rotation_remaining_sec = fmax(0.0, ctrl.rotate_minutes * 60.0);
-    bool open_tour = studio && (args.with_tour ||
-        (!ctrl.onboarding_completed && !args.no_tour && !args.with_gallery &&
-         !args.with_palette && !args.with_lab && !args.with_placard));
-    fun_hud_set_gallery_open(hud, studio && !open_tour && (args.studio_open || args.with_gallery));
-    if (studio) fun_hud_set_palette_open(hud, args.with_palette && !open_tour);
-    if (open_tour) fun_hud_set_tour_open(hud, true);
-    load_idle_settings_toml(&ctrl.idle_enabled, &ctrl.idle_minutes);
-    format_wallpaper_status_line(win, ctrl.wallpaper_active, ctrl.wallpaper_status_line, sizeof ctrl.wallpaper_status_line);
-    SDL_GL_MakeCurrent(win, glctx);
-
-    char wp_wm_name[96] = "X11";
-    if (args.wallpaper_mode) x11_detect_wm_name(win, wp_wm_name, sizeof wp_wm_name);
-    const char *wp_layer_role = (strstr(wp_wm_name, "KWin") || strstr(wp_wm_name, "kwin"))
-        ? "ewmh_below_clickthrough" : "ewmh_desktop_clickthrough";
-    bool wp_sec_occluded[4] = {0};
-    bool gpu_paused = false;
-
-    FunWorldGPU gpu;
-    memset(&gpu, 0, sizeof(gpu));
-    if (!fun_world_gpu_load(&gpu, &cat.items[cur_idx], cur_idx, args.shaders_dir, pipe.fullscreen_vert)) {
-        fprintf(stderr, "lull-stage: failed loading %s: %s\n", cat.items[cur_idx].id, gpu.last_error);
-    }
-    if (ctrl.terrarium_memory) fun_pipeline_load_sim_state(&pipe, &gpu, cat.items[cur_idx].id);
 
     /* World visit history ring buffer (Backspace to revisit previous worlds) */
     int history[16];
@@ -3267,6 +3283,7 @@ static int run_interactive(AppArgs args) {
             if (target_fps > quiet_fps) target_fps = quiet_fps;
         }
         if (target_fps < 24) target_fps = 24;
+        if (software_rendering && target_fps > 30) target_fps = 30;
         ctrl.effective_hz = target_fps;
 
         if (ctrl.pacing_mode != prev_pacing) {

@@ -40,6 +40,7 @@ from .config_store import (
     studio_config_path as _settings_path,
 )
 from .paths import COMMANDS, ROOT
+from .render_recovery import MESA_SOFTWARE_ENV, retryable_renderer_exit
 
 DEFAULTS = DEFAULT_STUDIO_SETTINGS
 WALLPAPER_ALIASES = {
@@ -760,6 +761,14 @@ def _stop_child(child):
         child.wait()
 
 
+def _wait_renderer(command, *, env=None):
+    child = subprocess.Popen(command) if env is None else subprocess.Popen(command, env=env)
+    try:
+        return child.wait()
+    finally:
+        _stop_child(child)
+
+
 def _run_stage(args, *, live):
     _create_settings()
     binary = ensure_engine_built(ROOT)
@@ -852,11 +861,11 @@ def _run_stage(args, *, live):
     command.extend(passthrough)
     bridge = None
     ambilight = None
-    stage = None
     brightness_guard = None
     try:
         if live:
-            _spawn_cache_warmer(worlds)
+            if '--saver' not in passthrough:
+                _spawn_cache_warmer(worlds)
             bridge = subprocess.Popen(
                 [sys.executable, '-m', 'lull_app.studio', '--live-bridge'],
                 cwd=ROOT, stdin=subprocess.DEVNULL,
@@ -871,14 +880,21 @@ def _run_stage(args, *, live):
             from .hardware import HardwareBrightnessGuard
             brightness_guard = HardwareBrightnessGuard()
             brightness_guard.dim_for_night(0.55)
-        stage = subprocess.Popen(command)
-        status = stage.wait()
+        status = _wait_renderer(command)
+        # The idle watcher owns recovery while it can still check for user
+        # activity, a locked session, or a new inhibitor.
+        interactive = live and not any(flag in passthrough for flag in (
+            '--headless-capture', '--export-png', '--export-mp4', '--gen-thumbs',
+            '--ambient', '--list', '--probe-wallpaper',
+        ))
+        if (interactive and not os.getenv('LULL_WATCHED_SAVER')
+                and 'LIBGL_ALWAYS_SOFTWARE' not in os.environ and retryable_renderer_exit(status)):
+            print(f'lull: renderer failed ({status}); retrying with Mesa software rendering', file=sys.stderr)
+            status = _wait_renderer(command, env=os.environ | MESA_SOFTWARE_ENV)
         return status if status >= 0 else 128 - status
     finally:
         if brightness_guard is not None:
             brightness_guard.restore()
-        if stage is not None:
-            _stop_child(stage)
         if ambilight is not None:
             _stop_child(ambilight)
         if bridge is not None:
@@ -932,8 +948,13 @@ def _try_launch_qt_studio(args: list[str]) -> int | None:
     ensure_world_plates(worlds_dir, initial_world or 'rainroom', progress=False)
     _spawn_cache_warmer(worlds_dir)
 
-    proc = subprocess.run([str(studio_bin), *qt_args], check=False)
-    return int(proc.returncode)
+    command = [str(studio_bin), *qt_args]
+    status = _wait_renderer(command)
+    if 'QT_QUICK_BACKEND' not in os.environ and retryable_renderer_exit(status):
+        print(f'lull: Studio renderer failed ({status}); retrying with Qt Quick software rendering',
+              file=sys.stderr)
+        status = _wait_renderer(command, env=os.environ | {'QT_QUICK_BACKEND': 'software'})
+    return status if status >= 0 else 128 - status
 
 
 def _try_launch_gtk_studio(args: list[str]) -> int | None:

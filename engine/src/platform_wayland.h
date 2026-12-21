@@ -28,7 +28,7 @@ typedef struct FunWaylandOutput {
 typedef struct FunWaylandApp FunWaylandApp;
 
 /* True when the native wallpaper backend is usable. Diagnostics also on failure. */
-bool fun_wayland_probe(FunWaylandProbe *out);
+bool fun_wayland_probe(FunWaylandProbe *out, bool check_egl);
 FunWaylandApp *fun_wayland_wallpaper_create(bool primary_only, char *err_buf, size_t err_cap);
 void fun_wayland_wallpaper_destroy(FunWaylandApp *app);
 int fun_wayland_wallpaper_fd(const FunWaylandApp *app);

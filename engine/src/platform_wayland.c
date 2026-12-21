@@ -356,7 +356,7 @@ static const char *discover(FunWaylandApp *a) {
     return NULL;
 }
 
-bool fun_wayland_probe(FunWaylandProbe *out) {
+bool fun_wayland_probe(FunWaylandProbe *out, bool check_egl) {
     if (!out) return false;
     *out = (FunWaylandProbe){0};
     FunWaylandApp *a = calloc(1, sizeof *a);
@@ -366,12 +366,15 @@ bool fun_wayland_probe(FunWaylandProbe *out) {
     out->layer_shell_available = !!a->shell;
     for (Monitor *m = a->monitors; m; m = m->next)
         if (!m->pub.closed) ++out->output_count;
-    out->egl_available = a->synced && !a->failed && init_egl(a);
-    if (!error && !out->egl_available) error = a->egl_error;
+    if (check_egl) {
+        out->egl_available = a->synced && !a->failed && init_egl(a);
+        if (!error && !out->egl_available) error = a->egl_error;
+    }
     if (!error) fun_wayland_wallpaper_check_compositor_occluded(a, NULL, 0);
     fun_wayland_wallpaper_info(a, out->compositor, sizeof out->compositor,
                                out->occlusion_mode, sizeof out->occlusion_mode);
-    copy(out->detail, sizeof out->detail, error ? error : "Layer shell and EGL OpenGL 3.3+ Core available");
+    const char *available = check_egl ? "Layer shell and EGL OpenGL 3.3+ Core available" : "Layer shell available";
+    copy(out->detail, sizeof out->detail, error ? error : available);
     fun_wayland_wallpaper_destroy(a);
     return !error;
 }

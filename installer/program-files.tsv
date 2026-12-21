@@ -23,6 +23,7 @@ lull_app/idle/wayland.py	lib/lull/lull_app/idle/wayland.py
 lull_app/lock_sync.py	lib/lull/lull_app/lock_sync.py
 lull_app/paths.py	lib/lull/lull_app/paths.py
 lull_app/qt_bridge.py	lib/lull/lull_app/qt_bridge.py
+lull_app/render_recovery.py	lib/lull/lull_app/render_recovery.py
 lull_app/settings.py	lib/lull/lull_app/settings.py
 lull_app/studio.py	lib/lull/lull_app/studio.py
 lull_app/tray.py	lib/lull/lull_app/tray.py

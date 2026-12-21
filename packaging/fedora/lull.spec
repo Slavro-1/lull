@@ -33,6 +33,7 @@ BuildRequires:  python3 >= 3.11
 Requires:       SDL2
 Requires:       mesa-libGL
 Requires:       mesa-libEGL
+Requires:       mesa-dri-drivers
 Requires:       mesa-libgbm
 Requires:       cairo
 Requires:       pango

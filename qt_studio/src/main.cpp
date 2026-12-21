@@ -18,6 +18,7 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <sysexits.h>
 
 namespace {
 
@@ -82,21 +83,22 @@ int main(int argc, char *argv[]) {
 
     // NVIDIA GLX can return exactly 3.3 even on a 4.6 GPU. Probe before
     // creating the Quick window, keeping the baseline for older drivers.
-    bool hasDesktopGL = false;
-    for (int version : {46, 45, 43, 33}) {
-        QOpenGLContext probe;
-        QSurfaceFormat requested = fmt;
-        requested.setVersion(version / 10, version % 10);
-        probe.setFormat(requested);
-        if (probe.create() && !probe.isOpenGLES() &&
-            probe.format().version() >= requested.version()) {
-            QSurfaceFormat::setDefaultFormat(requested);
-            hasDesktopGL = true;
-            break;
+    bool useOpenGL = false;
+    if (qgetenv("QT_QUICK_BACKEND") != "software") {
+        for (int version : {46, 45, 43, 33}) {
+            QOpenGLContext probe;
+            QSurfaceFormat requested = fmt;
+            requested.setVersion(version / 10, version % 10);
+            probe.setFormat(requested);
+            if (probe.create() && !probe.isOpenGLES() &&
+                probe.format().version() >= requested.version()) {
+                QSurfaceFormat::setDefaultFormat(requested);
+                useOpenGL = true;
+                break;
+            }
         }
     }
 
-    const bool useOpenGL = hasDesktopGL && qgetenv("QT_QUICK_BACKEND") != "software";
     QQuickWindow::setGraphicsApi(useOpenGL ? QSGRendererInterface::OpenGL : QSGRendererInterface::Software);
 
     qmlRegisterType<LullCanvasItem>("LullStudio", 1, 0, "LullCanvas");
@@ -141,6 +143,11 @@ int main(int argc, char *argv[]) {
     if (engine.rootObjects().isEmpty()) return 1;
     auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
     if (!window) return 1;
+    QObject::connect(window, &QQuickWindow::sceneGraphError, &app,
+                     [](QQuickWindow::SceneGraphError, const QString &message) {
+                         qCritical("lull-studio: %s", qPrintable(message));
+                         QCoreApplication::exit(EX_CONFIG);
+                     }, Qt::QueuedConnection);
 
     auto *canvas = window->findChild<LullCanvasItem *>(QStringLiteral("lullCanvas"));
     if (useOpenGL) springClock.attachWindow(window);

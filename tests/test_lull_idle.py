@@ -3,6 +3,7 @@ from contextlib import ExitStack, nullcontext
 import os
 from pathlib import Path
 import shlex
+import signal
 import time
 import struct
 import subprocess
@@ -14,6 +15,7 @@ from unittest.mock import Mock, patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from lull_app.idle import runtime, session, watcher as idle, wayland as wl
+from lull_app.render_recovery import GRAPHICS_UNAVAILABLE
 
 
 def packet(obj, op, body=b''):
@@ -323,16 +325,71 @@ class WatcherTests(unittest.TestCase):
         self.w.step()
         self.assertEqual(self.w.result, 'FAIL: saver exited before becoming visible')
 
-    def test_test_fails_when_native_readiness_times_out(self):
+    def test_readiness_timeout_restarts_once_with_a_fresh_marker(self):
         self.rt.saver_ready_file.write_text('pid=123\nready=1\n')
         self.launch_test_saver()
         self.assertFalse(self.rt.saver_ready_file.exists())
-        self.launch.assert_called_once_with(self.rt.saver_ready_file)
+        self.launch.assert_called_once_with(self.rt.saver_ready_file, watched=True, software=False)
         self.rt.saver_ready_file.write_text('pid=123\n')
         self.clock.return_value += idle.SAVER_READY_TIMEOUT
         self.w.step()
+        self.assertFalse(self.rt.saver_ready_file.exists())
+        self.launch.assert_called_with(self.rt.saver_ready_file, watched=True, software=True)
+        self.clock.return_value += idle.SAVER_READY_TIMEOUT
+        self.w.step()
         self.assertEqual(self.w.result, 'FAIL: saver did not become visible')
+        self.assertEqual(self.stop.call_count, 2)
+        self.assertEqual(self.launch.call_count, 2)
+
+    def test_renderer_crash_recovers_in_same_idle_cycle_and_remembers_success(self):
+        self.backend.idle.return_value = 300
+        self.w.step()
+        self.rt.saver_ready_file.write_text('pid=123\nready=1\n')
+        self.w.step()
+        self.proc.poll.return_value = 128 + signal.SIGABRT
+        self.w.step()
         self.stop.assert_called_once_with(self.proc)
+        self.launch.assert_called_with(self.rt.saver_ready_file, watched=True, software=True)
+        self.proc.poll.return_value = None
+        self.rt.saver_ready_file.write_text('pid=456\nready=1\n')
+        self.w.step()
+        self.w.publish()
+        self.assertEqual(self.rt.publish.call_args.args[0]['renderer'], 'Mesa software')
+        self.backend.idle.return_value = 0
+        self.w.step()
+        self.backend.idle.return_value = 300
+        self.w.step()
+        self.assertEqual(self.launch.call_count, 3)
+        self.launch.assert_called_with(self.rt.saver_ready_file, watched=True, software=True)
+
+    def test_fallback_rechecks_policy_and_input(self):
+        self.backend.idle.return_value = 300
+        self.w.step()
+        self.proc.poll.return_value = GRAPHICS_UNAVAILABLE
+        self.policy.return_value = ['session locked']
+        self.w.step()
+        self.launch.assert_called_once()
+        self.assertIn('session locked', self.w.reason)
+        self.policy.return_value = []
+        self.backend.pump.side_effect = [False, True]
+        self.w.step()
+        self.launch.assert_called_once()
+        self.assertFalse(self.w.retry_software)
+
+    def test_custom_or_explicit_rendering_and_non_graphics_exits_are_not_retried(self):
+        cases = (({'LULL_SAVER_CMD': 'custom-saver'}, 134),
+                 ({'LIBGL_ALWAYS_SOFTWARE': '0'}, 134),
+                 ({}, -signal.SIGTERM), ({}, 2))
+        for env, code in cases:
+            with self.subTest(env=env, code=code), patch.dict(os.environ, env):
+                self.w.reset()
+                self.launch.reset_mock()
+                self.backend.idle.return_value = 300
+                self.proc.poll.return_value = None
+                self.w.step()
+                self.proc.poll.return_value = code
+                self.w.step()
+                self.launch.assert_called_once()
 
     def test_test_fails_on_idle_drop_before_dwell_is_observed(self):
         self.launch_test_saver()

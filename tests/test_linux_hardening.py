@@ -3,12 +3,15 @@ import json
 import os
 from pathlib import Path
 import shutil
+import signal
 import subprocess
 import tempfile
+import time
 import unittest
 from unittest.mock import patch
 
 from lull_app import diagnostics, studio
+from lull_app.render_recovery import GRAPHICS_UNAVAILABLE
 
 ROOT = Path(__file__).resolve().parents[1]
 STAGE = ROOT / 'engine/bin/lull-stage'
@@ -73,6 +76,112 @@ class LinuxHardening(unittest.TestCase):
                 self.assertIn(f'gl="{version}', result.stdout, result.stderr)
                 self.assertNotIn('world_fps=0.0 ', result.stdout)
                 self.assertNotRegex(result.stderr.lower(), 'compile error|init failed|missing opengl')
+
+    @unittest.skipUnless(STAGE.exists() and shutil.which('xvfb-run'), 'requires stage and Xvfb')
+    def test_saver_first_frame_requires_a_loaded_world(self):
+        ready = self.path / 'saver.ready'
+        env = self.env | mesa('3.3') | {'LULL_SAVER_READY_FILE': str(ready), 'SDL_VIDEODRIVER': 'x11'}
+        command = ['xvfb-run', '-a', '-s', '-screen 0 800x600x24', STAGE,
+                   '--saver', '--windowed', '--no-sound', '--world']
+        result = subprocess.run([*command, 'mycelium'], env=env, text=True,
+                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=30)
+        self.assertEqual(result.returncode, GRAPHICS_UNAVAILABLE, result.stdout)
+        self.assertIn('requires OpenGL 4.3+', result.stdout)
+        self.assertFalse(ready.exists())
+
+        with subprocess.Popen([*command, 'rainroom'], env=env, text=True,
+                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                              start_new_session=True) as proc:
+            try:
+                deadline = time.monotonic() + 30
+                while not ready.exists() and proc.poll() is None and time.monotonic() < deadline:
+                    time.sleep(.05)
+                self.assertTrue(ready.exists(), proc.stdout.read() if proc.poll() is not None else 'no first frame')
+                pid_line, ready_line = ready.read_text().splitlines()
+                self.assertEqual(ready_line, 'ready=1')
+                os.kill(int(pid_line.removeprefix('pid=')), signal.SIGTERM)
+                self.assertEqual(proc.wait(timeout=5), 0)
+            finally:
+                if proc.poll() is None:
+                    os.killpg(proc.pid, signal.SIGTERM)
+                    try:
+                        proc.wait(timeout=5)
+                    except subprocess.TimeoutExpired:
+                        os.killpg(proc.pid, signal.SIGKILL)
+                        proc.wait()
+
+    @unittest.skipUnless(STAGE.exists() and shutil.which('weston'), 'requires stage and Weston')
+    def test_wayland_status_probe_keeps_the_saver_gl_context(self):
+        runtime = self.path / 'runtime'
+        runtime.mkdir(mode=0o700)
+        env = (self.env | mesa('3.3') | {'XDG_RUNTIME_DIR': str(runtime),
+               'XDG_SESSION_TYPE': 'wayland', 'WAYLAND_DISPLAY': 'lull-test',
+               'LIBGL_DEBUG': 'quiet', 'SDL_VIDEODRIVER': 'wayland'})
+        env.pop('DISPLAY', None)
+        ready = runtime / 'saver.ready'
+        env['LULL_SAVER_READY_FILE'] = str(ready)
+        socket = runtime / env['WAYLAND_DISPLAY']
+
+        with (runtime / 'weston.log').open('w+') as server_log:
+            with subprocess.Popen(['weston', '--backend=headless-backend.so', '--use-pixman',
+                                   '--socket=lull-test', '--idle-time=0'],
+                                  env=env, stdout=server_log, stderr=subprocess.STDOUT) as server:
+                try:
+                    deadline = time.monotonic() + 10
+                    while not socket.is_socket() and server.poll() is None and time.monotonic() < deadline:
+                        time.sleep(.05)
+                    server_log.seek(0)
+                    self.assertTrue(socket.is_socket(), server_log.read())
+                    with (runtime / 'saver.log').open('w+') as saver_log, subprocess.Popen(
+                            [STAGE, '--saver', '--windowed', '--no-sound', '--world', 'rainroom'],
+                            env=env, stdout=saver_log, stderr=subprocess.STDOUT) as saver:
+                        try:
+                            deadline = time.monotonic() + 30
+                            while not ready.exists() and saver.poll() is None and time.monotonic() < deadline:
+                                time.sleep(.05)
+                            saver_log.seek(0)
+                            self.assertTrue(ready.exists(), saver_log.read())
+                            self.assertIn('ready=1', ready.read_text())
+                        finally:
+                            if saver.poll() is None:
+                                saver.terminate()
+                                try:
+                                    saver.wait(timeout=5)
+                                except subprocess.TimeoutExpired:
+                                    saver.kill()
+                finally:
+                    if server.poll() is None:
+                        server.terminate()
+                        try:
+                            server.wait(timeout=5)
+                        except subprocess.TimeoutExpired:
+                            server.kill()
+
+    def test_stage_restarts_once_and_passes_the_second_renderer_status(self):
+        with patch.dict(os.environ, {}, clear=True), \
+                patch.object(studio, 'ensure_engine_built', return_value=STAGE), \
+                patch.object(studio, '_create_settings'), \
+                patch.object(studio, 'ensure_world_plates'), \
+                patch.object(studio, 'is_wallpaper_active', return_value=False), \
+                patch.object(studio, '_wait_renderer', side_effect=[-signal.SIGABRT, -signal.SIGSEGV]) as run, \
+                patch.object(studio.time, 'localtime', return_value=time.struct_time((2026, 12, 22, 12, 0, 0, 0, 0, 0))), \
+                patch.object(studio.subprocess, 'Popen'):
+            self.assertEqual(studio._run_stage(['--saver'], live=True), 128 + signal.SIGSEGV)
+        self.assertEqual(run.call_count, 2)
+        self.assertEqual(run.call_args.kwargs['env']['LIBGL_ALWAYS_SOFTWARE'], '1')
+        self.assertEqual(run.call_args_list[0].args, run.call_args_list[1].args)
+
+    def test_qt_studio_retry_uses_software_scene_graph(self):
+        with patch.dict(os.environ, {}, clear=True), \
+                patch.object(studio, '_find_qt_studio_binary', return_value=STUDIO), \
+                patch.object(studio, 'ensure_studio_settings'), \
+                patch.object(studio, 'ensure_world_plates'), \
+                patch.object(studio, '_spawn_cache_warmer'), \
+                patch.object(studio, '_wait_renderer', side_effect=[GRAPHICS_UNAVAILABLE, 0]) as run:
+            self.assertEqual(studio._try_launch_qt_studio(['--studio', '--world', 'rainroom']), 0)
+        self.assertEqual(run.call_count, 2)
+        self.assertEqual(run.call_args.kwargs['env']['QT_QUICK_BACKEND'], 'software')
+        self.assertEqual(run.call_args_list[0].args, run.call_args_list[1].args)
 
     def test_hwmon(self):
         hw = self.path / 'card1/device/hwmon/hwmon3'

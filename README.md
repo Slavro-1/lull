@@ -157,6 +157,15 @@ lull-idle --diagnose                                    # check auto-idle setup
 
 Run `lull wallpaper diagnose` or `lull-idle --diagnose` to inspect your desktop.
 
+If the saver crashes in the renderer or misses its first-frame deadline, Auto-Idle
+can try Mesa software rendering once while the session is still eligible. After a
+successful recovery, the watcher uses software rendering until it restarts.
+Check the watcher's renderer selection with `lull-idle --diagnose` and details in
+`${XDG_CACHE_HOME:-~/.cache}/lull/saver.err` and `idle.log`. Software rendering
+uses more CPU and Lull caps the native stage at 30 FPS in this mode.
+If Qt Studio's renderer fails, it can reopen with a static preview and usable
+controls via Qt Quick's software backend.
+
 | Feature | X11 | wlroots / KDE Wayland | GNOME Wayland |
 | --- | --- | --- | --- |
 | Studio & Screensaver | Yes | Yes | Yes |

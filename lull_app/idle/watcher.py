@@ -17,6 +17,7 @@ import time
 
 from .. import settings as _settings
 from ..paths import COMMANDS
+from ..render_recovery import MESA_SOFTWARE_ENV, retryable_renderer_exit
 from . import session
 from .runtime import Runtime
 from .wayland import Wayland
@@ -328,9 +329,13 @@ class _MultiSaver:
         return code
 
 
-def start_saver(ready_file=None):
+def start_saver(ready_file=None, *, watched=False, software=False):
     cmd = terminal()
     env = dict(os.environ, LULL_IDLE_LAUNCH='1')
+    if watched:
+        env['LULL_WATCHED_SAVER'] = '1'
+    if software:
+        env.update(MESA_SOFTWARE_ENV)
     if ready_file is not None:
         env['LULL_SAVER_READY_FILE'] = str(ready_file)
     log('launching ' + os.path.basename(cmd[0]))
@@ -396,14 +401,14 @@ def stop_saver(proc):
 
 
 @contextmanager
-def owned_saver(rt):
+def owned_saver(rt, *, watched=False, software=False):
     with rt.claim('window') as lock:
         if lock is None:
             raise OSError('another lull-idle saver is running in this session')
         ready_file = rt.saver_ready_file
         ready_file.unlink(missing_ok=True)
         try:
-            proc = start_saver(ready_file)
+            proc = start_saver(ready_file, watched=watched, software=software)
             try:
                 yield proc
             finally:
@@ -525,7 +530,7 @@ def autostart(rt):
         # environment, including unset display variables, scoped to this unit.
         keys = ('DISPLAY WAYLAND_DISPLAY XAUTHORITY DBUS_SESSION_BUS_ADDRESS XDG_SESSION_TYPE '
                 'XDG_SESSION_ID XDG_CURRENT_DESKTOP XDG_SEAT XDG_VTNR XDG_CONFIG_HOME '
-                'XDG_CACHE_HOME XDG_RUNTIME_DIR PATH').split()
+                'XDG_CACHE_HOME XDG_RUNTIME_DIR PATH LIBGL_ALWAYS_SOFTWARE').split()
         keys.extend(k for k in os.environ if k.startswith('LULL_'))
         args = ['systemd-run', '--user', '--quiet', '--collect', '--unit=' + rt.unit,
                 '-p', 'PartOf=graphical-session.target', '-p', 'Restart=on-failure',
@@ -562,6 +567,7 @@ class Watcher:
         self.backend = self.proc = self.sid = None
         self.launch_at = self.ready_at = self.stable_at = None
         self.native_saver = False
+        self.software_saver = self.retry_software = self.prefer_software = False
         self.threshold = None
         self.token = self.finished = None
         self.result = ''
@@ -586,7 +592,7 @@ class Watcher:
             self.backend = None
         self.threshold = None
         self.retry_at = 0
-        self.latched = False
+        self.latched = self.retry_software = False
 
     def end_test(self, result):
         if self.token and self.token != self.finished:
@@ -600,6 +606,7 @@ class Watcher:
                      backend=self.backend.name if self.backend else 'none',
                      evidence=self.backend.evidence if self.backend else 'unavailable',
                      notes=self.notes, reason=self.reason, threshold=self.threshold,
+                     renderer='Mesa software' if self.software_saver and self.proc is not None else 'default',
                      enabled=IDLE_ENABLED, minutes=IDLE_MIN, test=self.token, result=self.result)
         if state != self.previous:
             self.rt.publish(state)
@@ -676,7 +683,7 @@ class Watcher:
         idle = self.backend.idle() >= threshold
         now = time.monotonic()
         if active or not idle:
-            self.latched = False
+            self.latched = self.retry_software = False
         if self.proc and self.update_running_saver(now, active, idle, testing):
             return
         if not idle and not self.proc:
@@ -699,16 +706,20 @@ class Watcher:
         if not self.proc and (not testing or time.monotonic() - self.armed >= threshold):
             # Recheck input that arrived during the policy queries.
             if self.backend.pump(0) or self.backend.idle() < threshold:
+                self.retry_software = False
                 return
             self.latched = True
+            self.native_saver = not os.getenv('LULL_SAVER_CMD')
+            self.software_saver = self.native_saver and (self.retry_software or self.prefer_software)
+            self.retry_software = False
             try:
-                self.proc = self.window.enter_context(owned_saver(self.rt))
+                self.proc = self.window.enter_context(
+                    owned_saver(self.rt, watched=True, software=self.software_saver))
             except (OSError, ValueError) as exc:
                 self.reason = 'launch failed: ' + str(exc)
                 self.end_test('FAIL: ' + self.reason)
             else:
                 self.launch_at = time.monotonic()
-                self.native_saver = not os.getenv('LULL_SAVER_CMD')
                 self.reason = 'waiting for saver readiness'
                 if testing:
                     self.result = 'Saver launched; waiting for readiness'
@@ -724,9 +735,26 @@ class Watcher:
         else:
             activity = None
 
+        ready = self.ready_at is not None or (code is None and saver_reported_ready(self.rt.saver_ready_file))
+        startup_timeout = (code is None and not ready and self.native_saver
+                           and elapsed >= SAVER_READY_TIMEOUT)
+        if (not activity and self.native_saver and not self.software_saver
+                and 'LIBGL_ALWAYS_SOFTWARE' not in os.environ and not os.getenv('LULL_BIN')
+                and (startup_timeout or retryable_renderer_exit(code))):
+            detail = 'first frame timed out' if startup_timeout else f'renderer exited ({code})'
+            self.stop(detail)
+            self.retry_software = True
+            self.latched = False
+            self.reason = 'retrying with Mesa software rendering'
+            log(f'{detail}; {self.reason}')
+            # Continue through the normal policy and input checks before retrying.
+            return False
+
         failure = None
         if code is not None and self.ready_at is None:
             failure = 'saver exited before becoming visible'
+            if code:
+                failure += f' (status {code})'
         elif testing and self.stable_at is None and (code is not None or activity):
             detail = f'saver exited with status {code}' if code is not None else activity
             failure = f'saver dismissed prematurely before stability dwell completed ({detail})'
@@ -750,13 +778,15 @@ class Watcher:
                     self.end_test('FAIL: ' + detail)
             return True
         elif self.ready_at is None:
-            if (saver_reported_ready(self.rt.saver_ready_file)
+            if (ready
                     or (not self.native_saver and elapsed >= SAVER_STARTUP_SECONDS)):
                 self.ready_at = now
+                if self.software_saver:
+                    self.prefer_software = True
                 self.reason = 'saver running'
                 if testing:
                     self.result = 'Saver visible; verifying stability with no input...'
-            elif elapsed >= SAVER_READY_TIMEOUT:
+            elif startup_timeout:
                 failure = 'saver did not become visible'
 
         if failure:
@@ -847,6 +877,7 @@ def report(rt):
     print('Backend selection (in session preference order):', ' | '.join(state.get('notes') or notes))
     print('Backend:', state.get('backend', be.name if be else 'none'), '|', state.get('evidence', evidence))
     print('Idle state:', state.get('reason', 'watcher has no live observations'))
+    print('Saver renderer:', state.get('renderer', 'default'))
     if seconds is not None:
         print('Counter sample in this session:', round(seconds, 1), 'idle seconds')
     if state.get('threshold') is not None:
