@@ -680,7 +680,7 @@ void fun_hud_render(FunHUD *hud, FunPipeline *pipe, FunWorldCatalog *cat, int cu
                      : 0.0f;
 
     hud->chrome_idle_sec += (float)dt;
-    float target_c = (!hud->gallery_open && !ctrl->zen_mode && !help_active && !tour_active && hud->chrome_idle_sec < 5.0f && !pipe->headless_mode) ? 1.0f : 0.0f;
+    float target_c = (!hud->gallery_open && !ctrl->zen_mode && !help_active && !tour_active && hud->chrome_idle_sec < 4.0f && !pipe->headless_mode) ? 1.0f : 0.0f;
     hud->chrome_anim += (target_c - hud->chrome_anim) * fminf(1.0f, (float)dt * 8.0f);
     if (fabsf(target_c - hud->chrome_anim) < 0.002f) hud->chrome_anim = target_c;
 

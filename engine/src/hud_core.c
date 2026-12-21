@@ -328,7 +328,7 @@ bool fun_hud_needs_glass_blur(const FunHUD *hud, const FunStudioControls *ctrl,
     if (sys && sys->idle_paused_min != 0) return true;
     if (hud->first_run_hint_timer > 0.01f) return true;
     if (hud->toast_timer > 0.0f || hud->toast_anim > 0.01f) return true;
-    if (hud->chrome_anim > 0.02f || (!ctrl->zen_mode && hud->chrome_idle_sec < 5.0f)) return true;
+    if (hud->chrome_anim > 0.02f || (!ctrl->zen_mode && hud->chrome_idle_sec < 4.0f)) return true;
     if (ctrl->focus_active) return true;
     bool media_want = (ctrl->media_mode == FUN_MEDIA_ALWAYS && sys && sys->media_active) ||
                       (ctrl->media_mode == FUN_MEDIA_PLAYING && sys && sys->media_active &&

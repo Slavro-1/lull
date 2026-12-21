@@ -5,6 +5,7 @@
 
 #include <QClipboard>
 #include <QCoreApplication>
+#include <QCursor>
 #include <QDateTime>
 #include <QDir>
 #include <QFile>
@@ -124,6 +125,7 @@ StudioController::StudioController(const QString &repoRoot,
 }
 
 StudioController::~StudioController() {
+    setCursorHidden(false);
     m_ipcServer.close();
     if (!m_ipcSocketPath.isEmpty()) {
         QFile::remove(m_ipcSocketPath);
@@ -300,7 +302,22 @@ void StudioController::attachRuntime(QQuickWindow *window, LullCanvasItem *canva
     m_periodicTimer.start();
 }
 
+void StudioController::setCursorHidden(bool hidden) {
+    if (hidden == m_cursorHidden) return;
+    m_cursorHidden = hidden;
+    if (hidden) {
+        if (m_window) m_window->setCursor(QCursor(Qt::BlankCursor));
+        QGuiApplication::setOverrideCursor(QCursor(Qt::BlankCursor));
+    } else {
+        while (QGuiApplication::overrideCursor()) {
+            QGuiApplication::restoreOverrideCursor();
+        }
+        if (m_window) m_window->unsetCursor();
+    }
+}
+
 void StudioController::saveWindowGeometryAndShutdown() {
+    setCursorHidden(false);
     if (m_window) {
         const bool isMax = (m_window->visibility() == QWindow::Maximized);
         const bool isFs = (m_window->visibility() == QWindow::FullScreen);

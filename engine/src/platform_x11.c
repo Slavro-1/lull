@@ -504,6 +504,35 @@ bool x11_desktop_occluded(SDL_Window *win) {
     return x11_output_occluded(win, &one, 1, NULL);
 }
 
+static Display *g_blank_cursor_dpy = NULL;
+static Cursor g_blank_cursor = None;
+
+void x11_set_window_cursor_hidden(SDL_Window *win, bool hidden) {
+    Display *d = NULL;
+    Window w = xid(win, &d);
+    if (!w || !d) return;
+    if (hidden) {
+        if (g_blank_cursor == None || g_blank_cursor_dpy != d) {
+            static const char zero_data[1] = {0};
+            Pixmap bm = XCreateBitmapFromData(d, w, zero_data, 1, 1);
+            if (bm != None) {
+                XColor black;
+                memset(&black, 0, sizeof black);
+                g_blank_cursor = XCreatePixmapCursor(d, bm, bm, &black, &black, 0, 0);
+                g_blank_cursor_dpy = d;
+                XFreePixmap(d, bm);
+            }
+        }
+        if (g_blank_cursor != None) {
+            XDefineCursor(d, w, g_blank_cursor);
+            XFlush(d);
+        }
+    } else {
+        XUndefineCursor(d, w);
+        XFlush(d);
+    }
+}
+
 /* SDL drains its own connection during SDL_PumpEvents. Keep root notifications
    separate so polling never steals input events or misses an SDL pump. */
 static Display *observer;

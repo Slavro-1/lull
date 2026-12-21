@@ -58,6 +58,14 @@ Window {
         && studio.activeSheet !== "tour"
         && (dockAwake || alwaysShowDock || anySheetOpen)
 
+    readonly property bool shouldHideCursor: win.active
+        && (studio.fullscreen || studio.zenMode)
+        && win.pointerIdle
+        && !win.anySheetOpen
+        && !win.pointerOverChrome
+
+    onShouldHideCursorChanged: studio.setCursorHidden(shouldHideCursor)
+
     readonly property bool anyGlassVisible: dockSpring.value > 0.01
         || whisperSpring.value > 0.01
         || dockTooltip.visible
@@ -209,9 +217,28 @@ Window {
         }
     }
 
+    Connections {
+        target: studio
+        function onFullscreenChanged() {
+            if (studio.fullscreen) {
+                cursorIdleTimer.restart()
+                idleHideTimer.restart()
+            } else {
+                win.pointerIdle = false
+            }
+        }
+        function onZenModeChanged() {
+            if (studio.zenMode) {
+                cursorIdleTimer.restart()
+            } else {
+                win.pointerIdle = false
+            }
+        }
+    }
+
     Timer {
         id: cursorIdleTimer
-        interval: 5000
+        interval: 4000
         running: !studioSoftwareFallback
         onTriggered: win.pointerIdle = true
     }
@@ -224,6 +251,7 @@ Window {
         onTriggered: {
             if (!win.anySheetOpen && !win.pointerOverChrome && !win.alwaysShowDock) {
                 win.dockAwake = false
+                win.pointerIdle = true
             }
         }
     }
@@ -488,8 +516,7 @@ Window {
         MouseArea {
             id: canvasMouse
             anchors.fill: parent
-            cursorShape: studio.fullscreen && win.pointerIdle && !win.anySheetOpen && !win.pointerOverChrome
-                ? Qt.BlankCursor : Qt.ArrowCursor
+            cursorShape: win.shouldHideCursor ? Qt.BlankCursor : Qt.ArrowCursor
             acceptedButtons: Qt.LeftButton
             hoverEnabled: true
             property real lastWakeX: -999

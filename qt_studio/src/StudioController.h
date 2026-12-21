@@ -193,6 +193,7 @@ public:
     Q_INVOKABLE void toggleZen();
     Q_INVOKABLE void toggleFullscreen();
     Q_INVOKABLE void exitFullscreen();
+    Q_INVOKABLE void setCursorHidden(bool hidden);
     Q_INVOKABLE void quitApp();
     Q_INVOKABLE void showNotice(const QString &msg, int ms = 2200);
     Q_INVOKABLE void dismissWelcome();
@@ -301,6 +302,7 @@ private:
     QString m_activeWorldId = QStringLiteral("rainroom");
     QString m_activeSheet;
     bool m_zenMode = false;
+    bool m_cursorHidden = false;
     bool m_showWelcome = false;
     double m_speed = 1.0;
     bool m_labSplitAb = false;

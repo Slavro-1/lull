@@ -2156,9 +2156,24 @@ static int run_interactive(AppArgs args) {
     export_job.pid = -1;
     export_job.err_fd = -1;
 
+    static const Uint8 blank_cursor_bits[8] = {0};
+    SDL_Cursor *blank_sdl_cursor = SDL_CreateCursor(blank_cursor_bits, blank_cursor_bits, 8, 8, 0, 0);
+    SDL_Cursor *default_sdl_cursor = SDL_GetDefaultCursor();
+
+    #define APPLY_STAGE_CURSOR(HIDE) do { \
+        bool _h = (HIDE); \
+        if (_h && blank_sdl_cursor) SDL_SetCursor(blank_sdl_cursor); \
+        else if (!_h && default_sdl_cursor) SDL_SetCursor(default_sdl_cursor); \
+        SDL_ShowCursor(_h ? SDL_DISABLE : SDL_ENABLE); \
+        x11_set_window_cursor_hidden(win, _h); \
+        for (int _si = 0; _si < sec_count; ++_si) { \
+            if (sec_wins[_si]) x11_set_window_cursor_hidden(sec_wins[_si], _h); \
+        } \
+    } while (0)
+
     if (args.saver_mode) {
         SDL_PumpEvents();
-        SDL_ShowCursor(SDL_DISABLE);
+        APPLY_STAGE_CURSOR(true);
     }
 
     double t_start = mono_now();
@@ -2247,11 +2262,15 @@ static int run_interactive(AppArgs args) {
         while (SDL_PollEvent(&ev)) {
             if (ev.type == SDL_QUIT) { atomic_store(&g_quit, 1); break; }
             if (ev.type == SDL_WINDOWEVENT) {
-                /* A compositor can assign the pointer after the saver maps, including
-                   when the pointer enters a secondary output. Refresh SDL's hidden cursor
-                   once the window has pointer focus, even if its toggle is already off. */
-                if (args.saver_mode && ev.window.event == SDL_WINDOWEVENT_ENTER)
-                    SDL_SetCursor(NULL);
+                /* A compositor (especially KWin/XWayland) can assign or restore the pointer
+                   when the window maps, gains focus, or the pointer enters any output.
+                   Re-apply both SDL and X11 blank cursors whenever cursor_hidden is active. */
+                if (cursor_hidden && (ev.window.event == SDL_WINDOWEVENT_ENTER ||
+                                      ev.window.event == SDL_WINDOWEVENT_SHOWN ||
+                                      ev.window.event == SDL_WINDOWEVENT_FOCUS_GAINED ||
+                                      ev.window.event == SDL_WINDOWEVENT_EXPOSED)) {
+                    APPLY_STAGE_CURSOR(true);
+                }
                 if (ev.window.windowID != primary_win_id) continue;
                 switch (ev.window.event) {
                 case SDL_WINDOWEVENT_CLOSE:
@@ -2309,7 +2328,7 @@ static int run_interactive(AppArgs args) {
             if (ev.type == SDL_MOUSEMOTION) {
                 last_mouse_move = mono_now();
                 if (cursor_hidden && !ctrl.zen_mode) {
-                    SDL_ShowCursor(SDL_ENABLE);
+                    APPLY_STAGE_CURSOR(false);
                     cursor_hidden = false;
                 }
                 scaled.motion.x = (Sint32)roundf((float)ev.motion.x * sx);
@@ -2628,11 +2647,13 @@ static int run_interactive(AppArgs args) {
         ctrl.playlist_world_count = playlist_count(&cat, &ctrl, sys.hour);
         ctrl.rotation_remaining_sec = fmax(0.0, ctrl.rotate_minutes * 60.0 - (now - world_start));
 
-        /* Auto-hide cursor in Zen mode or after 5s of fullscreen stillness */
+        /* Auto-hide cursor in --saver, Zen mode, or once fullscreen UI fades (4.0s stillness) */
+        bool win_is_fs = is_fullscreen ||
+                         ((SDL_GetWindowFlags(win) & (SDL_WINDOW_FULLSCREEN | SDL_WINDOW_FULLSCREEN_DESKTOP)) != 0);
         bool want_hide_cursor = args.saver_mode ||
-                                (!fun_hud_is_gallery_open(hud) && (ctrl.zen_mode || (is_fullscreen && (now - last_mouse_move) > 5.0)));
+                                (!fun_hud_is_gallery_open(hud) && (ctrl.zen_mode || (win_is_fs && (now - last_mouse_move) >= 4.0)));
         if (want_hide_cursor != cursor_hidden) {
-            SDL_ShowCursor(want_hide_cursor ? SDL_DISABLE : SDL_ENABLE);
+            APPLY_STAGE_CURSOR(want_hide_cursor);
             cursor_hidden = want_hide_cursor;
         }
 
@@ -3144,6 +3165,7 @@ static int run_interactive(AppArgs args) {
             saver_ready = true;
             saver_ready_at = mono_now();
             SDL_GetGlobalMouseState(&saver_gx0, &saver_gy0);
+            APPLY_STAGE_CURSOR(true);
             write_saver_ready_file();
         }
 
@@ -3277,7 +3299,9 @@ static int run_interactive(AppArgs args) {
         if (!save_studio_geometry_toml(&geometry, ctrl.onboarding_completed))
             fprintf(stderr, "lull-stage: could not save Studio window geometry\n");
     }
-    if (cursor_hidden) SDL_ShowCursor(SDL_ENABLE);
+    if (cursor_hidden) APPLY_STAGE_CURSOR(false);
+    #undef APPLY_STAGE_CURSOR
+    if (blank_sdl_cursor) SDL_FreeCursor(blank_sdl_cursor);
     for (int si = 0; si < sec_count; ++si) {
         if (sec_wins[si]) SDL_DestroyWindow(sec_wins[si]);
     }
