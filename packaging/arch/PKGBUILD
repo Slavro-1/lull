@@ -44,7 +44,7 @@ optdepends=(
   'xclip: X11 clipboard diagnostics copy'
 )
 source=("${url}/releases/download/v${pkgver}/${pkgname}-${pkgver}.tar.gz")
-sha256sums=("${LULL_SOURCE_SHA256:-UNPUBLISHED}")
+sha256sums=('60d145e5fd37b3d693a70ab0bb45534361f3d24f474814d37a2b4e433c41fc54')
 
 build() {
   cd "${srcdir}/${pkgname}-${pkgver}"
