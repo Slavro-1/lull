@@ -4,7 +4,7 @@ Release:        1%{?dist}
 Summary:        Living Canvas — OpenGL 4.3+ ambient worlds, procedural soundscapes, and live wallpapers
 License:        GPL-3.0-or-later AND CC-BY-NC-SA-4.0 AND HPND-sell-variant
 URL:            https://github.com/Slavro-1/lull
-Source0:        https://github.com/Slavro-1/lull/archive/refs/tags/v%{version}.tar.gz#/lull-%{version}.tar.gz
+Source0:        https://github.com/Slavro-1/lull/releases/download/v%{version}/lull-%{version}.tar.gz
 
 BuildRequires:  gcc
 BuildRequires:  gcc-c++

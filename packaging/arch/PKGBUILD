@@ -43,10 +43,8 @@ optdepends=(
   'wl-clipboard: Wayland clipboard diagnostics copy'
   'xclip: X11 clipboard diagnostics copy'
 )
-source=("${pkgname}-${pkgver}.tar.gz::${url}/archive/refs/tags/v${pkgver}.tar.gz")
-# Pin the published release archive's SHA-256 before submitting to the AUR.
-# Local builds can supply the digest of a separately prepared source archive.
-sha256sums=("${LULL_SOURCE_SHA256:-UNPUBLISHED}")
+source=("${url}/releases/download/v${pkgver}/${pkgname}-${pkgver}.tar.gz")
+sha256sums=('3236708eea7953740a9f3706f1bc1d46c6ef49b5708d14f763a136c2c24681b5')
 
 build() {
   cd "${srcdir}/${pkgname}-${pkgver}"

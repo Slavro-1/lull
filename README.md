@@ -107,11 +107,10 @@ Packaging recipes are maintained in this repository:
 - **Arch Linux:** [`packaging/arch/PKGBUILD`](packaging/arch/PKGBUILD) (`makepkg -si`)
 - **Fedora:** [`packaging/fedora/lull.spec`](packaging/fedora/lull.spec) (`rpmbuild -bb`)
 
-The recipes build standalone packages. The Arch recipe needs the published source
-tarball's SHA-256 before AUR submission. For local builds, place a
-`lull-1.1.0.tar.gz` source archive next to the recipe and supply its trusted
-digest through `LULL_SOURCE_SHA256`. Packages with the noncommercial world assets
-are outside Debian's `main` archive and Fedora's official repositories.
+[GitHub Releases](https://github.com/Slavro-1/lull/releases) also provides
+prebuilt x86_64 Arch and Fedora packages and the source archive used by these
+recipes. Packages with the noncommercial world assets are outside Debian's
+`main` archive and Fedora's official repositories.
 
 ### Build from Source
 
