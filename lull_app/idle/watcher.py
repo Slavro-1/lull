@@ -17,7 +17,7 @@ import time
 
 from .. import settings as _settings
 from ..paths import COMMANDS
-from ..render_recovery import MESA_SOFTWARE_ENV, retryable_renderer_exit
+from ..render_recovery import mesa_software_environment, retryable_renderer_exit
 from . import session
 from .runtime import Runtime
 from .wayland import Wayland
@@ -335,7 +335,7 @@ def start_saver(ready_file=None, *, watched=False, software=False):
     if watched:
         env['LULL_WATCHED_SAVER'] = '1'
     if software:
-        env.update(MESA_SOFTWARE_ENV)
+        env = mesa_software_environment(env)
     if ready_file is not None:
         env['LULL_SAVER_READY_FILE'] = str(ready_file)
     log('launching ' + os.path.basename(cmd[0]))

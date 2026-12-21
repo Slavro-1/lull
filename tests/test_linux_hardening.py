@@ -10,7 +10,7 @@ import time
 import unittest
 from unittest.mock import patch
 
-from lull_app import diagnostics, studio
+from lull_app import diagnostics, render_recovery, studio
 from lull_app.render_recovery import GRAPHICS_UNAVAILABLE
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -157,6 +157,26 @@ class LinuxHardening(unittest.TestCase):
                         except subprocess.TimeoutExpired:
                             server.kill()
 
+    def test_software_retry_routes_both_glx_and_egl_to_mesa(self):
+        mesa_manifest = self.path / '50_mesa.json'
+        mesa_manifest.touch()
+        env = {
+            '__GLX_VENDOR_LIBRARY_NAME': 'nvidia',
+            '__EGL_VENDOR_LIBRARY_FILENAMES': '/etc/10_nvidia.json',
+            '__NV_PRIME_RENDER_OFFLOAD': '1',
+            '__NV_PRIME_RENDER_OFFLOAD_PROVIDER': 'NVIDIA-G0',
+            'WAYLAND_DISPLAY': 'wayland-0',
+        }
+        with patch.object(render_recovery, 'MESA_EGL_MANIFESTS', (self.path / 'missing', mesa_manifest)):
+            retry = render_recovery.mesa_software_environment(env)
+        self.assertEqual(retry['LIBGL_ALWAYS_SOFTWARE'], '1')
+        self.assertEqual(retry['__GLX_VENDOR_LIBRARY_NAME'], 'mesa')
+        self.assertEqual(retry['__EGL_VENDOR_LIBRARY_FILENAMES'], str(mesa_manifest))
+        self.assertEqual(retry['WAYLAND_DISPLAY'], 'wayland-0')
+        self.assertNotIn('__NV_PRIME_RENDER_OFFLOAD', retry)
+        self.assertNotIn('__NV_PRIME_RENDER_OFFLOAD_PROVIDER', retry)
+        self.assertEqual(env['__GLX_VENDOR_LIBRARY_NAME'], 'nvidia')
+
     def test_stage_restarts_once_and_passes_the_second_renderer_status(self):
         with patch.dict(os.environ, {}, clear=True), \
                 patch.object(studio, 'ensure_engine_built', return_value=STAGE), \
@@ -169,6 +189,7 @@ class LinuxHardening(unittest.TestCase):
             self.assertEqual(studio._run_stage(['--saver'], live=True), 128 + signal.SIGSEGV)
         self.assertEqual(run.call_count, 2)
         self.assertEqual(run.call_args.kwargs['env']['LIBGL_ALWAYS_SOFTWARE'], '1')
+        self.assertEqual(run.call_args.kwargs['env']['__GLX_VENDOR_LIBRARY_NAME'], 'mesa')
         self.assertEqual(run.call_args_list[0].args, run.call_args_list[1].args)
 
     def test_qt_studio_retry_uses_software_scene_graph(self):

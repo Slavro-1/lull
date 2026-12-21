@@ -160,6 +160,7 @@ Run `lull wallpaper diagnose` or `lull-idle --diagnose` to inspect your desktop.
 If the saver crashes in the renderer or misses its first-frame deadline, Auto-Idle
 can try Mesa software rendering once while the session is still eligible. After a
 successful recovery, the watcher uses software rendering until it restarts.
+The retry selects Mesa for GLX and EGL on systems with proprietary NVIDIA drivers.
 Check the watcher's renderer selection with `lull-idle --diagnose` and details in
 `${XDG_CACHE_HOME:-~/.cache}/lull/saver.err` and `idle.log`. Software rendering
 uses more CPU and Lull caps the native stage at 30 FPS in this mode.

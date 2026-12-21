@@ -40,7 +40,7 @@ from .config_store import (
     studio_config_path as _settings_path,
 )
 from .paths import COMMANDS, ROOT
-from .render_recovery import MESA_SOFTWARE_ENV, retryable_renderer_exit
+from .render_recovery import mesa_software_environment, retryable_renderer_exit
 
 DEFAULTS = DEFAULT_STUDIO_SETTINGS
 WALLPAPER_ALIASES = {
@@ -890,7 +890,7 @@ def _run_stage(args, *, live):
         if (interactive and not os.getenv('LULL_WATCHED_SAVER')
                 and 'LIBGL_ALWAYS_SOFTWARE' not in os.environ and retryable_renderer_exit(status)):
             print(f'lull: renderer failed ({status}); retrying with Mesa software rendering', file=sys.stderr)
-            status = _wait_renderer(command, env=os.environ | MESA_SOFTWARE_ENV)
+            status = _wait_renderer(command, env=mesa_software_environment(os.environ))
         return status if status >= 0 else 128 - status
     finally:
         if brightness_guard is not None:
