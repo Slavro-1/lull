@@ -1,16 +1,16 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <component type="desktop-application">
   <id>io.github.slavro_1.lull</id>
-  <metadata_license>MIT</metadata_license>
-  <project_license>MIT</project_license>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later AND CC-BY-NC-SA-4.0</project_license>
   <name>Lull</name>
-  <summary>Living Canvas — OpenGL 4.6 ambient worlds, procedural soundscapes, and live wallpapers</summary>
+  <summary>OpenGL 4.3+ ambient worlds, soundscapes, and live wallpapers</summary>
   <description>
     <p>
-      Lull (Living Canvas) brings 24 native OpenGL 4.6 ambient worlds, bespoke clocks,
-      a 2-layer procedural soundscape mixer, live X11 and Wayland (zwlr_layer_shell_v1)
-      wallpapers, automatic graphical-session idle activation, and a zero-Qt5
-      StatusNotifierItem system tray to Linux desktops.
+      Lull (Living Canvas) brings 24 ambient worlds with OpenGL 4.3+ and an OpenGL 3.3
+      fallback for fragment worlds. It includes bespoke clocks, a two-layer procedural
+      soundscape mixer, live X11 and Wayland (zwlr_layer_shell_v1) wallpapers,
+      automatic graphical-session idle activation, and a StatusNotifierItem system tray.
     </p>
   </description>
   <launchable type="desktop-id">lull.desktop</launchable>
@@ -27,6 +27,13 @@
     <binary>lull-tray</binary>
   </provides>
   <releases>
+    <release version="1.1.0" date="2026-12-21">
+      <description>
+        <p>Lull now licenses software under GPL-3.0-or-later and original worlds,
+          visual art, and audio assets under CC-BY-NC-SA-4.0. This release improves
+          Linux GPU compatibility, Wayland support, and multi-monitor handling.</p>
+      </description>
+    </release>
     <release version="1.0.0" date="2026-12-20">
       <description>
         <p>Initial standalone Lull release featuring 24 OpenGL 4.6 ambient worlds, 2-layer procedural soundscape mixer, live X11 and Wayland layer-shell wallpapers, zero-Qt5 StatusNotifierItem tray, graphical-session idle activation, and 4K/MP4 exports.</p>

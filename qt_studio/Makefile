@@ -1,5 +1,5 @@
 CXX      ?= g++
-MOC      ?= $(shell command -v /usr/lib/qt6/libexec/moc || command -v /usr/lib64/qt6/libexec/moc || command -v moc-qt6 || command -v moc)
+MOC      ?= $(shell command -v /usr/lib/qt6/libexec/moc || command -v /usr/lib64/qt6/libexec/moc || command -v /usr/lib/qt6/moc || command -v moc-qt6 || command -v moc)
 QSB      ?= $(shell command -v /usr/lib/qt6/bin/qsb || command -v /usr/lib64/qt6/bin/qsb || command -v qsb-qt6 || command -v qsb)
 
 QT_PKGS  := Qt6Core Qt6Gui Qt6OpenGL Qt6Qml Qt6Quick Qt6Network Qt6DBus Qt6Concurrent
@@ -34,8 +34,9 @@ build/moc_%.o: build/moc_%.cpp
 	@mkdir -p build
 	$(CXX) $(CXXFLAGS) -c $< -o $@
 
-shaders/%.frag.qsb: shaders/%.frag
-	$(QSB) --glsl "100 es,120,150,330,450" --hlsl 50 --msl 12 -o $@ $<
+# Match Qt Quick’s built-in vertex shader varyings on desktop GL.
+shaders/%.frag.qsb: shaders/%.frag Makefile
+	$(QSB) --glsl "100 es,120,150,330" --hlsl 50 --msl 12 -o $@ $<
 
 clean:
 	rm -rf build bin shaders/*.qsb

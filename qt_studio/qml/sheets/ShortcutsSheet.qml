@@ -93,6 +93,7 @@ Item {
                         { key: "H",         label: "Hide UI (Pure Canvas)" },
                         { key: "F  F11",    label: "Toggle Fullscreen" },
                         { key: "L",         label: "World Lab (GPU Profiler)" },
+                        { key: "M",         label: "Performance Overlay" },
                         { key: "R",         label: "Reload World Shaders" },
                         { key: "Esc",       label: "Unwind Sheet / Mode / Close" },
                         { key: "Q  Ctrl+Q", label: "Close Lull Studio" }
@@ -114,7 +115,7 @@ Item {
                                 anchors.centerIn: parent
                                 text: modelData.key
                                 color: "#F6CE91"
-                                font.family: "JetBrains Mono"
+                                font.family: "JetBrains Mono, monospace"
                                 font.pixelSize: 11
                                 font.weight: Font.Bold
                                 renderType: Text.NativeRendering

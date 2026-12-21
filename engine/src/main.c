@@ -39,7 +39,7 @@
 #include "system_info.h"
 
 #ifndef LULL_VERSION
-#define LULL_VERSION "1.0.0"
+#define LULL_VERSION "1.1.0"
 #endif
 
 _Atomic int g_quit = 0;
@@ -1178,7 +1178,7 @@ static int run_wayland_wallpaper(AppArgs args) {
     FunWaylandApp *wl = fun_wayland_wallpaper_create(primary_only, err_buf, sizeof err_buf);
     if (!wl) {
         fprintf(stderr, "lull-stage: Wayland wallpaper unavailable: %s\n",
-                err_buf[0] ? err_buf : "compositor does not support zwlr_layer_shell_v1 or OpenGL 4.6 EGL");
+                err_buf[0] ? err_buf : "compositor does not support zwlr_layer_shell_v1 or OpenGL 3.3+ EGL");
         return 1;
     }
 
@@ -1188,7 +1188,7 @@ static int run_wayland_wallpaper(AppArgs args) {
         return 1;
     }
     if (!fun_gl_load((FunGLProcFn)eglGetProcAddress)) {
-        fprintf(stderr, "lull-stage: OpenGL 4.6 loader failed on Wayland EGL\n");
+        fprintf(stderr, "lull-stage: OpenGL 3.3+ loader failed on Wayland EGL\n");
         fun_wayland_wallpaper_destroy(wl);
         return 1;
     }
@@ -1410,8 +1410,8 @@ static int run_wayland_wallpaper(AppArgs args) {
                         if (o->frame_ready || o->needs_redraw) ready_outs++;
                     }
                 }
-                bool paused_now = comp_occluded || (live_outs > 0 && ready_outs == 0 && (now - last_present) > 0.45);
-                const char *pr = comp_occluded ? pause_reason : (paused_now ? "frame_callback_withheld" : "visible");
+                bool paused_now = !live_outs || comp_occluded || (ready_outs == 0 && (now - last_present) > 0.45);
+                const char *pr = !live_outs ? "no_outputs" : comp_occluded ? pause_reason : (paused_now ? "frame_callback_withheld" : "visible");
                 char wm_esc[192], occ_esc[128], pr_esc[192];
                 json_escape(wm_name, wm_esc, sizeof wm_esc);
                 json_escape(occ_mode, occ_esc, sizeof occ_esc);
@@ -1458,7 +1458,7 @@ static int run_wayland_wallpaper(AppArgs args) {
             /* Cancel covered crossfade cleanly so uncover displays 100% new world without stalling */
             pipe.crossfade = 0.0f;
         }
-        bool want_pause = comp_occluded;
+        bool want_pause = nout == 0 || comp_occluded;
         if (!want_pause && prev_paused) {
             /* Process resume transition BEFORE readiness check so outputs rearm after occlusion */
             prev_paused = false;
@@ -1475,8 +1475,10 @@ static int run_wayland_wallpaper(AppArgs args) {
         for (int i = 0; i < nout; ++i) {
             FunWaylandOutput *o = fun_wayland_wallpaper_output(wl, i);
             if (!o || !o->configured || o->closed || o->occluded) continue;
-            if (o->pixel_w > max_w) max_w = o->pixel_w;
-            if (o->pixel_h > max_h) max_h = o->pixel_h;
+            if ((int64_t)o->pixel_w * o->pixel_h > (int64_t)max_w * max_h) {
+                max_w = o->pixel_w;
+                max_h = o->pixel_h;
+            }
             if (o->frame_ready || o->needs_redraw) ready_count++;
         }
 
@@ -1542,6 +1544,7 @@ static int run_wayland_wallpaper(AppArgs args) {
         fun_pipeline_set_extra_fx(&pipe, room_light_cur, 1.0f, 0.0f, 0.0f);
 
         if (fun_wayland_wallpaper_make_current(wl, -1)) {
+            fun_pipeline_adapt(&pipe, dt, ctrl.effective_hz);
             fun_pipeline_render_world(&pipe, &gpu, &cat.items[cur_idx], &globals, &audio, ctrl.bloom_mul, true, false);
             for (int i = 0; i < nout; ++i) {
                 FunWaylandOutput *o = fun_wayland_wallpaper_output(wl, i);
@@ -1549,8 +1552,7 @@ static int run_wayland_wallpaper(AppArgs args) {
                 if (!fun_wayland_wallpaper_make_current(wl, i)) continue;
                 fgl_BindFramebuffer(GL_FRAMEBUFFER, 0);
                 glViewport(0, 0, o->pixel_w, o->pixel_h);
-                glBlitNamedFramebuffer(pipe.ldr_fbo, 0, 0, 0, pipe.width, pipe.height,
-                                       0, 0, o->pixel_w, o->pixel_h, GL_COLOR_BUFFER_BIT, GL_LINEAR);
+                fun_gl_blit_fbo_cover(pipe.ldr_fbo, pipe.width, pipe.height, 0, o->pixel_w, o->pixel_h);
                 fun_wayland_wallpaper_present(wl, i, true);
             }
             last_present = mono_now();
@@ -1968,10 +1970,16 @@ static int run_interactive(AppArgs args) {
         SDL_SetWindowMinimumSize(win, SDL_min(640, opening.w), SDL_min(400, opening.h));
     }
 
-    SDL_GLContext glctx = SDL_GL_CreateContext(win);
+    SDL_GLContext glctx = NULL;
+    const int versions[] = {46, 45, 43, 33};
+    for (int i = 0; i < 4 && !glctx; ++i) {
+        SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, versions[i] / 10);
+        SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, versions[i] % 10);
+        glctx = SDL_GL_CreateContext(win);
+    }
     if (!glctx) {
         free(curtain_rgba);
-        fprintf(stderr, "lull-stage: SDL_GL_CreateContext(GL 4.6) failed: %s\n", SDL_GetError());
+        fprintf(stderr, "lull-stage: OpenGL 3.3+ Core required (4.3+ for compute worlds). Try DRI_PRIME=1 or __NV_PRIME_RENDER_OFFLOAD=1 __GLX_VENDOR_LIBRARY_NAME=nvidia or lull --ambient. SDL: %s\n", SDL_GetError());
         SDL_DestroyWindow(win);
         SDL_Quit();
         fun_ipc_destroy(ipc);
@@ -2148,7 +2156,10 @@ static int run_interactive(AppArgs args) {
     export_job.pid = -1;
     export_job.err_fd = -1;
 
-    if (args.saver_mode) SDL_ShowCursor(SDL_DISABLE);
+    if (args.saver_mode) {
+        SDL_PumpEvents();
+        SDL_ShowCursor(SDL_DISABLE);
+    }
 
     double t_start = mono_now();
     double t_prev = t_start;
@@ -2236,6 +2247,11 @@ static int run_interactive(AppArgs args) {
         while (SDL_PollEvent(&ev)) {
             if (ev.type == SDL_QUIT) { atomic_store(&g_quit, 1); break; }
             if (ev.type == SDL_WINDOWEVENT) {
+                /* A compositor can assign the pointer after the saver maps, including
+                   when the pointer enters a secondary output. Refresh SDL's hidden cursor
+                   once the window has pointer focus, even if its toggle is already off. */
+                if (args.saver_mode && ev.window.event == SDL_WINDOWEVENT_ENTER)
+                    SDL_SetCursor(NULL);
                 if (ev.window.windowID != primary_win_id) continue;
                 switch (ev.window.event) {
                 case SDL_WINDOWEVENT_CLOSE:
@@ -3078,9 +3094,6 @@ static int run_interactive(AppArgs args) {
                 thermal_tier--;
                 cool_since = now;
             }
-            /* Keep 100% native 1:1 resolution (no bilinear softening!); only trim on extreme emergency >= 76C */
-            float desired_scale = (sys.gpu_temp_c >= 76.0f) ? 0.90f : 1.0f;
-            fun_pipeline_set_dynamic_scale(&pipe, desired_scale);
         }
 
         FunAudioSnapshot audio;
@@ -3102,6 +3115,7 @@ static int run_interactive(AppArgs args) {
         SDL_GL_MakeCurrent(win, glctx);
         bool need_glass = !args.wallpaper_mode &&
                           (fun_hud_needs_glass_blur(hud, &ctrl, &sys, &gpu) || ctrl.ambilight_enabled || ctrl.lab_open || ctrl.placard_open);
+        fun_pipeline_adapt(&pipe, dt, ctrl.effective_hz);
         fun_pipeline_render_world(&pipe, &gpu, &cat.items[cur_idx], &globals, &audio, eff_bloom, true, need_glass);
         if (!args.wallpaper_mode) {
             fun_hud_render(hud, &pipe, &cat, cur_idx, &gpu, &sys, &audio, &ctrl, dt, fps_smooth);
@@ -3166,7 +3180,16 @@ static int run_interactive(AppArgs args) {
                     if (pair_idx != want_pair) {
                         pair_idx = want_pair;
                         fun_pipeline_clear_sim(&pair_pipe);
-                        fun_world_gpu_load(&pair_gpu, &cat.items[pair_idx], pair_idx, args.shaders_dir, pair_pipe.fullscreen_vert);
+                        if (!fun_world_gpu_load(&pair_gpu, &cat.items[pair_idx], pair_idx,
+                                                args.shaders_dir, pair_pipe.fullscreen_vert)) {
+                            fprintf(stderr, "lull-stage: %s\n", pair_gpu.last_error);
+                            fun_world_gpu_destroy(&pair_gpu);
+                        }
+                    }
+                    if (!pair_gpu.main_prog) {
+                        fun_gl_blit_fbo_cover(pipe.ldr_fbo, pipe.width, pipe.height, 0, sw, sh);
+                        SDL_GL_SwapWindow(sec_wins[si]);
+                        continue;
                     }
                     FunGlobalsUBO pg;
                     fill_globals(&pg, sw, sh, (float)world_elapsed, (float)(dt * ctrl.speed),
@@ -3174,6 +3197,7 @@ static int run_interactive(AppArgs args) {
                     pg.life[0] = globals.life[0];
                     fun_pipeline_set_postfx(&pair_pipe, amber_cur, media_tint_cur, NULL);
                     fun_pipeline_set_extra_fx(&pair_pipe, room_light_cur, ctrl.pair_luma_bal, 0.0f, exit_fade);
+                    fun_pipeline_adapt(&pair_pipe, dt, ctrl.effective_hz);
                     fun_pipeline_render_world(&pair_pipe, &pair_gpu, &cat.items[pair_idx], &pg, &audio,
                                               eff_bloom, true, false);
                     if (pair_hud && ctrl.clock_mode == FUN_CLOCK_MODE_CLASSIC) {
@@ -3181,8 +3205,7 @@ static int run_interactive(AppArgs args) {
                     }
                 }
             } else {
-                glBlitNamedFramebuffer(pipe.ldr_fbo, 0, 0, 0, pipe.width, pipe.height,
-                                       0, 0, sw, sh, GL_COLOR_BUFFER_BIT, GL_LINEAR);
+                fun_gl_blit_fbo_cover(pipe.ldr_fbo, pipe.width, pipe.height, 0, sw, sh);
             }
             SDL_GL_SwapWindow(sec_wins[si]);
         }
@@ -3254,6 +3277,7 @@ static int run_interactive(AppArgs args) {
         if (!save_studio_geometry_toml(&geometry, ctrl.onboarding_completed))
             fprintf(stderr, "lull-stage: could not save Studio window geometry\n");
     }
+    if (cursor_hidden) SDL_ShowCursor(SDL_ENABLE);
     for (int si = 0; si < sec_count; ++si) {
         if (sec_wins[si]) SDL_DestroyWindow(sec_wins[si]);
     }

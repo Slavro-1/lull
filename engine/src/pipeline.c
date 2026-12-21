@@ -10,11 +10,32 @@
 #include <unistd.h>
 #include <zlib.h>
 
+static float scale_floor(void) {
+    return fun_gl_caps()->gpu_tier == FUN_GPU_SOFTWARE ? .50f : .60f;
+}
+
+void fun_pipeline_adapt(FunPipeline *p, double dt, int hz) {
+    if (fun_gl_caps()->gpu_tier != FUN_GPU_INTEGRATED || p->last_gpu_ms <= 0) return;
+    static const float levels[] = {1.f, .85f, .75f, .65f};
+    int i = 0;
+    while (i < 3 && p->dynamic_scale < levels[i] - .01f) ++i;
+    p->gpu_ema += (p->last_gpu_ms - p->gpu_ema) * (1 - exp(-dt / .35));
+    double limit = hz > 0 ? fmin(12., 800. / hz) : 12.;
+    p->slow_seconds = p->gpu_ema > limit ? p->slow_seconds + dt : 0;
+    p->fast_seconds = p->gpu_ema < fmin(5., limit) ? p->fast_seconds + dt : 0;
+    if (p->slow_seconds > 1.5 && i < 3) ++i;
+    else if (p->fast_seconds > 5 && i > 0) --i;
+    else return;
+    p->slow_seconds = p->fast_seconds = 0;
+    fun_pipeline_set_dynamic_scale(p, levels[i]);
+}
+
+
 static GLuint make_rgba16f_tex(int w, int h) {
     GLuint t = 0;
     glGenTextures(1, &t);
     glBindTexture(GL_TEXTURE_2D, t);
-    fgl_TexStorage2D(GL_TEXTURE_2D, 1, GL_RGBA16F, w, h);
+    fun_gl_tex_storage_2d(GL_TEXTURE_2D, GL_RGBA16F, w, h);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
@@ -27,7 +48,7 @@ static GLuint make_rgba8_tex(int w, int h) {
     GLuint t = 0;
     glGenTextures(1, &t);
     glBindTexture(GL_TEXTURE_2D, t);
-    fgl_TexStorage2D(GL_TEXTURE_2D, 1, GL_RGBA8, w, h);
+    fun_gl_tex_storage_2d(GL_TEXTURE_2D, GL_RGBA8, w, h);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
@@ -189,7 +210,7 @@ static void ensure_sim_slot(FunPipeline *p, int slot, int w, int h) {
 
 static void rebuild_scene_targets(FunPipeline *p) {
     float sc = p->dynamic_scale;
-    if (sc < 0.60f) sc = 0.60f;
+    if (sc < scale_floor()) sc = scale_floor();
     if (sc > 1.00f) sc = 1.00f;
     int sw = (int)roundf((float)p->width * sc);
     int sh = (int)roundf((float)p->height * sc);
@@ -215,7 +236,7 @@ static void create_targets(FunPipeline *p, int width, int height) {
     if (height < 64) height = 64;
     p->width = width;
     p->height = height;
-    if (p->dynamic_scale < 0.60f || p->dynamic_scale > 1.00f) p->dynamic_scale = 1.0f;
+    if (p->dynamic_scale < scale_floor() || p->dynamic_scale > 1.00f) p->dynamic_scale = 1.0f;
 
     rebuild_scene_targets(p);
 
@@ -325,7 +346,7 @@ bool fun_pipeline_init(FunPipeline *p, int width, int height, const char *shader
     p->loc_qt_rect    = fgl_GetUniformLocation(p->prog_quad_tex,    "u_Rect");
     p->loc_qt_op      = fgl_GetUniformLocation(p->prog_quad_tex,    "u_Opacity");
     p->loc_qt_rad     = fgl_GetUniformLocation(p->prog_quad_tex,    "u_Radius");
-    p->dynamic_scale = 1.0f;
+    p->dynamic_scale = fun_gl_caps()->gpu_tier == FUN_GPU_SOFTWARE ? .5f : 1.f;
 
     generate_blue_noise_64(&p->tex_blue_noise);
 
@@ -348,7 +369,7 @@ bool fun_pipeline_init(FunPipeline *p, int width, int height, const char *shader
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, blk);
     glBindTexture(GL_TEXTURE_2D, 0);
 
-    fgl_GenQueries(FUN_TIMER_SLOTS, p->timer_queries);
+    if (fun_gl_caps()->has_timer_query) fgl_GenQueries(FUN_TIMER_SLOTS, p->timer_queries);
     p->timer_last_started = -1;
     create_targets(p, width, height);
     return true;
@@ -375,7 +396,7 @@ void fun_pipeline_destroy(FunPipeline *p) {
     if (p->tex_audio_fft)    glDeleteTextures(1, &p->tex_audio_fft);
     if (p->tex_black_1x1)    glDeleteTextures(1, &p->tex_black_1x1);
     if (p->tex_album_art)    glDeleteTextures(1, &p->tex_album_art);
-    fgl_DeleteQueries(FUN_TIMER_SLOTS, p->timer_queries);
+    if (fun_gl_caps()->has_timer_query) fgl_DeleteQueries(FUN_TIMER_SLOTS, p->timer_queries);
     memset(p, 0, sizeof(*p));
 }
 
@@ -395,7 +416,7 @@ void fun_pipeline_clear_sim(FunPipeline *p) {
 
 void fun_pipeline_set_dynamic_scale(FunPipeline *p, float scale) {
     if (!p) return;
-    if (scale < 0.65f) scale = 0.65f;
+    if (scale < scale_floor()) scale = scale_floor();
     if (scale > 1.00f) scale = 1.00f;
     if (fabsf(scale - p->dynamic_scale) < 0.02f) return;
     p->dynamic_scale = scale;
@@ -462,8 +483,8 @@ void fun_pipeline_seed_curtain_rgba(FunPipeline *p, const uint8_t *rgba, int w, 
     fgl_BindFramebuffer(GL_FRAMEBUFFER, tmp_fbo);
     fgl_FramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, tmp_tex, 0);
 
-    glBlitNamedFramebuffer(tmp_fbo, p->prev_fbo, 0, h, w, 0,
-                           0, 0, p->width, p->height, GL_COLOR_BUFFER_BIT, GL_LINEAR);
+    fun_gl_blit_fbo(tmp_fbo, p->prev_fbo, 0, h, w, 0,
+                           0, 0, p->width, p->height, GL_LINEAR);
 
     int pbw = p->width > 8 ? p->width / 8 : 8;
     int pbh = p->height > 8 ? p->height / 8 : 8;
@@ -533,7 +554,7 @@ static bool transfer_ssbo_save(gzFile gz, FunWorldGPU *gpu, uint32_t bytes) {
     GLint previous = 0;
     glGetIntegerv(GL_SHADER_STORAGE_BUFFER_BINDING, &previous);
     fgl_BindBuffer(GL_SHADER_STORAGE_BUFFER, gpu->ssbo);
-    glMemoryBarrier(GL_BUFFER_UPDATE_BARRIER_BIT);
+    fgl_MemoryBarrier(GL_BUFFER_UPDATE_BARRIER_BIT);
     glGetBufferSubData(GL_SHADER_STORAGE_BUFFER, 0, bytes, data);
     bool ok = gzwrite(gz, data, bytes) == (int)bytes;
     fgl_BindBuffer(GL_SHADER_STORAGE_BUFFER, (GLuint)previous);
@@ -717,8 +738,8 @@ static double pipe_now_ms(void) {
 
 void fun_pipeline_begin_crossfade(FunPipeline *p) {
     /* Hardware fast-copy current HDR frame into prev_fbo */
-    glBlitNamedFramebuffer(p->hdr_fbo, p->prev_fbo, 0, 0, p->scene_w, p->scene_h,
-                           0, 0, p->width, p->height, GL_COLOR_BUFFER_BIT, GL_LINEAR);
+    fun_gl_blit_fbo(p->hdr_fbo, p->prev_fbo, 0, 0, p->scene_w, p->scene_h,
+                           0, 0, p->width, p->height, GL_LINEAR);
 
     /* Snapshot soft optical blur of previous HDR frame for lens-blur cross-dissolve */
     int pbw = p->width > 8 ? p->width / 8 : 8;
@@ -796,7 +817,7 @@ void fun_pipeline_render_world(FunPipeline *p, FunWorldGPU *gpu, const FunWorldM
     if (!gpu || !gpu->main_prog || !meta) return;
 
     /* Collect any completed GPU timer queries without blocking */
-    for (int qi = 0; qi < FUN_TIMER_SLOTS; ++qi) {
+    for (int qi = 0; fun_gl_caps()->has_timer_query && qi < FUN_TIMER_SLOTS; ++qi) {
         if (!p->timer_pending[qi]) continue;
         GLint avail = 0;
         fgl_GetQueryObjectiv(p->timer_queries[qi], GL_QUERY_RESULT_AVAILABLE, &avail);
@@ -808,11 +829,11 @@ void fun_pipeline_render_world(FunPipeline *p, FunWorldGPU *gpu, const FunWorldM
         }
     }
     int active_q = -1;
-    for (int step = 0; step < FUN_TIMER_SLOTS; ++step) {
+    for (int step = 0; fun_gl_caps()->has_timer_query && step < FUN_TIMER_SLOTS; ++step) {
         int cand = (p->timer_idx + step) % FUN_TIMER_SLOTS;
         if (!p->timer_pending[cand]) { active_q = cand; break; }
     }
-    if (active_q >= 0) {
+    if (fun_gl_caps()->has_timer_query && active_q >= 0) {
         fgl_BeginQuery(GL_TIME_ELAPSED, p->timer_queries[active_q]);
         p->timer_last_started = active_q;
     }
@@ -849,13 +870,13 @@ void fun_pipeline_render_world(FunPipeline *p, FunWorldGPU *gpu, const FunWorldM
     }
 
     /* One-shot compute initialization pass (e.g. spawn 1.5M Physarum or 500k Chladni agents) */
-    if (gpu->needs_init && gpu->init_prog && gpu->ssbo && meta->agent_count > 0) {
+    if (gpu->needs_init && gpu->init_prog && gpu->ssbo && gpu->agent_count > 0) {
         fgl_UseProgram(gpu->init_prog);
         fgl_BindBufferBase(GL_SHADER_STORAGE_BUFFER, 0, gpu->ssbo);
         if (p->sim[0].tex[0]) {
             fgl_BindImageTexture(0, p->sim[0].tex[p->sim[0].read_idx], 0, GL_FALSE, 0, GL_READ_WRITE, GL_RGBA16F);
         }
-        GLuint groups = (GLuint)(((uint64_t)meta->agent_count + 255ULL) / 256ULL);
+        GLuint groups = (GLuint)(((uint64_t)gpu->agent_count + 255ULL) / 256ULL);
         fgl_DispatchCompute(groups, 1, 1);
         fgl_MemoryBarrier(GL_SHADER_STORAGE_BARRIER_BIT | GL_SHADER_IMAGE_ACCESS_BARRIER_BIT | GL_TEXTURE_FETCH_BARRIER_BIT);
         gpu->needs_init = false;
@@ -888,7 +909,7 @@ void fun_pipeline_render_world(FunPipeline *p, FunWorldGPU *gpu, const FunWorldM
                 bind_world_samplers(p, gpu);
                 glDrawArrays(GL_TRIANGLES, 0, 3);
                 pp->read_idx = write_idx;
-            } else if (pd->kind == FUN_PASS_COMPUTE_AGENTS && gpu->ssbo && meta->agent_count > 0) {
+            } else if (pd->kind == FUN_PASS_COMPUTE_AGENTS && gpu->ssbo && gpu->agent_count > 0) {
                 fgl_UseProgram(prog);
                 fgl_BindBufferBase(GL_SHADER_STORAGE_BUFFER, 0, gpu->ssbo);
                 bind_world_samplers(p, gpu);
@@ -898,7 +919,7 @@ void fun_pipeline_render_world(FunPipeline *p, FunWorldGPU *gpu, const FunWorldM
                     fgl_BindImageTexture(1, pp->tex[pp->read_idx ^ 1], 0, GL_FALSE, 0, GL_READ_WRITE, GL_RGBA16F);
                 }
                 int wgx = pd->workgroup_x > 0 ? pd->workgroup_x : 256;
-                GLuint groups = (GLuint)(((uint64_t)meta->agent_count + (uint64_t)wgx - 1ULL) / (uint64_t)wgx);
+                GLuint groups = (GLuint)(((uint64_t)gpu->agent_count + (uint64_t)wgx - 1ULL) / (uint64_t)wgx);
                 fgl_DispatchCompute(groups, 1, 1);
                 fgl_MemoryBarrier(GL_SHADER_STORAGE_BARRIER_BIT | GL_SHADER_IMAGE_ACCESS_BARRIER_BIT | GL_TEXTURE_FETCH_BARRIER_BIT);
             } else if (pd->kind == FUN_PASS_COMPUTE_IMAGE && slot >= 0 && slot < FUN_MAX_PASSES) {
@@ -1040,8 +1061,8 @@ void fun_pipeline_render_world(FunPipeline *p, FunWorldGPU *gpu, const FunWorldM
 
     /* 6. Present ldr_tex to output framebuffer via single-pass hardware blit (no 5-tap shader waste) */
     if (draw_to_screen) {
-        glBlitNamedFramebuffer(p->ldr_fbo, p->output_fbo, 0, 0, p->width, p->height,
-                               0, 0, p->width, p->height, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+        fun_gl_blit_fbo(p->ldr_fbo, p->output_fbo, 0, 0, p->width, p->height,
+                               0, 0, p->width, p->height, GL_NEAREST);
         fgl_BindFramebuffer(GL_FRAMEBUFFER, p->output_fbo);
     }
 
@@ -1051,7 +1072,7 @@ void fun_pipeline_render_world(FunPipeline *p, FunWorldGPU *gpu, const FunWorldM
         if (p->crossfade < 0.0f) p->crossfade = 0.0f;
     }
 
-    if (active_q >= 0) {
+    if (fun_gl_caps()->has_timer_query && active_q >= 0) {
         fgl_EndQuery(GL_TIME_ELAPSED);
         p->timer_pending[active_q] = true;
         p->timer_idx = (active_q + 1) % FUN_TIMER_SLOTS;
@@ -1071,7 +1092,7 @@ void fun_pipeline_render_world(FunPipeline *p, FunWorldGPU *gpu, const FunWorldM
 double fun_pipeline_finish_gpu_ms(FunPipeline *p) {
     if (!p) return 0.0;
     glFinish();
-    if (p->timer_last_started >= 0 && p->timer_last_started < FUN_TIMER_SLOTS &&
+    if (fun_gl_caps()->has_timer_query && p->timer_last_started >= 0 && p->timer_last_started < FUN_TIMER_SLOTS &&
         p->timer_pending[p->timer_last_started]) {
         GLuint64 ns = 0;
         fgl_GetQueryObjectui64v(p->timer_queries[p->timer_last_started], GL_QUERY_RESULT, &ns);

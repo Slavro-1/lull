@@ -277,6 +277,8 @@ bool StudioController::startBridgeAndLoadSync() {
 void StudioController::attachRuntime(QQuickWindow *window, LullCanvasItem *canvas, SpringClock *clock) {
     m_window = window;
     m_canvas = canvas;
+    connect(this, &StudioController::settingsChanged, this, &StudioController::effectiveReducedTransparencyChanged);
+    if (canvas) connect(canvas, &LullCanvasItem::displayRefreshHzChanged, this, &StudioController::displayRefreshHzChanged);
     m_clock = clock;
 
     if (m_window) {
@@ -408,6 +410,8 @@ QJsonObject StudioController::handleIpcCommand(const QString &cmd) {
     if (verb == QStringLiteral("world") && !arg.isEmpty()) {
         for (const QVariant &v : m_catalog) {
             if (v.toMap().value(QStringLiteral("id")).toString() == arg) {
+                if (!v.toMap().value(QStringLiteral("supported"), true).toBool())
+                    return {{QStringLiteral("ok"), false}, {QStringLiteral("error"), arg + QStringLiteral(" requires OpenGL 4.3+")}};
                 selectWorld(arg, false);
                 return {{QStringLiteral("ok"), true}, {QStringLiteral("world"), arg}};
             }
@@ -608,10 +612,35 @@ void StudioController::onCatalogLoaded() {
     emit rotationChanged();
 }
 
+int StudioController::displayRefreshHz() const {
+    return m_canvas ? m_canvas->displayRefreshHz() : 60;
+}
+
+void StudioController::updatePacing() {
+    const bool eco = m_settings.value("battery_auto_eco", true).toBool() &&
+                     m_engineStatus.value("on_battery").toBool();
+    m_canvas->setPacingMode(eco ? QStringLiteral("silent") :
+        m_settings.value("pacing", QStringLiteral("whisper")).toString());
+}
+
 void StudioController::onCanvasStatusUpdated() {
     if (!m_canvas) return;
+    const bool reduced = effectiveReducedTransparency();
     m_engineStatus = m_canvas->status();
+    updatePacing();
+    if (reduced != effectiveReducedTransparency()) emit effectiveReducedTransparencyChanged();
     QString wid = m_engineStatus.value("world_id").toString();
+    if (glError().isEmpty()) m_lastWorldError.clear();
+    else if (!wid.isEmpty() && wid != m_activeWorldId) {
+        m_activeWorldId = wid;
+        m_canvas->selectWorld(wid, true);
+        emit activeWorldChanged();
+        if (m_lastWorldError != glError()) showToast(glError());
+        m_lastWorldError = glError();
+        if (m_pendingSettingsSave.contains("world")) m_pendingSettingsSave.insert("world", wid);
+        m_settings.insert("world", wid);
+        emit settingsChanged();
+    }
     QString label = m_engineStatus.value("clock_label").toString();
     if (!label.isEmpty()) for (auto &entry : m_catalog) {
         auto world = entry.toMap();
@@ -633,7 +662,7 @@ void StudioController::onCanvasStatusUpdated() {
 
 void StudioController::pushAllStateToEngine() {
     if (!m_canvas) return;
-    m_canvas->setPacingMode(m_settings.value(QStringLiteral("pacing"), QStringLiteral("whisper")).toString());
+    updatePacing();
     m_canvas->applyAudio(
         m_settings.value(QStringLiteral("sound_enabled"), false).toBool(),
         m_settings.value(QStringLiteral("sound_preset"), QStringLiteral("auto")).toString(),
@@ -840,6 +869,13 @@ void StudioController::setSpeed(double s) {
 
 void StudioController::selectWorld(const QString &wid, bool closeDrawer) {
     if (wid.isEmpty()) return;
+    for (const QVariant &entry : m_catalog) {
+        const auto world = entry.toMap();
+        if (world.value("id").toString() == wid && !world.value("supported", true).toBool()) {
+            showToast(wid + QStringLiteral(" requires OpenGL 4.3+"));
+            return;
+        }
+    }
     if (wid != m_activeWorldId) {
         m_history.append(m_activeWorldId);
         if (m_history.size() > 24) m_history.removeFirst();
@@ -863,22 +899,25 @@ void StudioController::selectWorld(const QString &wid, bool closeDrawer) {
 }
 
 void StudioController::stepWorld(int delta) {
-    if (m_catalog.isEmpty()) return;
-    int idx = 0;
-    for (int i = 0; i < m_catalog.size(); ++i) {
-        if (m_catalog[i].toMap().value(QStringLiteral("id")).toString() == m_activeWorldId) {
-            idx = i;
-            break;
-        }
+    const QStringList worlds = supportedWorldIds();
+    if (worlds.isEmpty()) return;
+    const int idx = worlds.indexOf(m_activeWorldId);
+    const int n = worlds.size();
+    const int next = idx < 0 ? (delta < 0 ? n - 1 : 0) : ((idx + delta) % n + n) % n;
+    selectWorld(worlds[next], false);
+}
+
+QStringList StudioController::supportedWorldIds() const {
+    QStringList ids;
+    for (const QVariant &entry : m_catalog) {
+        const auto world = entry.toMap();
+        if (world.value("supported", true).toBool()) ids.append(world.value("id").toString());
     }
-    const int n = m_catalog.size();
-    const int nxt = ((idx + delta) % n + n) % n;
-    selectWorld(m_catalog[nxt].toMap().value(QStringLiteral("id")).toString(), false);
+    return ids;
 }
 
 QStringList StudioController::playlistWorldIds() const {
-    QStringList allIds;
-    for (const QVariant &v : m_catalog) allIds.append(v.toMap().value(QStringLiteral("id")).toString());
+    const QStringList allIds = supportedWorldIds();
     const QString pl = m_settings.value(QStringLiteral("playlist"), QStringLiteral("all")).toString();
     if (pl == QStringLiteral("favorites")) {
         const QStringList favs = m_settings.value(QStringLiteral("favorites")).toStringList();

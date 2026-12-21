@@ -148,7 +148,11 @@ void main() {
     // Reconstruct neighboring stratified samples only inside the cloud deck.
     col += trans*mix(air,sky,smoothstep(-.05,.012,view.y));
     vec2 signXY = 1.-2.*corner;
+#if __VERSION__ >= 450
     vec3 diff = dFdxFine(col)*signXY.x+dFdyFine(col)*signXY.y;
+#else
+    vec3 diff = dFdx(col)*signXY.x+dFdy(col)*signXY.y;
+#endif
     vec3 outCol = col+.259*(1.-trans)*diff;
 
     // Classic Stratospheric Meridian Instrument (upper-left sky, solar-adaptive ink)

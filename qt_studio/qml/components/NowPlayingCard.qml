@@ -36,6 +36,7 @@ Item {
     }
 
     readonly property bool preferRight: {
+        if (rightSheetOpen && !leftSheetOpen) return false
         if (clockAtBottomLeft) return true
         if (leftSheetOpen && !rightSheetOpen) return true
         return false
@@ -466,7 +467,7 @@ Item {
             Text {
                 text: root.formatTime(studio.mediaPositionSec)
                 color: root.tertiaryInk
-                font.family: "JetBrains Mono"
+                font.family: "JetBrains Mono, monospace"
                 font.pixelSize: 10
                 renderType: Text.NativeRendering
             }
@@ -507,7 +508,7 @@ Item {
             Text {
                 text: root.formatTime(studio.mediaDurationSec)
                 color: root.tertiaryInk
-                font.family: "JetBrains Mono"
+                font.family: "JetBrains Mono, monospace"
                 font.pixelSize: 10
                 renderType: Text.NativeRendering
             }

@@ -26,7 +26,7 @@
 #include "system_info.h"
 
 /* =========================================================================
-   HEADLESS EGL / GBM OPENGL 4.6 OFFSCREEN CONTEXT (For QA & Video Export)
+   HEADLESS EGL / GBM OPENGL OFFSCREEN CONTEXT (For QA & Video Export)
    ========================================================================= */
 typedef struct HeadlessEGL {
     int                drm_fd;
@@ -44,114 +44,102 @@ static void *egl_proc_wrapper(const char *name) {
 
 static void headless_egl_destroy(HeadlessEGL *h);
 
+static bool try_display(HeadlessEGL *h, EGLDisplay d) {
+    if (!d || !eglInitialize(d, NULL, NULL)) return false;
+    h->dpy = d;
+    if (!eglBindAPI(EGL_OPENGL_API)) return false;
+    EGLConfig cfg;
+    EGLint count;
+    EGLint attrs[] = { EGL_SURFACE_TYPE, EGL_PBUFFER_BIT, EGL_RENDERABLE_TYPE, EGL_OPENGL_BIT,
+                       EGL_RED_SIZE, 8, EGL_GREEN_SIZE, 8, EGL_BLUE_SIZE, 8, EGL_NONE };
+    if (!eglChooseConfig(d, attrs, &cfg, 1, &count) || !count) {
+        attrs[1] = 0;
+        if (!eglChooseConfig(d, attrs, &cfg, 1, &count) || !count) return false;
+    }
+    const int versions[] = {46, 45, 43, 33};
+    for (int i = 0; i < 4 && !h->ctx; ++i) {
+        EGLint core[] = { EGL_CONTEXT_MAJOR_VERSION, versions[i]/10,
+            EGL_CONTEXT_MINOR_VERSION, versions[i]%10,
+            EGL_CONTEXT_OPENGL_PROFILE_MASK, EGL_CONTEXT_OPENGL_CORE_PROFILE_BIT, EGL_NONE };
+        h->ctx = eglCreateContext(d, cfg, EGL_NO_CONTEXT, core);
+    }
+    if (!h->ctx) return false;
+    if (!eglMakeCurrent(d, EGL_NO_SURFACE, EGL_NO_SURFACE, h->ctx)) {
+        EGLint pb[] = {EGL_WIDTH,16,EGL_HEIGHT,16,EGL_NONE};
+        h->surf = eglCreatePbufferSurface(d, cfg, pb);
+        if (!h->surf || !eglMakeCurrent(d, h->surf, h->surf, h->ctx)) return false;
+    }
+    return fun_gl_load(egl_proc_wrapper);
+}
+
+// The tier override controls workload, never which physical driver gets tested.
+static int device_score(void) {
+    const FunGLCaps *c = fun_gl_caps();
+    const char *r = c->renderer;
+    if (strstr(r, "llvmpipe") || strstr(r, "softpipe") || strstr(r, "swrast") ||
+        strstr(r, "lavapipe") || strstr(r, "SwiftShader")) return 1;
+    return 2 + c->has_compute * 2 + (c->gpu_tier == FUN_GPU_DISCRETE);
+}
+
 static bool headless_egl_init(HeadlessEGL *h, int w, int h_px) {
-    memset(h, 0, sizeof(*h));
-    h->drm_fd = -1;
-    h->dpy = EGL_NO_DISPLAY;
-    h->surf = EGL_NO_SURFACE;
-    h->ctx = EGL_NO_CONTEXT;
-
-    PFNEGLGETPLATFORMDISPLAYEXTPROC get_plat =
+    *h = (HeadlessEGL){.drm_fd = -1};
+    PFNEGLGETPLATFORMDISPLAYEXTPROC platform =
         (PFNEGLGETPLATFORMDISPLAYEXTPROC)eglGetProcAddress("eglGetPlatformDisplayEXT");
-    PFNEGLQUERYDEVICESEXTPROC query_devs =
+    PFNEGLQUERYDEVICESEXTPROC query =
         (PFNEGLQUERYDEVICESEXTPROC)eglGetProcAddress("eglQueryDevicesEXT");
-
-    EGLConfig cfg = NULL;
-    EGLint cfg_attribs[] = {
-        EGL_SURFACE_TYPE, EGL_PBUFFER_BIT,
-        EGL_RENDERABLE_TYPE, EGL_OPENGL_BIT,
-        EGL_RED_SIZE, 8, EGL_GREEN_SIZE, 8, EGL_BLUE_SIZE, 8,
-        EGL_NONE
-    };
-    EGLint cfg_attribs_any[] = {
-        EGL_RENDERABLE_TYPE, EGL_OPENGL_BIT,
-        EGL_NONE
-    };
-
-    /* Prefer EGL_PLATFORM_DEVICE_EXT device supporting desktop OpenGL 4.6 (NVIDIA RTX 4050) */
-    if (get_plat && query_devs) {
-        EGLDeviceEXT devs[8];
-        EGLint ndev = 0;
-        if (query_devs(8, devs, &ndev) && ndev > 0) {
-            for (EGLint i = 0; i < ndev; ++i) {
-                EGLDisplay d = get_plat(EGL_PLATFORM_DEVICE_EXT, devs[i], NULL);
-                if (d == EGL_NO_DISPLAY) continue;
-                EGLint maj = 0, min = 0;
-                if (!eglInitialize(d, &maj, &min)) continue;
-                if (!eglBindAPI(EGL_OPENGL_API)) { eglTerminate(d); continue; }
-                EGLint ncfg = 0;
-                if ((eglChooseConfig(d, cfg_attribs, &cfg, 1, &ncfg) && ncfg > 0) ||
-                    (eglChooseConfig(d, cfg_attribs_any, &cfg, 1, &ncfg) && ncfg > 0)) {
-                    h->dpy = d;
-                    break;
-                }
-                eglTerminate(d);
-            }
+    EGLint n = 0;
+    EGLDeviceEXT *devices = NULL;
+    if (platform && query && query(0, NULL, &n) && n > 0) {
+        devices = calloc(n, sizeof *devices);
+        if (!devices || !query(n, devices, &n)) n = 0;
+    }
+    const char *force = getenv("LIBGL_ALWAYS_SOFTWARE");
+    bool software = force && !strcmp(force, "1");
+    PFNEGLQUERYDEVICESTRINGEXTPROC device_string =
+        (PFNEGLQUERYDEVICESTRINGEXTPROC)eglGetProcAddress("eglQueryDeviceStringEXT");
+    int best = 0;
+    // Verify actual contexts on every EGL device. Only keep the best one alive.
+    for (int i = 0; i < n; ++i) {
+        if (software && device_string) {
+            const char *ext = device_string(devices[i], EGL_EXTENSIONS);
+            if (ext && !strstr(ext, "EGL_MESA_device_software")) continue;
         }
-    }
-    if (h->dpy == EGL_NO_DISPLAY && get_plat) {
-        h->drm_fd = open("/dev/dri/renderD128", O_RDWR);
-        if (h->drm_fd >= 0) {
-            h->gbm = gbm_create_device(h->drm_fd);
-            if (h->gbm) {
-                EGLDisplay d = get_plat(EGL_PLATFORM_GBM_MESA, h->gbm, NULL);
-                EGLint maj = 0, min = 0;
-                if (d != EGL_NO_DISPLAY && eglInitialize(d, &maj, &min) && eglBindAPI(EGL_OPENGL_API)) {
-                    EGLint ncfg = 0;
-                    eglChooseConfig(d, cfg_attribs_any, &cfg, 1, &ncfg);
-                    h->dpy = d;
-                }
-            }
-        }
-    }
-    if (h->dpy == EGL_NO_DISPLAY) {
-        EGLDisplay d = eglGetDisplay(EGL_DEFAULT_DISPLAY);
-        EGLint maj = 0, min = 0;
-        if (d != EGL_NO_DISPLAY && eglInitialize(d, &maj, &min) && eglBindAPI(EGL_OPENGL_API)) {
-            EGLint ncfg = 0;
-            if (!eglChooseConfig(d, cfg_attribs, &cfg, 1, &ncfg) || ncfg < 1) {
-                eglChooseConfig(d, cfg_attribs_any, &cfg, 1, &ncfg);
-            }
-            h->dpy = d;
-        }
-    }
-    if (h->dpy == EGL_NO_DISPLAY) {
-        fprintf(stderr, "lull-stage: headless eglInitialize failed\n");
-        headless_egl_destroy(h);
-        return false;
-    }
-
-    EGLint ctx_attribs[] = {
-        EGL_CONTEXT_MAJOR_VERSION, 4,
-        EGL_CONTEXT_MINOR_VERSION, 6,
-        EGL_CONTEXT_OPENGL_PROFILE_MASK, EGL_CONTEXT_OPENGL_CORE_PROFILE_BIT,
-        EGL_NONE
-    };
-    h->ctx = eglCreateContext(h->dpy, cfg, EGL_NO_CONTEXT, ctx_attribs);
-    if (h->ctx == EGL_NO_CONTEXT) {
-        fprintf(stderr, "lull-stage: headless eglCreateContext(GL 4.6) failed\n");
-        headless_egl_destroy(h);
-        return false;
-    }
-    /* Surfaceless context (EGL_KHR_surfaceless_context): works cleanly on NVIDIA & Mesa */
-    if (!eglMakeCurrent(h->dpy, EGL_NO_SURFACE, EGL_NO_SURFACE, h->ctx)) {
-        EGLint pb_attribs[] = { EGL_WIDTH, 16, EGL_HEIGHT, 16, EGL_NONE };
-        h->surf = eglCreatePbufferSurface(h->dpy, cfg, pb_attribs);
-        if (h->surf == EGL_NO_SURFACE || !eglMakeCurrent(h->dpy, h->surf, h->surf, h->ctx)) {
-            fprintf(stderr, "lull-stage: headless eglMakeCurrent failed\n");
+        HeadlessEGL candidate = {.drm_fd = -1};
+        EGLDisplay d = platform(EGL_PLATFORM_DEVICE_EXT, devices[i], NULL);
+        if (d == h->dpy) continue;
+        int score = try_display(&candidate, d) ? device_score() : 0;
+        if (score > best && (!software || score == 1)) {
             headless_egl_destroy(h);
-            return false;
-        }
+            *h = candidate;
+            best = score;
+        } else headless_egl_destroy(&candidate);
     }
-    if (!fun_gl_load(egl_proc_wrapper)) {
+    free(devices);
+    for (int node = 128; platform && !software && best < 2 && node <= 135; ++node) {
+        char path[64];
+        snprintf(path, sizeof path, "/dev/dri/renderD%d", node);
+        HeadlessEGL candidate = {.drm_fd = open(path, O_RDWR | O_CLOEXEC)};
+        if (candidate.drm_fd < 0) continue;
+        candidate.gbm = gbm_create_device(candidate.drm_fd);
+        if (candidate.gbm && try_display(&candidate, platform(EGL_PLATFORM_GBM_MESA, candidate.gbm, NULL))
+            && device_score() > best) {
+            best = device_score();
+            headless_egl_destroy(h);
+            *h = candidate;
+        } else headless_egl_destroy(&candidate);
+    }
+    if (!best && try_display(h, eglGetDisplay(EGL_DEFAULT_DISPLAY))) best = device_score();
+    if (!best || (software && best != 1) ||
+        !eglMakeCurrent(h->dpy, h->surf, h->surf, h->ctx) || !fun_gl_load(egl_proc_wrapper)) {
         headless_egl_destroy(h);
+        fprintf(stderr, "lull-stage: EGL could not create an OpenGL 3.3+ Core context\n");
         return false;
     }
 
     /* Create dedicated offscreen RGBA8 FBO at exact WxH */
     glGenTextures(1, &h->out_tex);
     glBindTexture(GL_TEXTURE_2D, h->out_tex);
-    fgl_TexStorage2D(GL_TEXTURE_2D, 1, GL_RGBA8, w, h_px);
+    fun_gl_tex_storage_2d(GL_TEXTURE_2D, GL_RGBA8, w, h_px);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
     glBindTexture(GL_TEXTURE_2D, 0);
@@ -647,5 +635,5 @@ int run_ambient_daemon(const AppArgs *a) {
 }
 
 /* =========================================================================
-   LIVE INTERACTIVE / SCREENSAVER SDL2 + OPENGL 4.6 LOOP
+   LIVE INTERACTIVE / SCREENSAVER SDL2 + OPENGL LOOP
    ========================================================================= */

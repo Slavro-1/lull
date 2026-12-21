@@ -14,6 +14,7 @@
 #include <QOpenGLFramebufferObjectFormat>
 #include <QQuickOpenGLUtils>
 #include <QQuickWindow>
+#include <QScreen>
 #include <QUrl>
 
 #include <algorithm>
@@ -103,23 +104,11 @@ public:
     void synchronize(QQuickFramebufferObject *item) override {
         auto *canvas = static_cast<LullCanvasItem *>(item);
         m_canvas = canvas;
-        if (!m_catalogSent && m_engine) {
-            m_catalogSent = true;
-            const char *raw = lull_engine_get_catalog_json(m_engine);
-            if (raw) {
-                QByteArray copy(raw);
-                QPointer<LullCanvasItem> target = canvas;
-                QMetaObject::invokeMethod(
-                    canvas,
-                    [target, copy]() { if (target) target->setCatalogFromJson(copy); },
-                    Qt::QueuedConnection);
-            }
-        }
         m_payload = canvas->takeSyncPayload();
     }
 
     void render() override {
-        if (!m_engine || m_payload.state.paused) return;
+        if (!m_engine || m_glInitFailed || m_payload.state.paused) return;
         QOpenGLFramebufferObject *fbo = framebufferObject();
         if (!fbo) return;
 
@@ -128,13 +117,27 @@ public:
 
         const auto &st = m_payload.state;
 
-        if (!m_glReady) {
+        if (!m_glInitAttempted) {
+            m_glInitAttempted = true;
             lull_engine_select_world(m_engine, st.worldId.toUtf8().constData(), true);
             m_curWorldId = st.worldId;
-            m_glReady = lull_engine_gl_init(m_engine, sz.width(), sz.height());
-            m_lastRender = std::chrono::steady_clock::now();
-            m_hasLast = true;
-            m_lastTelemetry = m_lastRender;
+            m_glReady = lull_engine_gl_init_with_loader(m_engine, sz.width(), sz.height(),
+                [](const char *name) -> void * {
+                    auto *ctx = QOpenGLContext::currentContext();
+                    return ctx ? reinterpret_cast<void *>(ctx->getProcAddress(name)) : nullptr;
+                });
+            m_glInitFailed = !m_glReady;
+            if (m_canvas) {
+                QByteArray status(lull_engine_get_status_json(m_engine));
+                QByteArray catalog(lull_engine_get_catalog_json(m_engine));
+                QPointer<LullCanvasItem> target = m_canvas;
+                QMetaObject::invokeMethod(target, [target, status, catalog]() {
+                    if (!target) return;
+                    target->updateStatusFromJson(status, 0);
+                    target->setCatalogFromJson(catalog);
+                }, Qt::QueuedConnection);
+            }
+            m_lastTelemetry = std::chrono::steady_clock::now();
             if (!m_glReady) return;
         }
 
@@ -220,13 +223,14 @@ public:
 
         const auto now = std::chrono::steady_clock::now();
         double dt = 1.0 / 72.0;
-        if (m_hasLast) {
-            dt = std::chrono::duration<double>(now - m_lastRender).count();
-            dt = std::clamp(dt, 0.001, 0.06);
+        if (m_drawCount > 0) {
+            const double elapsed = std::chrono::duration<double>(now - m_lastRender).count();
+            dt = std::clamp(elapsed, 0.001, 0.06);
+            m_worldFpsEma = m_worldFpsEma > 0 ? 1.0 / (0.90 / m_worldFpsEma + 0.10 * elapsed)
+                                              : 1.0 / elapsed;
         }
         m_lastRender = now;
-        m_hasLast = true;
-        m_worldFpsEma = (m_worldFpsEma <= 0.1) ? (1.0 / dt) : (m_worldFpsEma * 0.90 + (1.0 / dt) * 0.10);
+        lull_engine_set_target_hz(m_engine, st.targetHz);
 
         lull_engine_gl_render(m_engine, fbo->handle(), sz.width(), sz.height(), dt);
         m_drawCount++;
@@ -262,13 +266,13 @@ private:
     QString m_themePath;
     LullEngine *m_engine = nullptr;
     bool m_glReady = false;
-    bool m_catalogSent = false;
+    bool m_glInitAttempted = false;
+    bool m_glInitFailed = false;
     QString m_curWorldId;
     LullCanvasItem::SyncPayload m_payload;
     QPointer<LullCanvasItem> m_canvas;
     std::chrono::steady_clock::time_point m_lastRender;
     std::chrono::steady_clock::time_point m_lastTelemetry;
-    bool m_hasLast = false;
     double m_worldFpsEma = 0.0;
     qint64 m_drawCount = 0;
     bool m_logLifecycle = (std::getenv("LULL_STUDIO_LOG_LIFECYCLE") != nullptr);
@@ -452,14 +456,25 @@ void LullCanvasItem::touchCanvas(qreal u, qreal v, qreal strength, bool down) {
 
 void LullCanvasItem::tickFrame(qint64 frameIndex) {
     if (m_paused) return;
-    /* Independent world pacing vs. 144 Hz UI scene graph:
-       ultra -> native (144 Hz), whisper -> smooth (72 Hz), silent -> eco (36/48 Hz) */
-    if (m_pacingMode == QStringLiteral("silent")) {
-        if ((frameIndex % 3) != 0) return;
-    } else if (m_pacingMode == QStringLiteral("whisper")) {
-        if ((frameIndex % 2) != 0) return;
+    const QScreen *screen = window() ? window()->screen() : nullptr;
+    const int hz = screen && screen->refreshRate() > 0 ? qRound(screen->refreshRate()) : 60;
+    if (hz != m_displayRefreshHz) {
+        m_displayRefreshHz = hz;
+        emit displayRefreshHzChanged();
     }
-    update();
+    int divisor = 1;
+    if (m_status.value("gpu_tier").toString() == "software") {
+        divisor = qMax(1, qRound(hz / 23.0));
+        // Virtual outputs can run the scene graph without vsync.
+        if (frameIndex % divisor || (m_softwareFrame.isValid() && m_softwareFrame.elapsed() < 38)) return;
+        m_softwareFrame.start();
+    } else if (m_pacingMode == "silent") divisor = hz >= 80 ? 3 : 2;
+    else if (m_pacingMode == "whisper" && hz >= 80) divisor = 2;
+    if (frameIndex % divisor == 0) {
+        QMutexLocker lk(&m_mutex);
+        m_state.targetHz = hz / divisor;
+        update();
+    }
 }
 
 void LullCanvasItem::setCatalogFromJson(const QByteArray &json) {

@@ -15,6 +15,7 @@ Window {
     title: "Lull"
 
     property bool dockAwake: true
+    property bool pointerIdle: false
     property bool showMetrics: initialShowMetrics
     property bool dockHovered: false
     property bool zenEdgeHovered: false
@@ -28,7 +29,7 @@ Window {
 
     readonly property bool alwaysShowDock: Boolean(studio.settings.always_show_dock)
     readonly property bool hideRestingHandle: Boolean(studio.settings.hide_resting_handle)
-    readonly property bool reducedTrans: Boolean(studio.settings.reduced_transparency)
+    readonly property bool reducedTrans: Boolean(studio.effectiveReducedTransparency)
     readonly property bool anySheetOpen: studio.activeSheet.length > 0
     readonly property bool showZenRecovery: studio.zenMode && (zenEdgeHovered || zenPillHovered)
     readonly property bool pointerOverChrome: (dockShell.visible && dockHovered)
@@ -175,6 +176,8 @@ Window {
     Connections {
         target: windowActivity
         function onPointerActivity(x, y) {
+            win.pointerIdle = false
+            cursorIdleTimer.restart()
             if (studio.zenMode) {
                 if (y >= win.height - 68) {
                     zenHideGrace.stop()
@@ -190,6 +193,8 @@ Window {
             }
         }
         function onUserActivity() {
+            win.pointerIdle = false
+            cursorIdleTimer.restart()
             win.wakeDock()
         }
     }
@@ -202,6 +207,13 @@ Window {
         function onPausedChanged() {
             lullCanvas.paused = springClock.paused
         }
+    }
+
+    Timer {
+        id: cursorIdleTimer
+        interval: 5000
+        running: !studioSoftwareFallback
+        onTriggered: win.pointerIdle = true
     }
 
     Timer {
@@ -349,9 +361,83 @@ Window {
         }
     }
 
+    Item {
+        id: glFallbackCard
+        visible: !studio.glReady
+        width: Math.min(520, win.width - 48)
+        height: glFallbackCol.implicitHeight + 44
+        x: Math.round((win.width - width) * 0.5)
+        y: Math.round((win.height - height) * 0.5) - 18
+        z: 2
+
+        Rectangle {
+            anchors.fill: parent
+            radius: 24
+            color: Qt.rgba(0.068, 0.082, 0.118, 0.92)
+            border.width: 1
+            border.color: Qt.rgba(0.965, 0.808, 0.569, 0.34)
+        }
+
+        ColumnLayout {
+            id: glFallbackCol
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.top: parent.top
+            anchors.margins: 22
+            spacing: 12
+
+            Text {
+                text: "OpenGL Renderer Unavailable"
+                color: "#FFFBF2"
+                font.pixelSize: 18
+                font.weight: Font.DemiBold
+                renderType: Text.NativeRendering
+            }
+
+            Text {
+                Layout.fillWidth: true
+                text: studio.glError.length > 0
+                    ? studio.glError
+                    : "Lull requires OpenGL 3.3+ (OpenGL 4.3+ for GPU compute worlds). Check your graphics driver or try launching with your discrete GPU."
+                color: Qt.rgba(0.86, 0.88, 0.92, 0.86)
+                font.pixelSize: 13
+                wrapMode: Text.WordWrap
+                renderType: Text.NativeRendering
+            }
+
+            Text {
+                Layout.fillWidth: true
+                text: "Tip: Soundscapes still run with zero GPU usage via `lull --ambient`."
+                color: Qt.rgba(0.965, 0.808, 0.569, 0.88)
+                font.pixelSize: 12
+                wrapMode: Text.WordWrap
+                renderType: Text.NativeRendering
+            }
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 10
+
+                GlassButton {
+                    text: "Copy Diagnostics"
+                    compact: true
+                    accent: true
+                    onClicked: studio.copyDiagnostics()
+                }
+                GlassButton {
+                    text: "Close"
+                    compact: true
+                    subtle: true
+                    onClicked: studio.quitApp()
+                }
+            }
+        }
+    }
+
     /* Root keyboard & visual scope (wraps all sheets so unhandled keys bubble cleanly) */
     Item {
         id: keyScope
+        visible: !studioSoftwareFallback
         anchors.fill: parent
         focus: true
         Keys.onPressed: function(event) {
@@ -391,7 +477,7 @@ Window {
         }
 
         /* =========================================================================
-           1. Full-Bleed OpenGL 4.6 Living Canvas (liblull_engine.so)
+           1. Full-Bleed OpenGL Living Canvas (liblull_engine.so)
            ========================================================================= */
         LullCanvas {
             id: lullCanvas
@@ -402,6 +488,8 @@ Window {
         MouseArea {
             id: canvasMouse
             anchors.fill: parent
+            cursorShape: studio.fullscreen && win.pointerIdle && !win.anySheetOpen && !win.pointerOverChrome
+                ? Qt.BlankCursor : Qt.ArrowCursor
             acceptedButtons: Qt.LeftButton
             hoverEnabled: true
             property real lastWakeX: -999
@@ -503,7 +591,7 @@ Window {
             id: whisperBox
             width: whisperRow.implicitWidth + 24
             height: 38
-            x: (studio.effectiveClockZone === "center" || studio.activeWorldId === "greenhouse")
+            x: ((studio.effectiveClockZone === "center" || studio.activeWorldId === "greenhouse") && !lookSheet.visible && !soundSheet.visible)
                 ? 20
                 : Math.round((win.width - width) * 0.5)
             y: 18 - (1.0 - whisperSpring.value) * 10
@@ -754,7 +842,7 @@ Window {
                         anchors.centerIn: parent
                         text: "H"
                         color: "#F6CE91"
-                        font.family: "JetBrains Mono"
+                        font.family: "JetBrains Mono, monospace"
                         font.pixelSize: 10
                         font.weight: Font.Bold
                         renderType: Text.NativeRendering
@@ -1107,8 +1195,8 @@ Window {
         Item {
             id: metricsPanel
             readonly property bool placeLeft: studio.effectiveClockZone === "top_right"
-            width: Math.min(372, win.width - 40)
-            height: 144
+            width: Math.min(390, win.width - 40)
+            height: 162
             x: placeLeft
                 ? (20 - (1.0 - metricsSpring.value) * 28)
                 : (win.width - width - 20 + (1.0 - metricsSpring.value) * 28)
@@ -1137,24 +1225,28 @@ Window {
                 spacing: 5
 
                 Text {
-                    text: "LULL STUDIO · QT 6 QUICK 144 HZ"
+                    text: "LULL STUDIO · QT 6 QUICK · " + studio.displayRefreshHz + " HZ"
                     color: "#F6CE91"; font.pixelSize: 11; font.weight: Font.Bold; font.letterSpacing: 1.0; renderType: Text.NativeRendering
                 }
                 Text {
                     text: "GL: " + String((studio.engineStatus || ({})).gl_version || "initializing…")
-                    color: "#FFFBF2"; font.family: "JetBrains Mono"; font.pixelSize: 12; elide: Text.ElideRight; width: parent.width; renderType: Text.NativeRendering
+                    color: "#FFFBF2"; font.family: "JetBrains Mono, monospace"; font.pixelSize: 12; elide: Text.ElideRight; width: parent.width; renderType: Text.NativeRendering
+                }
+                Text {
+                    text: "GPU: " + studio.gpuTier + " · scale " + Math.round(studio.dynamicScale * 100) + "%" + (studio.hasCompute ? " · compute" : " · frag-only")
+                    color: "#D5D7DF"; font.family: "JetBrains Mono, monospace"; font.pixelSize: 12; elide: Text.ElideRight; width: parent.width; renderType: Text.NativeRendering
                 }
                 Text {
                     text: "UI Present: " + springClock.presentFps.toFixed(1) + " Hz  (p50 " + springClock.p50Ms.toFixed(2) + " / p95 " + springClock.p95Ms.toFixed(2) + " ms)"
-                    color: "#FFFBF2"; font.family: "JetBrains Mono"; font.pixelSize: 12; renderType: Text.NativeRendering
+                    color: "#FFFBF2"; font.family: "JetBrains Mono, monospace"; font.pixelSize: 12; renderType: Text.NativeRendering
                 }
                 Text {
                     text: "World (" + String(studio.settings.pacing || "whisper") + "): " + lullCanvas.worldFps.toFixed(1) + " fps · GPU " + Number((studio.engineStatus || ({})).gpu_ms || 0).toFixed(2) + " ms"
-                    color: "#D5D7DF"; font.family: "JetBrains Mono"; font.pixelSize: 12; renderType: Text.NativeRendering
+                    color: "#D5D7DF"; font.family: "JetBrains Mono, monospace"; font.pixelSize: 12; renderType: Text.NativeRendering
                 }
                 Text {
                     text: "Analytic Springs: " + springClock.springStepsPerSec.toFixed(1) + " steps/s  (active: " + springClock.activeSprings + ")"
-                    color: "#D5D7DF"; font.family: "JetBrains Mono"; font.pixelSize: 12; renderType: Text.NativeRendering
+                    color: "#D5D7DF"; font.family: "JetBrains Mono, monospace"; font.pixelSize: 12; renderType: Text.NativeRendering
                 }
             }
         }

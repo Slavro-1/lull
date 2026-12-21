@@ -108,7 +108,7 @@ Item {
                 anchors.centerIn: parent
                 text: tip.shortcut
                 color: "#F6CE91"
-                font.family: "JetBrains Mono"
+                font.family: "JetBrains Mono, monospace"
                 font.pixelSize: 10
                 font.weight: Font.Bold
                 renderType: Text.NativeRendering

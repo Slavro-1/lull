@@ -17,10 +17,12 @@ LullEngine *lull_engine_create(const char *worlds_dir,
                                bool enable_audio_synth);
 void        lull_engine_destroy(LullEngine *eng);
 
-/* Host-owned OpenGL 4.6 Core context lifecycle (e.g. GtkGLArea realize/resize/render/unrealize). */
+/* Host-owned OpenGL 3.3+ Core context lifecycle (e.g. GtkGLArea realize/resize/render/unrealize). */
+bool        lull_engine_gl_init_with_loader(LullEngine *eng, int width, int height, void *(*loader)(const char *));
 bool        lull_engine_gl_init(LullEngine *eng, int width, int height);
 void        lull_engine_gl_resize(LullEngine *eng, int width, int height);
 void        lull_engine_gl_unrealize(LullEngine *eng);
+void        lull_engine_set_target_hz(LullEngine *eng, int hz);
 bool        lull_engine_gl_render(LullEngine *eng,
                                   unsigned int target_fbo,
                                   int width,

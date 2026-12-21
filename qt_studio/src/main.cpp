@@ -7,6 +7,7 @@
 #include <QFileInfo>
 #include <QGuiApplication>
 #include <QIcon>
+#include <QOpenGLContext>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
 #include <QQuickWindow>
@@ -36,12 +37,11 @@ QString resolveRepoRoot() {
 } // namespace
 
 int main(int argc, char *argv[]) {
-    /* Force Qt Quick OpenGL RHI backend with Desktop OpenGL 4.6 Core BEFORE QGuiApplication. */
-    QQuickWindow::setGraphicsApi(QSGRendererInterface::OpenGL);
+    /* Force Qt Quick OpenGL RHI backend with Desktop OpenGL 3.3+ Core BEFORE QGuiApplication. */
 
     QSurfaceFormat fmt;
     fmt.setRenderableType(QSurfaceFormat::OpenGL);
-    fmt.setVersion(4, 6);
+    fmt.setVersion(3, 3);
     fmt.setProfile(QSurfaceFormat::CoreProfile);
     fmt.setSwapBehavior(QSurfaceFormat::DoubleBuffer);
     fmt.setSwapInterval(1);
@@ -80,6 +80,25 @@ int main(int argc, char *argv[]) {
     if (parser.isSet(tourOpt)) tourOverride = 1;
     else if (parser.isSet(noTourOpt)) tourOverride = 0;
 
+    // NVIDIA GLX can return exactly 3.3 even on a 4.6 GPU. Probe before
+    // creating the Quick window, keeping the baseline for older drivers.
+    bool hasDesktopGL = false;
+    for (int version : {46, 45, 43, 33}) {
+        QOpenGLContext probe;
+        QSurfaceFormat requested = fmt;
+        requested.setVersion(version / 10, version % 10);
+        probe.setFormat(requested);
+        if (probe.create() && !probe.isOpenGLES() &&
+            probe.format().version() >= requested.version()) {
+            QSurfaceFormat::setDefaultFormat(requested);
+            hasDesktopGL = true;
+            break;
+        }
+    }
+
+    const bool useOpenGL = hasDesktopGL && qgetenv("QT_QUICK_BACKEND") != "software";
+    QQuickWindow::setGraphicsApi(useOpenGL ? QSGRendererInterface::OpenGL : QSGRendererInterface::Software);
+
     qmlRegisterType<LullCanvasItem>("LullStudio", 1, 0, "LullCanvas");
     qmlRegisterType<SpringValue>("LullStudio", 1, 0, "SpringValue");
 
@@ -107,6 +126,7 @@ int main(int argc, char *argv[]) {
     engine.rootContext()->setContextProperty(QStringLiteral("shaderDirUrl"), QUrl::fromLocalFile(shaderRoot).toString());
     engine.rootContext()->setContextProperty(QStringLiteral("initialWidth"), initW);
     engine.rootContext()->setContextProperty(QStringLiteral("initialHeight"), initH);
+    engine.rootContext()->setContextProperty(QStringLiteral("studioSoftwareFallback"), !useOpenGL);
     engine.rootContext()->setContextProperty(QStringLiteral("initialShowMetrics"), parser.isSet(metricsOpt));
 
     const QUrl mainUrl = QUrl::fromLocalFile(qmlRoot + QStringLiteral("/main.qml"));
@@ -123,9 +143,9 @@ int main(int argc, char *argv[]) {
     if (!window) return 1;
 
     auto *canvas = window->findChild<LullCanvasItem *>(QStringLiteral("lullCanvas"));
-    springClock.attachWindow(window);
+    if (useOpenGL) springClock.attachWindow(window);
     activityFilter.attachTo(window);
-    studio.attachRuntime(window, canvas, &springClock);
+    studio.attachRuntime(window, useOpenGL ? canvas : nullptr, &springClock);
 
     if (initFs) window->showFullScreen();
     else if (initMax) window->showMaximized();

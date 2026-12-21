@@ -300,10 +300,10 @@ class LullStudioApp(Adw.Application):
 
         overlay = Gtk.Overlay()
 
-        # 1. Full-bleed OpenGL 4.6 Living Canvas
+        # 1. Full-bleed OpenGL 3.3+ Living Canvas
         gl = Gtk.GLArea()
         gl.set_allowed_apis(Gdk.GLAPI.GL)
-        gl.set_required_version(4, 6)
+        gl.set_required_version(3, 3)
         gl.set_auto_render(False)
         gl.set_hexpand(True)
         gl.set_vexpand(True)
@@ -314,6 +314,9 @@ class LullStudioApp(Adw.Application):
         gl.add_tick_callback(self._on_frame_tick)
         self.gl_area = gl
         overlay.set_child(gl)
+        self._gl_failure = Gtk.Label(wrap=True, visible=False)
+        self._gl_failure.set_can_target(False)
+        overlay.add_overlay(self._gl_failure)
 
         # Pointer motion & interactive canvas touch ripples
         motion = Gtk.EventControllerMotion()
@@ -549,9 +552,12 @@ class LullStudioApp(Adw.Application):
             self._sync_active_sheet()
 
     def _on_gl_realize(self, area: Gtk.GLArea) -> None:
+        self._gl_failure.set_visible(False)
         area.make_current()
         err = area.get_error()
         if err is not None:
+            self._gl_failure.set_label(f'OpenGL context unavailable: {err.message}')
+            self._gl_failure.set_visible(True)
             sys.stderr.write(f'lull-studio: GtkGLArea error: {err.message}\n')
             return
         scale = max(1, area.get_scale_factor())
@@ -561,6 +567,8 @@ class LullStudioApp(Adw.Application):
         ok = self.engine.gl_init(w, h)
         if not ok:
             st = self.engine.status()
+            self._gl_failure.set_label(st.get('last_error') or 'OpenGL initialization failed. Requires OpenGL 3.3+ Core.')
+            self._gl_failure.set_visible(True)
             sys.stderr.write(f"lull-studio: OpenGL init failed: {st.get('last_error', 'unknown')}\n")
         self._last_render_t = time.monotonic()
 

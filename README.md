@@ -6,9 +6,10 @@
 
 **Living ambient worlds, procedural soundscapes, and live wallpapers for Linux.**
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-e6c088.svg?style=flat-square)](LICENSE)
+[![Code: GPLv3](https://img.shields.io/badge/Code-GPLv3-e6c088.svg?style=flat-square)](#license)
+[![Worlds & Art: CC BY-NC-SA 4.0](https://img.shields.io/badge/Worlds%20%26%20Art-CC%20BY--NC--SA%204.0-c9a97c.svg?style=flat-square)](#license)
 [![Linux: X11 & Wayland](https://img.shields.io/badge/Linux-X11%20%26%20Wayland-2d333b.svg?style=flat-square)](#x11--wayland-support)
-[![OpenGL 4.6](https://img.shields.io/badge/OpenGL-4.6-4b8bbe.svg?style=flat-square)](docs/WORLD_CONTRACT.md)
+[![OpenGL 4.3+ / 3.3](https://img.shields.io/badge/OpenGL-4.3%2B%20%2F%203.3-4b8bbe.svg?style=flat-square)](docs/WORLD_CONTRACT.md)
 [![Releases](https://img.shields.io/github/v/release/Slavro-1/lull?style=flat-square&color=8ab4f8)](https://github.com/Slavro-1/lull/releases)
 
 <br>
@@ -19,7 +20,7 @@
 
 ---
 
-Lull turns an idle monitor—or your desktop wallpaper—into a quiet, real-time scene. It pairs a native C11 / OpenGL 4.6 renderer with a hardware-accelerated Qt 6 Liquid Glass interface, **24 GPU worlds**, **world-native clocks**, an **adaptive Now-Playing card**, and a **2-layer procedural soundscape mixer** that can also run headless with zero GPU usage.
+Lull turns an idle monitor—or your desktop wallpaper—into a quiet, real-time scene. It pairs a native C11 / OpenGL renderer with a hardware-accelerated Qt 6 Liquid Glass interface, **24 GPU worlds**, **world-native clocks**, an **adaptive Now-Playing card**, and a **2-layer procedural soundscape mixer** that can also run headless with zero GPU usage.
 
 *Lull started inside [fun](https://github.com/Slavro-1/fun) and now lives as its own standalone desktop app so the two can run side by side.*
 
@@ -61,11 +62,11 @@ Lull turns an idle monitor—or your desktop wallpaper—into a quiet, real-time
 
 - **24 Real-Time Worlds** across *2.5D Diorama*, *Living Sim* (1M-agent Physarum, Chladni brass sand, Gray–Scott coral, fluid ink), *Astra Original*, *Atmosphere*, and *Horology & Space*. Every world responds subtly to pointer parallax and touch ripples on the canvas.
 - **Built-in Clocks (`Built-in` · `Classic` · `Off`):** By default, each world integrates a 12-hour clock into its own visual material (with a 24-hour toggle). Switch to `Classic` for a clean corner readout, or `Off` to hide the timepiece overlay (permanent room props like the desk clock in *Midnight Studio Window* stay part of the diorama).
-- **Qt 6 Liquid Glass Studio (`lull --studio`):** Floating glass dock, left-anchored **Look & Clocks** and **Sound** sheets, live world previews, and frame pacing (*Silent*, *Whisper*, *Ultra*) matched to your display.
+- **Qt 6 Liquid Glass Studio (`lull --studio`):** Floating glass dock, left-anchored **Look & Clocks** and **Sound** sheets, live world previews, and refresh-aware frame pacing (*Eco*, *Smooth*, *Native*) that scales from 60 Hz integrated laptops up to 144 Hz discrete GPUs.
 - **Adaptive Now-Playing:** Displays live MPRIS artwork and track info, automatically shifting between dark obsidian glass over night scenes and frosted parchment over bright canvases like *Sumi-e Ink Currents*.
 - **2-Layer Procedural Soundscapes:** 20 real-time synthesized soundscapes you can blend with an independent ambient bed (*Midnight Rain*, *Cedar Hearth*, *Snow Temple*, *Orchard Dusk*, *Ocean Swell*, *Stratosphere*, *Courtyard*, or *Vinyl Warmth*). Runs inside Studio or headless with zero GPU draw via `lull --ambient`, with persistent mute and MPRIS auto-ducking.
 - **Live Wallpapers, Auto-Idle & Tray:** Native X11 EWMH and Wayland `zwlr_layer_shell_v1` wallpapers that pause when covered by a fullscreen window, an inhibitor-aware idle launcher (`lull-idle`), and a lightweight StatusNotifierItem tray (`lull-tray`).
-- **World Lab & Exports:** Press `L` in Studio to view GPU pass timings, tweak per-world shader sliders, compare A/B, fork a world into `~/.config/lull/worlds/`, or export 4K PNG stills and 1080p 60 fps silent H.264 MP4 loops (requires FFmpeg).
+- **World Lab & Exports:** Press `C` for per-world shader sliders in **Look & Clocks → Scene Tuning**, or `L` for **World Lab** to inspect live GPU pass timings, compare A/B, reload shaders, or export 4K PNG stills and 1080p 60 fps silent H.264 MP4 loops (requires FFmpeg).
 
 ---
 
@@ -73,10 +74,10 @@ Lull turns an idle monitor—or your desktop wallpaper—into a quiet, real-time
 
 ### Debian 13+ / Ubuntu 24.04+ / Pop!_OS 24.04+ (`.deb` — Recommended)
 
-Download `lull_1.0.0_amd64.deb` from [GitHub Releases](https://github.com/Slavro-1/lull/releases) and install with `apt`:
+Download `lull_1.1.0_amd64.deb` from [GitHub Releases](https://github.com/Slavro-1/lull/releases) and install with `apt`:
 
 ```bash
-sudo apt install ./lull_1.0.0_amd64.deb
+sudo apt install ./lull_1.1.0_amd64.deb
 lull --studio
 ```
 
@@ -84,11 +85,11 @@ Uninstall anytime with `sudo apt remove lull` (your settings in `~/.config/lull`
 
 ### Portable Linux x86_64 Tarball (No `sudo`)
 
-Download and extract `lull-1.0.0-linux-x86_64.tar.xz` (uses your system's OpenGL 4.6, Qt 6, and Python 3.11+ libraries):
+Download and extract `lull-1.1.0-linux-x86_64.tar.xz` (uses your system's OpenGL 4.3+/3.3, Qt 6, and Python 3.11+ libraries):
 
 ```bash
-tar -xf lull-1.0.0-linux-x86_64.tar.xz
-cd lull-1.0.0-linux-x86_64
+tar -xf lull-1.1.0-linux-x86_64.tar.xz
+cd lull-1.1.0-linux-x86_64
 
 # Run directly from the extracted folder:
 ./bin/lull --studio
@@ -105,6 +106,12 @@ Packaging recipes are maintained in this repository:
 
 - **Arch Linux:** [`packaging/arch/PKGBUILD`](packaging/arch/PKGBUILD) (`makepkg -si`)
 - **Fedora:** [`packaging/fedora/lull.spec`](packaging/fedora/lull.spec) (`rpmbuild -bb`)
+
+The recipes build standalone packages. The Arch recipe needs the published source
+tarball's SHA-256 before AUR submission. For local builds, place a
+`lull-1.1.0.tar.gz` source archive next to the recipe and supply its trusted
+digest through `LULL_SOURCE_SHA256`. Packages with the noncommercial world assets
+are outside Debian's `main` archive and Fedora's official repositories.
 
 ### Build from Source
 
@@ -128,7 +135,8 @@ cd lull
 | `G` | Worlds |
 | `A` | Sound |
 | `C` | Look & Clocks |
-| `L` | World Lab |
+| `L` | World Lab (GPU profiler & exports) |
+| `M` | Performance overlay |
 | `/` or `Ctrl+K` | Command palette |
 | `S` | Favorite current world |
 | `H` | Zen mode (hide chrome) |
@@ -165,10 +173,20 @@ Run `lull wallpaper diagnose` and `lull-idle --diagnose` to inspect what your cu
 
 | Feature | X11 (KDE Plasma, XFCE, i3, Openbox) | wlroots / Plasma Wayland (Hyprland, Sway, Niri, COSMIC) | GNOME / Mutter (Wayland) |
 | --- | --- | --- | --- |
-| **Studio & Stage (`lull`, `lull-studio`)** | Supported (Qt 6 / OpenGL 4.6) | Supported (Qt 6 / SDL2 Wayland) | Supported (Qt 6 / SDL2 Wayland) |
-| **Live Wallpaper (`lull wallpaper apply`)** | EWMH desktop/below layer + fullscreen cover pause | `zwlr_layer_shell_v1` background layer | Unsupported (Mutter lacks `zwlr_layer_shell_v1`; refuses cleanly) |
+| **Studio & Stage (`lull`, `lull-studio`)** | Supported (Qt 6 / SDL2 · OpenGL 4.3+ / 3.3) | Supported (Qt 6 Wayland / SDL2 · OpenGL 4.3+ / 3.3) | Supported (Qt 6 Wayland / SDL2 · OpenGL 4.3+ / 3.3) |
+| **Live Wallpaper (`lull wallpaper apply`)** | EWMH desktop/below layer + fullscreen cover pause + cover-crop multi-monitor | `zwlr_layer_shell_v1` background layer + Hyprland/Sway occlusion + cover-crop multi-monitor | Unsupported (Mutter lacks `zwlr_layer_shell_v1`; refuses cleanly) |
 | **Auto-Idle (`lull-idle`)** | `xprintidle` + logind & desktop inhibitors | `ext_idle_notifier_v1` + compositor inhibitors | Mutter session idle + inhibitors |
 | **System Tray (`lull-tray`)** | StatusNotifierItem (GLib / Gio.DBus) | Supported with SNI host (Plasma, Waybar, etc.) | Requires AppIndicator/SNI extension |
+
+### GPU & Hardware Support
+
+Lull tries desktop OpenGL Core versions 4.6, 4.5, 4.3, and 3.3, in that order. Render scaling depends on the detected GPU tier.
+
+- **Discrete GPUs (NVIDIA, AMD Radeon RX, Intel Arc — OpenGL 4.3–4.6):** Native resolution, full compute-agent counts, and Liquid Glass paced to the display refresh rate.
+- **Integrated GPUs (Intel Iris Xe / UHD, AMD Radeon Graphics — OpenGL 4.3+):** All 24 worlds supported with an automatic GPU frame-time governor (smoothly adapts internal resolution on heavy scenes while keeping UI crisp) and balanced compute-agent budgets.
+- **Older GPUs (OpenGL 3.3–4.2):** All 21 fragment worlds run natively; the 3 GPU-compute worlds (*Gilded Physarum*, *Chladni Brass*, *Ferrofluid*) are clearly badged `GL 4.3+` instead of crashing.
+- **Software Renderers (`llvmpipe` / VMs) & Unsupported Hardware:** Automatically drops to power-saving scale and lighter glass so Studio stays responsive, or shows a clear diagnostic card if no OpenGL 3.3+ context is available. Headless soundscapes (`lull --ambient`) always run with zero GPU usage.
+- **Hybrid Laptops:** To force your discrete GPU on PRIME setups, launch with `__NV_PRIME_RENDER_OFFLOAD=1 __GLX_VENDOR_LIBRARY_NAME=nvidia lull --studio` (NVIDIA) or `DRI_PRIME=1 lull --studio` (AMD/Mesa).
 
 ## Privacy & Local-First Defaults
 
@@ -181,7 +199,7 @@ Run `lull wallpaper diagnose` and `lull-idle --diagnose` to inspect what your cu
 
 ## Architecture & Development
 
-Lull requires a **Desktop OpenGL 4.6** driver (GLSL 4.60 with compute shaders) and **Python 3.11+**. Studio uses **Qt 6 Quick** (with a GTK4/libadwaita fallback if Qt Studio is not built).
+Lull targets **Desktop OpenGL 4.3+** for all 24 worlds (with automatic **OpenGL 3.3 Core** fallback for the 21 fragment worlds) and **Python 3.11+**. Studio uses **Qt 6 Quick** (with a GTK4/libadwaita fallback if Qt Studio is not built).
 
 <details>
 <summary><b>Repository layout, frame pacing, and build/test commands</b></summary>
@@ -189,23 +207,26 @@ Lull requires a **Desktop OpenGL 4.6** driver (GLSL 4.60 with compute shaders) a
 ### Layout
 
 ```text
-engine/       C11 / OpenGL 4.6 renderer (liblull_engine.so + lull-stage), shared GLSL prelude, Wayland layer-shell protocol
+engine/       C11 / OpenGL 4.3+ (3.3 fallback) renderer (liblull_engine.so + lull-stage), shared GLSL prelude, Wayland layer-shell protocol
 qt_studio/    Qt 6 / C++20 / QML Liquid Glass Studio (lull-studio), MPRIS artwork provider, spring physics
 worlds/       24 worlds (world.toml manifests, GLSL fragment/compute shaders, procedural PBR plate builders) + _calibration
 lull_app/     Shared TOML config & IPC layer, CLI orchestration, procedural sound engine, idle watcher, SNI tray, GTK4 fallback
 installer/    Dependency checker and install manifest (program-files.tsv)
-packaging/    Debian (.deb), portable .tar.xz, Arch PKGBUILD, Fedora .spec, and AppStream metadata
+packaging/    Debian (.deb), portable .tar.xz, Arch PKGBUILD, Fedora .spec, DEP-5 copyright, and AppStream metadata
+LICENSES/     Full verbatim GPL-3.0-or-later, CC-BY-NC-SA-4.0, HPND-sell-variant, and CC0-1.0 texts
 docs/         World & shader contract, KDE idle-blocker guide, and release checklist
-tests/        Unit, bridge, manifest, packaging, and regression tests
+tests/        Unit, bridge, manifest, Linux-hardening, packaging, and regression tests
 ```
 
-### Frame Pacing Modes (on a 144 Hz Display)
+### Frame Pacing Modes (Refresh-Aware)
 
-| Mode | Qt 6 Studio (`lull-studio`) | Standalone Stage (`lull-stage`) |
+| Mode (Studio / CLI) | 60 Hz Laptop | 144 Hz Display |
 | --- | --- | --- |
-| **Silent** | 48 fps (every 3rd vblank) | 36 fps (+ battery/thermal/idle scaling) |
-| **Whisper** *(default)* | 72 fps (every 2nd vblank) | 72 fps (+ battery/thermal/idle scaling) |
-| **Ultra** | 144 fps (every vblank) | 144 fps |
+| **Eco (`silent`)** | 30 fps (every 2nd vblank) | 48 fps in Studio / 36 fps in Stage |
+| **Smooth (`whisper`)** *(default)* | 60 fps (native) | 72 fps (every 2nd vblank) |
+| **Native (`ultra`)** | 60 fps (native) | 144 fps (every vblank) |
+
+*Enabling **Battery auto-eco** in Settings steps Studio and Stage down to Eco pacing automatically while unplugged.*
 
 ### Build, Test & Headless Capture
 
@@ -231,4 +252,10 @@ Inspect shader compilation and headless GPU frame time for any world:
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+Starting with **v1.1.0**, Lull separates its engine and desktop software from its original artwork:
+
+- **Source Code (`engine/`, `qt_studio/`, `lull_app/`, CLI, installer, packaging, tests, and `worlds/_calibration/`):** Licensed under **[GNU GPLv3 (`GPL-3.0-or-later`)](LICENSES/GPL-3.0-or-later.txt)**. Free to study, modify, package for Linux distributions, and share under the same open terms.
+- **Original Worlds, Visual Art & Audio Assets (`worlds/` and `assets/`):** Licensed under **[CC BY-NC-SA 4.0](LICENSES/CC-BY-NC-SA-4.0.txt)**. Personal use, desktop customization, screenshots or recordings of your desktop, and non-commercial remixes with attribution are warmly welcome; commercial redistribution or bundling requires permission.
+- **Third-Party Notices & Continuity:** `engine/protocols/wlr-layer-shell-unstable-v1.xml` carries its upstream Drew DeVault notice ([`HPND-sell-variant`](LICENSES/HPND-sell-variant.txt)), `worlds/observatory/bright.csv` is derived from factual ESA Hipparcos star positions, and the prior [`v1.0.0`](https://github.com/Slavro-1/lull/releases/tag/v1.0.0) release remains permanently available under its original **MIT** license.
+
+See [LICENSE](LICENSE) and [REUSE.toml](REUSE.toml) for the complete file-level boundary.

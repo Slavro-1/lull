@@ -99,7 +99,7 @@ typedef struct FunPipeline {
     /* Main HDR scene FBO + Previous scene/blur FBOs (crossfade) + Tonemapped LDR FBO */
     GLuint hdr_tex;
     GLuint hdr_fbo;
-    float  dynamic_scale;    /* 0.65 .. 1.0 adaptive whisper render scale for world passes */
+    float  dynamic_scale;    /* 0.50 .. 1.0 adaptive whisper render scale for world passes */
     bool   glass_ready;      /* true if glass_tex pyramid was generated this frame */
 
     GLuint prev_tex;
@@ -129,7 +129,7 @@ typedef struct FunPipeline {
     int    timer_idx;
     int    timer_last_started;
     bool   timer_primed;
-    double last_gpu_ms;
+    double last_gpu_ms, gpu_ema, slow_seconds, fast_seconds;
     FunGlobalsUBO last_globals;
 
     /* Crossfade state */
@@ -145,6 +145,7 @@ void fun_pipeline_destroy(FunPipeline *p);
 void fun_pipeline_clear_sim(FunPipeline *p);
 
 /* Dynamically adjust internal world render scale [0.65..1.0] (HUD & glass stay 100% native res). */
+void fun_pipeline_adapt(FunPipeline *p, double dt, int hz);
 void fun_pipeline_set_dynamic_scale(FunPipeline *p, float scale);
 
 /* Set subtle composite post-effects: Amber Watch [0..1], Vinyl Mood tint RGBA, Touch ripple (u,v,radius,energy). */

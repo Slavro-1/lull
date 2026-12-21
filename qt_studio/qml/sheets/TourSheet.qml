@@ -467,7 +467,7 @@ Item {
                             model: [
                                 { key: "G", label: "Worlds Gallery" },
                                 { key: "/", label: "Quick Jump & Search" },
-                                { key: "?", label: "All Shortcuts & Hide UI" },
+                                { key: "?", label: "Keyboard Shortcuts (H to Hide UI)" },
                                 { key: "Q", label: "Close Studio (or Esc)" }
                             ]
                             delegate: Rectangle {
@@ -496,7 +496,7 @@ Item {
                                             anchors.centerIn: parent
                                             text: modelData.key
                                             color: "#F6CE91"
-                                            font.family: "JetBrains Mono"
+                                            font.family: "JetBrains Mono, monospace"
                                             font.pixelSize: 12
                                             font.weight: Font.Bold
                                             renderType: Text.NativeRendering

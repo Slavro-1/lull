@@ -61,7 +61,7 @@ Item {
         dampingRatio: 0.90
     }
 
-    readonly property real baseH: Math.min(sceneHeight * 0.72, Math.max(418, sceneHeight * 0.58))
+    readonly property real baseH: Math.min(sceneHeight * 0.72, Math.max(426, sceneHeight * 0.58))
     readonly property real fullH: Math.min(sceneHeight - 86, Math.max(baseH, sceneHeight * 0.82))
     readonly property real targetHeight: baseH + (fullH - baseH) * heightSpring.value
     readonly property real slideOffset: (1.0 - openSpring.value) * (targetHeight + 56)
@@ -396,6 +396,31 @@ Item {
                             cursorShape: Qt.PointingHandCursor
                             onClicked: studio.selectWorld(cardWrap.modelData.id, false)
                             onDoubleClicked: studio.selectWorld(cardWrap.modelData.id, true)
+                        }
+
+                        /* Compute requirement badge when running on OpenGL 3.3-4.2 GPUs */
+                        Rectangle {
+                            visible: !studio.hasCompute && Boolean(cardWrap.modelData.has_compute)
+                            anchors.top: parent.top
+                            anchors.left: parent.left
+                            anchors.topMargin: 8
+                            anchors.leftMargin: 8
+                            implicitWidth: glReqLbl.implicitWidth + 12
+                            implicitHeight: 20
+                            radius: 10
+                            color: Qt.rgba(0.055, 0.068, 0.098, 0.84)
+                            border.width: 1
+                            border.color: Qt.rgba(0.965, 0.808, 0.569, 0.45)
+                            Text {
+                                id: glReqLbl
+                                anchors.centerIn: parent
+                                text: "GL 4.3+"
+                                color: "#F6CE91"
+                                font.family: "JetBrains Mono, monospace"
+                                font.pixelSize: 10
+                                font.weight: Font.Bold
+                                renderType: Text.NativeRendering
+                            }
                         }
 
                         /* Discrete top-right tactile favorite star */

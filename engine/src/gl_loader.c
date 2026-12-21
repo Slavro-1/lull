@@ -47,17 +47,66 @@ PFNGLGETQUERYOBJECTIVPROC            fgl_GetQueryObjectiv = NULL;
 PFNGLGENERATEMIPMAPPROC              fgl_GenerateMipmap = NULL;
 PFNGLTEXSTORAGE2DPROC                fgl_TexStorage2D = NULL;
 
+#include <stdlib.h>
+#include <ctype.h>
+PFNGLBLITFRAMEBUFFERPROC fgl_BlitFramebuffer;
+PFNGLUNIFORMBLOCKBINDINGPROC fgl_UniformBlockBinding;
+PFNGLGETUNIFORMBLOCKINDEXPROC fgl_GetUniformBlockIndex;
+static FunGLCaps caps;
+
+const FunGLCaps *fun_gl_caps(void) { return &caps; }
+
+const char *fun_gpu_tier_name(FunGpuTier tier) {
+    return tier == FUN_GPU_SOFTWARE ? "software" :
+           tier == FUN_GPU_INTEGRATED ? "integrated" : "discrete";
+}
+
+FunGpuTier fun_gpu_classify(const char *renderer, const char *vendor) {
+    const char *force = getenv("LULL_GPU_TIER");
+    for (int i = 0; force && i <= FUN_GPU_SOFTWARE; ++i)
+        if (!strcmp(force, fun_gpu_tier_name(i))) return i;
+    char name[320];
+    snprintf(name, sizeof name, "%s %s", renderer, vendor);
+    for (char *c = name; *c; c++) *c = (char)tolower((unsigned char)*c);
+    const char *soft[] = {"llvmpipe","softpipe","swrast","lavapipe","swiftshader","basic render",NULL};
+    for (int i = 0; soft[i]; ++i) if (strstr(name, soft[i])) return FUN_GPU_SOFTWARE;
+    if (strstr(name,"rx ") || strstr(name,"pro ") || strstr(name,"vega 56") ||
+        strstr(name,"vega 64") || strstr(name,"arc a") || strstr(name,"arc b") ||
+        strstr(name,"arc(tm) a") || strstr(name,"arc(tm) b") || strstr(name,"nvidia"))
+        return FUN_GPU_DISCRETE;
+    const char *integrated[] = {"intel","iris","uhd graphics","hd graphics","radeon graphics",
+        "renoir","cezanne","barcelo","rembrandt","phoenix","hawk point","strix","vangogh",
+        "v3d","vc4","panfrost","freedreno","mali","adreno","apple","svga3d","virgl",NULL};
+    for (int i = 0; integrated[i]; ++i) if (strstr(name, integrated[i])) return FUN_GPU_INTEGRATED;
+    return FUN_GPU_DISCRETE;
+}
+
+#define OPTIONAL(fn) do { void *sym = loader("gl" #fn); memcpy(&fgl_##fn, &sym, sizeof sym); } while (0)
 #define LOAD_GL(fn) do { \
     void *sym_ = loader("gl" #fn); \
     if (!sym_) { \
-        fprintf(stderr, "lull-stage: missing OpenGL 4.6 symbol gl%s\n", #fn); \
+        fprintf(stderr, "lull-stage: missing OpenGL symbol gl%s\n", #fn); \
         return false; \
     } \
     memcpy(&fgl_##fn, &sym_, sizeof(sym_)); \
 } while (0)
 
 bool fun_gl_load(FunGLProcFn loader) {
-    if (!loader) return false;
+    caps = (FunGLCaps){0};
+    if (!loader || !glGetString(GL_VERSION)) return false;
+    glGetIntegerv(GL_MAJOR_VERSION, &caps.major);
+    glGetIntegerv(GL_MINOR_VERSION, &caps.minor);
+    int v = caps.major * 10 + caps.minor;
+    if (v < 33) return false;
+    snprintf(caps.renderer, sizeof caps.renderer, "%s", glGetString(GL_RENDERER));
+    snprintf(caps.vendor, sizeof caps.vendor, "%s", glGetString(GL_VENDOR));
+    snprintf(caps.version, sizeof caps.version, "%s", glGetString(GL_VERSION));
+    caps.gpu_tier = fun_gpu_classify(caps.renderer, caps.vendor);
+    caps.glsl_version = v >= 46 ? 460 : v >= 45 ? 450 : v >= 43 ? 430 : v >= 42 ? 420 : 330;
+    caps.has_binding_layout = v >= 42;
+    LOAD_GL(UniformBlockBinding);
+    LOAD_GL(GetUniformBlockIndex);
+    LOAD_GL(BlitFramebuffer);
     LOAD_GL(GenVertexArrays);
     LOAD_GL(BindVertexArray);
     LOAD_GL(DeleteVertexArrays);
@@ -91,16 +140,49 @@ bool fun_gl_load(FunGLProcFn loader) {
     LOAD_GL(CheckFramebufferStatus);
     LOAD_GL(DeleteFramebuffers);
     LOAD_GL(ActiveTexture);
-    LOAD_GL(BindImageTexture);
-    LOAD_GL(DispatchCompute);
-    LOAD_GL(MemoryBarrier);
-    LOAD_GL(GenQueries);
-    LOAD_GL(DeleteQueries);
-    LOAD_GL(BeginQuery);
-    LOAD_GL(EndQuery);
-    LOAD_GL(GetQueryObjectui64v);
-    LOAD_GL(GetQueryObjectiv);
+    OPTIONAL(BindImageTexture);
+    OPTIONAL(DispatchCompute);
+    OPTIONAL(MemoryBarrier);
+    OPTIONAL(GenQueries);
+    OPTIONAL(DeleteQueries);
+    OPTIONAL(BeginQuery);
+    OPTIONAL(EndQuery);
+    OPTIONAL(GetQueryObjectui64v);
+    OPTIONAL(GetQueryObjectiv);
     LOAD_GL(GenerateMipmap);
-    LOAD_GL(TexStorage2D);
+    OPTIONAL(TexStorage2D);
+    caps.has_compute = v >= 43 && fgl_DispatchCompute && fgl_BindImageTexture && fgl_MemoryBarrier;
+    caps.has_tex_storage = v >= 42 && fgl_TexStorage2D;
+    caps.has_timer_query = fgl_GenQueries && fgl_DeleteQueries && fgl_BeginQuery &&
+        fgl_EndQuery && fgl_GetQueryObjectui64v && fgl_GetQueryObjectiv;
     return true;
+}
+
+void fun_gl_tex_storage_2d(GLenum target, GLenum fmt, GLsizei w, GLsizei h) {
+    if (caps.has_tex_storage) fgl_TexStorage2D(target, 1, fmt, w, h);
+    else glTexImage2D(target, 0, fmt, w, h, 0, GL_RGBA,
+                      fmt == GL_RGBA16F ? GL_HALF_FLOAT : GL_UNSIGNED_BYTE, NULL);
+}
+
+void fun_gl_blit_fbo(GLuint src, GLuint dst, GLint x, GLint y, GLint x1, GLint y1,
+                     GLint dx, GLint dy, GLint dx1, GLint dy1, GLenum filter) {
+    GLint read, draw;
+    glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &read);
+    glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &draw);
+    fgl_BindFramebuffer(GL_READ_FRAMEBUFFER, src);
+    fgl_BindFramebuffer(GL_DRAW_FRAMEBUFFER, dst);
+    fgl_BlitFramebuffer(x,y,x1,y1,dx,dy,dx1,dy1,GL_COLOR_BUFFER_BIT,filter);
+    fgl_BindFramebuffer(GL_READ_FRAMEBUFFER, read);
+    fgl_BindFramebuffer(GL_DRAW_FRAMEBUFFER, draw);
+}
+
+void fun_gl_blit_fbo_cover(GLuint src, int w, int h, GLuint dst, int dw, int dh) {
+    if (w <= 0 || h <= 0 || dw <= 0 || dh <= 0) return;
+    int cw = w, ch = h;
+    if ((double)w * dh > (double)h * dw) cw = (int)((double)h * dw / dh + .5);
+    else ch = (int)((double)w * dh / dw + .5);
+    if (!cw) cw = 1;
+    if (!ch) ch = 1;
+    int x = (w - cw)/2, y = (h - ch)/2;
+    fun_gl_blit_fbo(src, dst, x, y, x+cw, y+ch, 0, 0, dw, dh, GL_LINEAR);
 }

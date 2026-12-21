@@ -1,21 +1,40 @@
-MIT License
+Lull v1.1.0 and later — License Notice
+Copyright © 2026 Slavro-1
 
-Copyright (c) 2026 Slavro-1
+Source Code — GPL-3.0-or-later
 
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
+Lull's software source code and binaries are licensed under the GNU General
+Public License, version 3 or any later version. This covers the engine and
+UI shaders, QML, Python app and CLI, idle watcher and tray, build scripts,
+installer, packaging scripts, tests, and everything in worlds/_calibration/.
+The procedural audio synthesis code in engine/src/audio.c is part of the
+GPL-licensed engine and compiles into the GPL-licensed binaries. The world
+assets and third-party and metadata files identified below have separate terms.
+See LICENSES/GPL-3.0-or-later.txt.
 
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
+Original Worlds, Visual Art, and Audio Assets — CC-BY-NC-SA-4.0
 
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
+Lull's 24 original worlds are licensed under Creative Commons
+Attribution-NonCommercial-ShareAlike 4.0 International. This covers their world
+manifests, shaders, procedural plate artwork scripts, and generated artwork
+plates. The world license excludes worlds/_calibration/ and
+worlds/observatory/bright.csv. CC-BY-NC-SA-4.0 also covers Lull's visual
+artwork and icons in assets/ and original soundscape recordings and audio
+assets, including any in assets/audio/. See LICENSES/CC-BY-NC-SA-4.0.txt.
+
+Third-Party and Metadata Notices
+
+- engine/protocols/wlr-layer-shell-unstable-v1.xml is Copyright © 2017 Drew
+  DeVault and licensed under HPND-sell-variant, which is GPLv3-compatible.
+  See LICENSES/HPND-sell-variant.txt for the full notice.
+- worlds/observatory/bright.csv contains factual astronomical star positions
+  and magnitudes derived from the ESA Hipparcos catalogue. CC0-1.0 applies
+  solely to any rights Slavro-1 holds in the selection and formatting of the
+  subset. Rights in the source catalogue remain with their respective holders.
+- packaging/io.github.slavro_1.lull.metainfo.xml is dedicated under CC0-1.0.
+  See LICENSES/CC0-1.0.txt for the full text.
+
+Historical Release
+
+Lull v1.0.0 remains permanently available under its original MIT license.
+This split-license notice applies to Lull v1.1.0 and later.

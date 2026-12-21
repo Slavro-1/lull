@@ -88,30 +88,45 @@ Item {
                 spacing: 4
 
                 readonly property var st: studio.engineStatus || ({})
+                readonly property string thermalSummary: {
+                    var parts = []
+                    var t = Number(st.gpu_temp_c || 0)
+                    var w = Number(st.gpu_power_w || 0)
+                    var rpm = Number(st.fan_rpm || 0)
+                    if (t > 0) parts.push(Math.round(t) + "°C")
+                    if (w > 0) parts.push(Math.round(w) + " W")
+                    if (rpm > 0) parts.push(Math.round(rpm) + " RPM")
+                    return parts.join(" · ")
+                }
                 Text {
                     text: "GL:    " + String(telCol.st.gl_version || "initializing…")
-                    color: "#FFFBF2"; font.family: "JetBrains Mono"; font.pixelSize: 11
+                    color: "#FFFBF2"; font.family: "JetBrains Mono, monospace"; font.pixelSize: 11
+                    elide: Text.ElideRight; width: parent.width; renderType: Text.NativeRendering
+                }
+                Text {
+                    text: "Tier:  " + studio.gpuTier + " · scale " + Math.round(studio.dynamicScale * 100) + "%" + (studio.hasCompute ? " · compute" : " · frag-only")
+                    color: "#D5D7DF"; font.family: "JetBrains Mono, monospace"; font.pixelSize: 11
                     elide: Text.ElideRight; width: parent.width; renderType: Text.NativeRendering
                 }
                 Text {
                     text: "UI:    " + springClock.presentFps.toFixed(1) + " Hz (p50 " + springClock.p50Ms.toFixed(2) + " / p95 " + springClock.p95Ms.toFixed(2) + " ms)"
-                    color: "#F6CE91"; font.family: "JetBrains Mono"; font.pixelSize: 11
+                    color: "#F6CE91"; font.family: "JetBrains Mono, monospace"; font.pixelSize: 11
                     elide: Text.ElideRight; width: parent.width; renderType: Text.NativeRendering
                 }
                 Text {
                     text: "GPU:   " + Number(telCol.st.gpu_ms || 0).toFixed(2) + " ms · Sim " + Number(telCol.st.sim_ms || 0).toFixed(2) + " · Main " + Number(telCol.st.main_ms || 0).toFixed(2)
-                    color: "#D5D7DF"; font.family: "JetBrains Mono"; font.pixelSize: 11
+                    color: "#D5D7DF"; font.family: "JetBrains Mono, monospace"; font.pixelSize: 11
                     elide: Text.ElideRight; width: parent.width; renderType: Text.NativeRendering
                 }
                 Text {
                     text: "Post:  Bloom " + Number(telCol.st.bloom_ms || 0).toFixed(2) + " ms · Comp " + Number(telCol.st.comp_ms || 0).toFixed(2) + " ms"
-                    color: "#D5D7DF"; font.family: "JetBrains Mono"; font.pixelSize: 11
+                    color: "#D5D7DF"; font.family: "JetBrains Mono, monospace"; font.pixelSize: 11
                     elide: Text.ElideRight; width: parent.width; renderType: Text.NativeRendering
                 }
                 Text {
-                    visible: Number(telCol.st.gpu_temp_c || 0) > 0 || Number(telCol.st.gpu_power_w || 0) > 0
-                    text: "Therm: " + Math.round(Number(telCol.st.gpu_temp_c || 0)) + "°C · " + Math.round(Number(telCol.st.gpu_power_w || 0)) + " W · " + Math.round(Number(telCol.st.fan_rpm || 0)) + " RPM"
-                    color: "#D5D7DF"; font.family: "JetBrains Mono"; font.pixelSize: 11
+                    visible: telCol.thermalSummary.length > 0
+                    text: "Therm: " + telCol.thermalSummary
+                    color: "#D5D7DF"; font.family: "JetBrains Mono, monospace"; font.pixelSize: 11
                     elide: Text.ElideRight; width: parent.width; renderType: Text.NativeRendering
                 }
             }

@@ -19,6 +19,13 @@ class StudioController : public QObject {
     Q_OBJECT
     Q_PROPERTY(QVariantMap settings READ settings NOTIFY settingsChanged)
     Q_PROPERTY(QVariantMap desktopState READ desktopState NOTIFY desktopStateChanged)
+    Q_PROPERTY(bool glReady READ glReady NOTIFY engineStatusChanged)
+    Q_PROPERTY(QString glError READ glError NOTIFY engineStatusChanged)
+    Q_PROPERTY(QString gpuTier READ gpuTier NOTIFY engineStatusChanged)
+    Q_PROPERTY(bool hasCompute READ hasCompute NOTIFY engineStatusChanged)
+    Q_PROPERTY(double dynamicScale READ dynamicScale NOTIFY engineStatusChanged)
+    Q_PROPERTY(int displayRefreshHz READ displayRefreshHz NOTIFY displayRefreshHzChanged)
+    Q_PROPERTY(bool effectiveReducedTransparency READ effectiveReducedTransparency NOTIFY effectiveReducedTransparencyChanged)
     Q_PROPERTY(QVariantMap engineStatus READ engineStatus NOTIFY engineStatusChanged)
     Q_PROPERTY(QVariantList catalog READ catalog NOTIFY catalogChanged)
 
@@ -95,6 +102,15 @@ public:
 
     QVariantMap settings() const { return m_settings; }
     QVariantMap desktopState() const { return m_desktop; }
+    bool glReady() const { return m_engineStatus.value("gl_ready", false).toBool(); }
+    QString glError() const { return m_engineStatus.value("last_error", QString()).toString(); }
+    QString gpuTier() const { return m_engineStatus.value("gpu_tier", QStringLiteral("discrete")).toString(); }
+    bool hasCompute() const { return m_engineStatus.value("has_compute", true).toBool(); }
+    double dynamicScale() const { return m_engineStatus.value("dynamic_scale", 1.0).toDouble(); }
+    int displayRefreshHz() const;
+    bool effectiveReducedTransparency() const {
+        return m_settings.value("reduced_transparency").toBool() || gpuTier() == "software";
+    }
     QVariantMap engineStatus() const { return m_engineStatus; }
     QVariantList catalog() const { return m_catalog; }
 
@@ -212,6 +228,8 @@ signals:
     void settingsChanged();
     void desktopStateChanged();
     void engineStatusChanged();
+    void displayRefreshHzChanged();
+    void effectiveReducedTransparencyChanged();
     void catalogChanged();
     void activeWorldChanged();
     void activeSheetChanged();
@@ -243,6 +261,7 @@ private:
     void handleBridgeResponse(const QJsonObject &resp);
     void startIpcServer();
     QJsonObject handleIpcCommand(const QString &cmd);
+    QStringList supportedWorldIds() const;
     QStringList playlistWorldIds() const;
     void maybeClick();
     void showToast(const QString &msg, int ms = 2600);
@@ -268,6 +287,8 @@ private:
     QVariantMap m_settings;
     QVariantMap m_worldParams; /* worldId -> QVariantMap(paramName -> double) */
     QVariantMap m_desktop;
+    void updatePacing();
+    QString m_lastWorldError;
     QVariantMap m_engineStatus;
     QVariantList m_catalog;
 

@@ -5,4 +5,4 @@ contact_links:
     about: Report a security vulnerability privately
   - name: World & Shader Contract
     url: https://github.com/Slavro-1/lull/blob/main/docs/WORLD_CONTRACT.md
-    about: Documentation for creating or remixing OpenGL 4.6 worlds
+    about: Documentation for creating or remixing OpenGL 4.3+ / 3.3 worlds

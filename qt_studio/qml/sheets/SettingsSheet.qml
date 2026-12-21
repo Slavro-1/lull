@@ -350,7 +350,18 @@ Item {
                                         Layout.fillWidth: true
                                         spacing: 2
                                         Text { text: "World frame pacing"; color: "#FFFBF2"; font.pixelSize: 14; font.weight: Font.Medium; renderType: Text.NativeRendering }
-                                        Text { text: "UI glass & springs stay 144 Hz regardless of world pacing"; color: Qt.rgba(0.84, 0.85, 0.88, 0.68); font.pixelSize: 12; renderType: Text.NativeRendering }
+                                        Text {
+                                            text: studio.gpuTier === "software"
+                                                ? "Software renderer active · Power-saving scale & lighter glass enabled"
+                                                : (studio.gpuTier === "integrated"
+                                                    ? "Integrated GPU · Adaptive scale keeps motion smooth at " + studio.displayRefreshHz + " Hz"
+                                                    : "UI glass & springs stay at native " + studio.displayRefreshHz + " Hz regardless of world pacing")
+                                            color: Qt.rgba(0.84, 0.85, 0.88, 0.68)
+                                            font.pixelSize: 12
+                                            wrapMode: Text.WordWrap
+                                            width: parent.width
+                                            renderType: Text.NativeRendering
+                                        }
                                     }
                                     GlassSegmentControl {
                                         implicitWidth: 256

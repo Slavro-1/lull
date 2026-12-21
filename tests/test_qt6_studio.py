@@ -272,9 +272,13 @@ class TestQt6Studio(unittest.TestCase):
                 r_quit = call({'id': 6, 'op': 'quit'})
                 self.assertTrue(r_quit['ok'])
             finally:
-                proc.stdin.close()
-                rc = proc.wait(timeout=5)
-                self.assertEqual(rc, 0)
+                try:
+                    _, stderr = proc.communicate(timeout=5)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                    proc.communicate()
+                    raise
+                self.assertEqual(proc.returncode, 0, stderr)
 
     def test_new_comfort_settings_persist_in_config_store(self) -> None:
         with tempfile.TemporaryDirectory() as td:

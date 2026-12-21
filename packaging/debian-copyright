@@ -1,0 +1,76 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: Lull
+Source: https://github.com/Slavro-1/lull
+
+Files: .github/* .gitignore CONTRIBUTING.md LICENSE README.md SECURITY.md
+ VERSION REUSE.toml docs/* engine/* install.sh installer/* lull lull-config
+ lull-idle lull-tray lull_app/* packaging/* qt_studio/* tests/* uninstall.sh
+Copyright: 2026 Slavro-1
+License: GPL-3.0-or-later
+
+Files: assets/* worlds/*
+Copyright: 2026 Slavro-1
+License: CC-BY-NC-SA-4.0
+
+Files: worlds/_calibration/*
+Copyright: 2026 Slavro-1
+License: GPL-3.0-or-later
+
+Files: packaging/io.github.slavro_1.lull.metainfo.xml
+Copyright: 2026 Slavro-1
+License: CC0-1.0
+
+Files: worlds/observatory/bright.csv
+Copyright: 2026 Slavro-1
+License: CC0-1.0
+Comment: Factual star positions and magnitudes from the ESA Hipparcos
+ catalogue. CC0 applies only to any rights Slavro-1 holds in the selection
+ and formatting of this subset.
+
+Files: engine/protocols/wlr-layer-shell-unstable-v1.xml
+Copyright: 2017 Drew DeVault
+License: HPND-sell-variant
+
+License: GPL-3.0-or-later
+ This software is licensed under the GNU General Public License, version 3
+ or any later version. On Debian systems, the complete text of version 3 is
+ available in /usr/share/common-licenses/GPL-3.
+
+License: CC-BY-NC-SA-4.0
+ The Creative Commons Attribution-NonCommercial-ShareAlike 4.0 International
+ license permits sharing and adaptation for noncommercial purposes. Give
+ appropriate credit, link to the license, and identify changes. Distribute
+ adaptations under the same license or a compatible license as permitted by
+ its terms. Additional legal or technological restrictions are prohibited.
+ .
+ The complete legal text is in /usr/share/licenses/lull/CC-BY-NC-SA-4.0.txt
+ and at https://creativecommons.org/licenses/by-nc-sa/4.0/legalcode.
+
+License: CC0-1.0
+ The CC0 1.0 Universal Public Domain Dedication waives rights held by the
+ affirmer to the extent permitted by law and provides a fallback license.
+ On Debian systems, the full text is in /usr/share/common-licenses/CC0-1.0.
+
+License: HPND-sell-variant
+ Copyright © 2017 Drew DeVault
+ .
+ Permission to use, copy, modify, distribute, and sell this
+ software and its documentation for any purpose is hereby granted
+ without fee, provided that the above copyright notice appear in
+ all copies and that both that copyright notice and this permission
+ notice appear in supporting documentation, and that the name of
+ the copyright holders not be used in advertising or publicity
+ pertaining to distribution of the software without specific,
+ written prior permission.  The copyright holders make no
+ representations about the suitability of this software for any
+ purpose.  It is provided "as is" without express or implied
+ warranty.
+ .
+ THE COPYRIGHT HOLDERS DISCLAIM ALL WARRANTIES WITH REGARD TO THIS
+ SOFTWARE, INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND
+ FITNESS, IN NO EVENT SHALL THE COPYRIGHT HOLDERS BE LIABLE FOR ANY
+ SPECIAL, INDIRECT OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+ WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN
+ AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION,
+ ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF
+ THIS SOFTWARE.

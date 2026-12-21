@@ -819,8 +819,7 @@ void fun_hud_render(FunHUD *hud, FunPipeline *pipe, FunWorldCatalog *cat, int cu
     float panel_y = roundf(show_lab ? (H - panel_h)/2 : fmaxf(margin_y, H - panel_h - 104*s));
 
     if (pipe->headless_mode && hud->last_frame == pipe->frame_index) {
-        glBlitNamedFramebuffer(pipe->ldr_fbo, pipe->output_fbo, 0, 0, W, H, 0, 0, W, H, GL_COLOR_BUFFER_BIT,
-                               GL_NEAREST);
+        fun_gl_blit_fbo(pipe->ldr_fbo, pipe->output_fbo, 0, 0, W, H, 0, 0, W, H, GL_NEAREST);
     }
     hud->last_frame = pipe->frame_index;
 

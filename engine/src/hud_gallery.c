@@ -204,17 +204,23 @@ void hud_build_palette_matches(FunHUD *hud, const FunWorldCatalog *cat) {
    artwork. Downsample and flip on the GPU without reading the scene back. */
 GLuint hud_live_preview(FunHUD *hud, FunPipeline *pipe) {
     if (!hud->preview_tex) {
-        glCreateTextures(GL_TEXTURE_2D, 1, &hud->preview_tex);
-        glTextureStorage2D(hud->preview_tex, 1, GL_RGBA8, 960, 540);
-        glTextureParameteri(hud->preview_tex, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-        glCreateFramebuffers(1, &hud->preview_fbo);
-        glNamedFramebufferTexture(hud->preview_fbo, GL_COLOR_ATTACHMENT0, hud->preview_tex, 0);
+        GLint tex, draw;
+        glGetIntegerv(GL_TEXTURE_BINDING_2D, &tex);
+        glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &draw);
+        glGenTextures(1, &hud->preview_tex);
+        glBindTexture(GL_TEXTURE_2D, hud->preview_tex);
+        fun_gl_tex_storage_2d(GL_TEXTURE_2D, GL_RGBA8, 960, 540);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glBindTexture(GL_TEXTURE_2D, tex);
+        fgl_GenFramebuffers(1, &hud->preview_fbo);
+        fgl_BindFramebuffer(GL_DRAW_FRAMEBUFFER, hud->preview_fbo);
+        fgl_FramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, hud->preview_tex, 0);
+        fgl_BindFramebuffer(GL_DRAW_FRAMEBUFFER, draw);
     }
     int w = pipe->width, h = pipe->height;
     int dx = (int)fmaxf(0, (w - h * 16.f / 9) / 2), dy = (int)fmaxf(0, (h - w * 9.f / 16) / 2);
     glDisable(GL_SCISSOR_TEST);
-    glBlitNamedFramebuffer(pipe->ldr_fbo, hud->preview_fbo, dx, h - dy, w - dx, dy, 0, 0, 960, 540,
-                           GL_COLOR_BUFFER_BIT, GL_LINEAR);
+    fun_gl_blit_fbo(pipe->ldr_fbo, hud->preview_fbo, dx, h - dy, w - dx, dy, 0, 0, 960, 540, GL_LINEAR);
     glEnable(GL_SCISSOR_TEST);
     return hud->preview_tex;
 }

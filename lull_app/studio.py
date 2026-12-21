@@ -409,6 +409,22 @@ def _art_accent(path):
 _NVML_STATE = [None]  # None=uninit, False=unavailable, (lib, handle)=ready
 
 
+def _drm_telemetry(root: Path) -> dict:
+    def reading(path, divisor):
+        try:
+            return max(0, int(path.read_text().strip())) / divisor
+        except (OSError, ValueError):
+            return 0.0
+
+    for hwmon in sorted(root.glob('card[0-9]*/device/hwmon/hwmon*')):
+        temp = reading(hwmon / 'temp1_input', 1000)
+        power = (reading(hwmon / 'power1_average', 1_000_000)
+                 or reading(hwmon / 'power1_input', 1_000_000))
+        if temp or power:
+            return dict(gpu_temp_c=round(temp, 1), gpu_power_w=round(power, 1))
+    return dict(gpu_temp_c=0.0, gpu_power_w=0.0)
+
+
 def _gpu_telemetry():
     """Read live NVIDIA GPU temperature (C) and wattage (W) via direct NVML (zero fork overhead)."""
     if _NVML_STATE[0] is None:
@@ -433,10 +449,12 @@ def _gpu_telemetry():
             mw = ctypes.c_uint(0)
             t_ok = (lib.nvmlDeviceGetTemperature(handle, 0, ctypes.byref(temp)) == 0)
             p_ok = (lib.nvmlDeviceGetPowerUsage(handle, ctypes.byref(mw)) == 0)
-            return dict(
+            metrics = dict(
                 gpu_temp_c=round(float(temp.value), 1) if t_ok else 0.0,
                 gpu_power_w=round(float(mw.value) / 1000.0, 1) if p_ok else 0.0,
             )
+            if any(metrics.values()):
+                return metrics
         except Exception:
             pass
 
@@ -448,9 +466,11 @@ def _gpu_telemetry():
         parts = [p.strip() for p in raw.split(',')]
         temp = float(parts[0]) if len(parts) >= 1 and parts[0] not in ('', 'N/A', '[N/A]') else 0.0
         watts = float(parts[1]) if len(parts) >= 2 and parts[1] not in ('', 'N/A', '[N/A]') else 0.0
-        return dict(gpu_temp_c=round(temp, 1), gpu_power_w=round(watts, 1))
+        if temp or watts:
+            return dict(gpu_temp_c=round(temp, 1), gpu_power_w=round(watts, 1))
     except Exception:
-        return dict(gpu_temp_c=0.0, gpu_power_w=0.0)
+        pass
+    return _drm_telemetry(Path('/sys/class/drm'))
 
 
 def _idle_telemetry():

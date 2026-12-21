@@ -5,8 +5,10 @@ from contextlib import redirect_stderr, redirect_stdout
 import io
 import json
 from pathlib import Path
+import shutil
 import subprocess
 import tempfile
+import tomllib
 import unittest
 from unittest.mock import patch
 from xml.etree import ElementTree
@@ -21,22 +23,60 @@ class TestWave3Release(unittest.TestCase):
     def test_canonical_version_file_and_module(self):
         ver_file = ROOT / 'VERSION'
         self.assertTrue(ver_file.is_file())
-        self.assertEqual(ver_file.read_text(encoding='utf-8').strip(), '1.0.0')
-        self.assertEqual(version.VERSION, '1.0.0')
+        self.assertEqual(ver_file.read_text(encoding='utf-8').strip(), '1.1.0')
+        self.assertEqual(version.VERSION, '1.1.0')
+        self.assertEqual(version._FALLBACK_VERSION, '1.1.0')
 
     def test_linux_package_identity(self):
         packaging = ROOT / 'packaging'
-        self.assertIn('Package: lull', (packaging / 'build-deb.sh').read_text().splitlines())
+        deb = (packaging / 'build-deb.sh').read_text()
+        self.assertIn('Package: lull', deb.splitlines())
+        self.assertIn('qt6-wayland', deb)
+        self.assertIn('qt6-wayland', (packaging / 'build-tarball.sh').read_text())
         arch = (packaging / 'arch/PKGBUILD').read_text().splitlines()
         self.assertIn('pkgname=lull', arch)
         self.assertIn(f'pkgver={version.VERSION}', arch)
+        self.assertIn("license=('GPL-3.0-or-later' 'CC-BY-NC-SA-4.0' 'HPND-sell-variant')", arch)
+        self.assertIn("  'qt6-wayland'", arch)
         fedora = (packaging / 'fedora/lull.spec').read_text()
         self.assertRegex(fedora, r'(?m)^Name:[ \t]+lull$')
-        self.assertRegex(fedora, r'(?m)^Version:[ \t]+1\.0\.0$')
+        self.assertRegex(fedora, r'(?m)^Version:[ \t]+1\.1\.0$')
+        self.assertRegex(fedora, r'(?m)^Requires:[ \t]+qt6-qtwayland$')
+        self.assertRegex(
+            fedora, r'(?m)^License:[ \t]+GPL-3\.0-or-later AND CC-BY-NC-SA-4\.0 AND HPND-sell-variant$',
+        )
         app_id = 'io.github.slavro_1.lull'
         appstream = ElementTree.parse(packaging / f'{app_id}.metainfo.xml')
         self.assertEqual(appstream.findtext('id'), app_id)
         self.assertEqual(appstream.findtext('launchable'), 'lull.desktop')
+        self.assertEqual(appstream.findtext('metadata_license'), 'CC0-1.0')
+        self.assertEqual(appstream.findtext('project_license'), 'GPL-3.0-or-later AND CC-BY-NC-SA-4.0')
+        self.assertEqual(appstream.find('releases/release').attrib['version'], version.VERSION)
+
+    def test_release_license_notices(self):
+        licenses = ('GPL-3.0-or-later', 'CC-BY-NC-SA-4.0', 'HPND-sell-variant', 'CC0-1.0')
+        notice = (ROOT / 'LICENSE').read_text(encoding='utf-8')
+        reuse = tomllib.loads((ROOT / 'REUSE.toml').read_text(encoding='utf-8'))
+        debian = (ROOT / 'packaging/debian-copyright').read_text(encoding='utf-8')
+        self.assertEqual(reuse['version'], 1)
+        self.assertTrue(debian.startswith(
+            'Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/\n',
+        ))
+        for license_id in licenses:
+            with self.subTest(license=license_id):
+                license_path = f'LICENSES/{license_id}.txt'
+                self.assertTrue((ROOT / license_path).read_text(encoding='utf-8').strip())
+                self.assertIn(license_path, notice)
+                self.assertIn(license_id, {a['SPDX-License-Identifier'] for a in reuse['annotations']})
+                self.assertIn(f'License: {license_id}\n', debian)
+
+    @unittest.skipUnless(shutil.which('appstreamcli'), 'appstreamcli is unavailable')
+    def test_appstream_validation(self):
+        metainfo = ROOT / 'packaging/io.github.slavro_1.lull.metainfo.xml'
+        proc = subprocess.run(
+            ['appstreamcli', 'validate', '--no-net', str(metainfo)], capture_output=True, text=True,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
 
     def test_lull_cli_help_and_version(self):
         for flag in ('-h', '--help'):

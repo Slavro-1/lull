@@ -170,32 +170,35 @@ check_dependencies() {
 }
 
 check_native_engine_dependencies() {
-  local python=$1 distro=$2 manager
+  local python=$1 distro=$2 manager qt_wayland_package
   shift 2
   local -a admin=("$@") install_command=() engine_packages=()
   manager=$(installer_package_manager "$distro")
   case "$manager" in
     apt)
       install_command=("${admin[@]}" apt install)
-      engine_packages=(build-essential pkg-config libsdl2-dev libgl-dev libegl-dev libgbm-dev libcairo2-dev libpango1.0-dev libpulse-dev libx11-dev libxext-dev libxrandr-dev libwayland-dev wayland-protocols libjson-glib-dev zlib1g-dev qt6-base-dev libqt6opengl6-dev qt6-declarative-dev qt6-shader-baker qml6-module-qtquick qml6-module-qtquick-layouts qml6-module-qtqml-workerscript)
+      qt_wayland_package=qt6-wayland
+      engine_packages=(build-essential pkg-config libsdl2-dev libgl-dev libegl-dev libgbm-dev libcairo2-dev libpango1.0-dev libpulse-dev libx11-dev libxext-dev libxrandr-dev libwayland-dev wayland-protocols libjson-glib-dev zlib1g-dev qt6-base-dev libqt6opengl6-dev qt6-declarative-dev qt6-shader-baker "$qt_wayland_package" qml6-module-qtquick qml6-module-qtquick-layouts qml6-module-qtqml-workerscript)
       ;;
     dnf)
       install_command=("${admin[@]}" dnf install)
-      engine_packages=(gcc make pkgconf-pkg-config SDL2-devel mesa-libGL-devel mesa-libEGL-devel mesa-libgbm-devel cairo-devel pango-devel pulseaudio-libs-devel libX11-devel libXext-devel libXrandr-devel wayland-devel wayland-protocols-devel json-glib-devel zlib-devel gcc-c++ qt6-qtbase-devel qt6-qtdeclarative-devel qt6-qtshadertools-devel)
+      qt_wayland_package=qt6-qtwayland
+      engine_packages=(gcc make pkgconf-pkg-config SDL2-devel mesa-libGL-devel mesa-libEGL-devel mesa-libgbm-devel cairo-devel pango-devel pulseaudio-libs-devel libX11-devel libXext-devel libXrandr-devel wayland-devel wayland-protocols-devel json-glib-devel zlib-devel gcc-c++ qt6-qtbase-devel qt6-qtdeclarative-devel qt6-qtshadertools-devel "$qt_wayland_package")
       ;;
     pacman)
       install_command=("${admin[@]}" pacman -S --needed)
-      engine_packages=(base-devel pkgconf sdl2 mesa cairo pango libpulse libx11 libxext libxrandr wayland wayland-protocols json-glib zlib qt6-base qt6-declarative qt6-shadertools)
+      qt_wayland_package=qt6-wayland
+      engine_packages=(base-devel pkgconf sdl2 mesa cairo pango libpulse libx11 libxext libxrandr wayland wayland-protocols json-glib zlib qt6-base qt6-declarative qt6-shadertools "$qt_wayland_package")
       ;;
   esac
 
   local engine_state=missing
   if installer_engine_build_ready; then engine_state=present; fi
-  printf '  Required     Native OpenGL 4.6 / Wayland / Qt 6 build toolchain: %s\n' "$engine_state"
+  printf '  Required     Native OpenGL 4.3+ / Wayland / Qt 6 build toolchain: %s\n' "$engine_state"
 
   if [[ "$engine_state" != present ]]; then
     if [[ "$manager" != unsupported ]] && command -v "$manager" >/dev/null; then
-      offer_packages 'Install native OpenGL 4.6 / Wayland / Qt 6 build dependencies.' \
+      offer_packages 'Install native OpenGL 4.3+ / Wayland / Qt 6 build dependencies.' \
         "${install_command[@]}" "${engine_packages[@]}" || true
     else
       printf 'Install C and C++20 compilers, Qt 6 moc and qsb, make, pkg-config, wayland-scanner, and development headers for: %s\n' "${ENGINE_PKGCONFIG_MODS[*]}" >&2
@@ -203,6 +206,20 @@ check_native_engine_dependencies() {
     if ! installer_engine_build_ready; then
       printf 'Native OpenGL engine build dependencies are still missing. Install them or use a prebuilt release (.deb / .tar.xz).\n' >&2
       return 1
+    fi
+  fi
+
+  if [[ "${XDG_SESSION_TYPE:-}" == wayland || -n "${WAYLAND_DISPLAY:-}" ]]; then
+    local qt_libdir qt_platform_dir
+    qt_libdir=$(pkg-config --variable=libdir Qt6Gui)
+    qt_platform_dir="$qt_libdir/qt6/plugins/platforms"
+    if [[ ! -f "$qt_platform_dir/libqwayland.so" && ! -f "$qt_platform_dir/libqwayland-generic.so" ]]; then
+      if [[ "$manager" != unsupported ]] && command -v "$manager" >/dev/null; then
+        offer_packages 'Install the Qt 6 Wayland platform plugin for Lull Studio (recommended).' \
+          "${install_command[@]}" "$qt_wayland_package" || true
+      else
+        printf 'Install the Qt 6 Wayland platform plugin to run Lull Studio on Wayland.\n'
+      fi
     fi
   fi
 }

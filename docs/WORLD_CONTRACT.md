@@ -1,9 +1,10 @@
 # Lull World & Shader Contract
 
-Canonical specification for OpenGL 4.6 worlds under `worlds/<id>/`.
+Canonical specification for OpenGL 4.3+ worlds under `worlds/<id>/` (with automatic OpenGL 3.3 Core compatibility for fragment-only worlds).
 
-## Shader Environment (`GLSL 4.60 core`)
-- The engine auto-prepends `#version 460 core` and `engine/shaders/common.glsl` to every `.frag` / `.comp` file; **do not** declare `#version` or re-declare `FunGlobals` or shared samplers.
+## Shader Environment (`GLSL 4.30 core` / `3.30 core` fallback)
+- The engine auto-prepends the active `#version` (`430 core` on OpenGL 4.3+, `420 core` on OpenGL 4.2, or `330 core` on OpenGL 3.3–4.1 with automatic uniform/UBO bindings) and `engine/shaders/common.glsl` to every `.frag` / `.comp` file; **do not** declare `#version` or re-declare `FunGlobals` or shared samplers.
+- Fragment-only worlds should stick to standard GLSL 3.30+ constructs so they run cleanly on older laptops via the OpenGL 3.3 fallback; compute passes (`compute_agents` / `compute_image`) target GLSL 4.30 core.
 - Fragment shaders output `layout(location = 0) out vec4 FragColor;` (linear HDR RGB; the engine applies bloom, ACES tonemapping, vignette, and film grain).
 - Shared UBO `FunGlobals` (`std140, binding = 0`) and shorthand macros:
   - `u_ResTime` (`u_Resolution`, `u_Time`, `u_Delta`) — viewport px, elapsed s, frame dt s
@@ -35,7 +36,7 @@ Canonical specification for OpenGL 4.6 worlds under `worlds/<id>/`.
 - Never write clock state into persistent simulation buffers (`SSBO` agents or ping-pong textures) — switching to `Classic` or `Off` must remove the clock cleanly on the very next frame.
 
 ## Performance & Headless QA
-- **GPU Budget**: `< 2.0 ms` per frame at `1920x1080` on mid-range discrete GPUs (avoid unbounded raymarch loops and NaN/Inf outputs).
+- **GPU Budget**: `< 2.0 ms` per frame at `1920x1080` on mid-range discrete GPUs and smooth degradation on integrated laptop GPUs (avoid unbounded raymarch loops and NaN/Inf outputs; compute worlds automatically scale agent budgets on integrated/software tiers).
 - **Headless QA Capture**:
   ```bash
   ./engine/bin/lull-stage --clock-mode builtin --headless-capture <id>

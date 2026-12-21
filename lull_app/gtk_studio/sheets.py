@@ -921,8 +921,15 @@ class WorldLabSheet(Gtk.Box):
         temp = float(status.get('gpu_temp_c', 0.0))
         pwr = float(status.get('gpu_power_w', 0.0))
         rpm = int(status.get('fan_rpm', 0))
-        if temp > 0 or pwr > 0 or rpm > 0:
-            lines.append(f'Therm: {temp:.0f}°C · {pwr:.0f} W · {rpm} RPM')
+        readings = []
+        if temp > 0:
+            readings.append(f'{temp:.0f}°C')
+        if pwr > 0:
+            readings.append(f'{pwr:g} W')
+        if rpm > 0:
+            readings.append(f'{rpm} RPM')
+        if readings:
+            lines.append('Therm: ' + ' · '.join(readings))
         err = status.get('last_error', '')
         if err:
             lines.append(f'Error: {err[:90]}')

@@ -21,7 +21,7 @@ BUNDLE_DIR="$STAGE/$BUNDLE_NAME"
 mkdir -p "$BUNDLE_DIR"
 
 /usr/bin/python3 -I "$ROOT/packaging/stage_install.py" --destdir "$BUNDLE_DIR" --prefix "" --no-doc
-cp "$ROOT/LICENSE" "$BUNDLE_DIR/LICENSE"
+cp -R "$ROOT/LICENSE" "$ROOT/LICENSES" "$BUNDLE_DIR/"
 
 cat > "$BUNDLE_DIR/install-user.sh" <<'EOF'
 #!/usr/bin/env bash
@@ -68,6 +68,10 @@ for sub in ('bin', 'lib/lull'):
             rel = src.relative_to(here)
             mode = 0o755 if (os.access(src, os.X_OK) or sub == 'bin') else 0o644
             plan.append((prefix / rel, src, None, mode))
+
+license_dir = prefix / 'share' / 'licenses' / 'lull'
+for src in (here / 'LICENSE', *sorted((here / 'LICENSES').glob('*.txt'))):
+    plan.append((license_dir / src.name, src, None, 0o644))
 
 def rewrite_exec(raw_value: str) -> str:
     parts = raw_value.strip().split()
@@ -223,10 +227,17 @@ Uninstall user installation (only removes manifest-verified files):
 
 Runtime notes:
 - Built on Ubuntu 24.04-era glibc (>= 2.38). Works on Ubuntu 24.04+, Pop!_OS 24.04+,
-  Debian 13+, Fedora 39+, and Arch Linux with SDL2, OpenGL 4.6, Cairo, Pango,
+  Debian 13+, Fedora 39+, and Arch Linux with SDL2, Cairo, Pango,
   PulseAudio/PipeWire, X11/Wayland, Python 3.11+, PyGObject, PyCairo, Pillow,
   JSON-GLib, GBM, EGL, zlib and Qt 6 (Quick, QML, Layouts, OpenGL, Network, D-Bus).
+- Graphics: OpenGL 4.3+ (OpenGL 3.3 fallback for 21 fragment worlds).
+- For Studio on Wayland, install qt6-wayland (qt6-qtwayland on Fedora).
 - Optional: xprintidle (X11 idle detection), ffmpeg (15s H.264 MP4 video exports).
+
+Licenses:
+- See LICENSE for which files each license covers.
+- Software: LICENSES/GPL-3.0-or-later.txt
+- Original worlds, visual art, and audio assets: LICENSES/CC-BY-NC-SA-4.0.txt
 EOF
 
 TAR_PATH="$OUT_DIR/${BUNDLE_NAME}.tar.xz"

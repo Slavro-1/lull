@@ -265,7 +265,26 @@ int fun_world_find(const FunWorldCatalog *cat, const char *id) {
 
 GLuint fun_compile_shader_source(GLenum type, const char *src, char *err_buf, size_t err_cap) {
     GLuint sh = fgl_CreateShader(type);
-    fgl_ShaderSource(sh, 1, &src, NULL);
+    char *source = src ? strdup(src) : NULL;
+    if (!source) { fgl_DeleteShader(sh); return 0; }
+    if (!strncmp(source, "#version 460", 12)) {
+        char version[8];
+        snprintf(version, sizeof version, "%d", fun_gl_caps()->glsl_version);
+        memcpy(source + 9, version, 3);
+    }
+    if (!fun_gl_caps()->has_binding_layout) {
+        // Preserve source line numbers and the std140 qualifier.
+        for (char *p = source; (p = strstr(p, "layout")); p += 6) {
+            char *end = strchr(p, ')'), *binding = strstr(p, "binding");
+            if (!end || !binding || binding > end) continue;
+            char *comma = strchr(p, ',');
+            if (comma && comma < binding) memset(comma, ' ', end - comma);
+            else memset(p, ' ', end + 1 - p);
+        }
+    }
+    const char *adjusted = source;
+    fgl_ShaderSource(sh, 1, &adjusted, NULL);
+    free(source);
     fgl_CompileShader(sh);
     GLint ok = 0;
     fgl_GetShaderiv(sh, GL_COMPILE_STATUS, &ok);
@@ -295,6 +314,25 @@ GLuint fun_link_vf_program(GLuint vert, GLuint frag, char *err_buf, size_t err_c
         fgl_DeleteProgram(prog);
         return 0;
     }
+    if (!fun_gl_caps()->has_binding_layout) {
+        GLint saved;
+        glGetIntegerv(GL_CURRENT_PROGRAM, &saved);
+        fgl_UseProgram(prog);
+        GLuint block = fgl_GetUniformBlockIndex(prog, "FunGlobals");
+        if (block != GL_INVALID_INDEX) fgl_UniformBlockBinding(prog, block, 0);
+        const char *units[] = {"u_Pass0","u_Pass1","u_Pass2","u_Pass3","u_AudioFFT","u_BlueNoise",
+            "u_PlateAlbedo","u_PlateNormal","u_PlateDepth","u_PlateEmissive","u_AlbumArt",NULL};
+        for (int i = 0; units[i]; ++i) fgl_Uniform1i(fgl_GetUniformLocation(prog, units[i]), i);
+        // Single-source shaders default to unit zero. Composite and glass share u_BlueNoise.
+        if (fgl_GetUniformLocation(prog, "u_Scene") >= 0) {
+            fgl_Uniform1i(fgl_GetUniformLocation(prog, "u_Bloom"), 1);
+            fgl_Uniform1i(fgl_GetUniformLocation(prog, "u_PrevScene"), 2);
+            fgl_Uniform1i(fgl_GetUniformLocation(prog, "u_BlueNoise"), 3);
+            fgl_Uniform1i(fgl_GetUniformLocation(prog, "u_PrevBlur"), 4);
+        } else if (fgl_GetUniformLocation(prog, "u_BlurTex") >= 0)
+            fgl_Uniform1i(fgl_GetUniformLocation(prog, "u_BlueNoise"), 1);
+        fgl_UseProgram(saved);
+    }
     return prog;
 }
 
@@ -316,16 +354,16 @@ GLuint fun_link_compute_program(GLuint comp, char *err_buf, size_t err_cap) {
 }
 
 static char *assemble_world_shader(const char *common_src, const char *body_src, bool is_compute) {
-    /* Strip leading #version line from body if present, then prepend #version 460 core + common.glsl */
+    /* The active context determines the version for both the prelude and the body. */
     const char *body = body_src;
     while (*body && (*body == ' ' || *body == '\t' || *body == '\r' || *body == '\n')) body++;
     if (strncmp(body, "#version", 8) == 0) {
         const char *nl = strchr(body, '\n');
         body = nl ? (nl + 1) : body;
     }
-    const char *hdr = is_compute
-        ? "#version 460 core\n"
-        : "#version 460 core\nin vec2 v_UV;\nout vec4 FragColor;\n";
+    char hdr[96];
+    snprintf(hdr, sizeof hdr, "#version %d core\n%s", fun_gl_caps()->glsl_version,
+             is_compute ? "" : "in vec2 v_UV;\nout vec4 FragColor;\n");
     size_t len = strlen(hdr) + strlen(common_src) + strlen(body) + 64;
     char *out = (char *)malloc(len);
     if (!out) return NULL;
@@ -396,6 +434,16 @@ bool fun_world_check_hot_reload(const FunWorldMeta *meta, uint64_t last_mtime, u
 
 bool fun_world_gpu_load(FunWorldGPU *gpu, const FunWorldMeta *meta, int world_index,
                         const char *shaders_dir, GLuint fullscreen_vert) {
+    bool compute = meta->init_compute[0] || meta->agent_count > 0;
+    for (int i = 0; i < meta->pass_count; ++i)
+        compute |= meta->passes[i].kind != FUN_PASS_FRAG_PINGPONG;
+    const FunGLCaps *caps = fun_gl_caps();
+    if (compute && !caps->has_compute) {
+        snprintf(gpu->last_error, sizeof gpu->last_error,
+                 "World '%s' requires OpenGL 4.3+ compute shaders (detected OpenGL %d.%d)",
+                 meta->id, caps->major, caps->minor);
+        return false;
+    }
     FunWorldGPU tmp;
     memset(&tmp, 0, sizeof(tmp));
     tmp.world_index = world_index;
@@ -514,8 +562,13 @@ bool fun_world_gpu_load(FunWorldGPU *gpu, const FunWorldMeta *meta, int world_in
     if (meta->agent_count > 0) {
         int stride = meta->agent_stride > 0 ? meta->agent_stride : 4;
         tmp.agent_count = meta->agent_count;
+        if (caps->gpu_tier != FUN_GPU_DISCRETE) {
+            int divisor = caps->gpu_tier == FUN_GPU_SOFTWARE ? 8 : 2;
+            tmp.agent_count = ((tmp.agent_count / divisor + 255) / 256) * 256;
+            if (divisor == 8 && tmp.agent_count < 16384) tmp.agent_count = 16384;
+        }
         tmp.agent_stride = stride;
-        tmp.ssbo_bytes = (size_t)meta->agent_count * (size_t)stride * sizeof(float);
+        tmp.ssbo_bytes = (size_t)tmp.agent_count * (size_t)stride * sizeof(float);
         fgl_GenBuffers(1, &tmp.ssbo);
         fgl_BindBuffer(GL_SHADER_STORAGE_BUFFER, tmp.ssbo);
         fgl_BufferData(GL_SHADER_STORAGE_BUFFER, (GLsizeiptr)tmp.ssbo_bytes, NULL, GL_DYNAMIC_COPY);

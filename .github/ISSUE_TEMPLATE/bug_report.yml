@@ -39,5 +39,5 @@ body:
     id: diagnostics
     attributes:
       label: Logs or diagnostics (optional)
-      description: Output of `lull wallpaper diagnose` or `lull-idle --diagnose` if relevant.
+      description: Output of `lull diagnostics` (privacy-scrubbed), `lull wallpaper diagnose`, or `lull-idle --diagnose` if relevant.
       render: shell

@@ -2,6 +2,7 @@
 
 #include <QMutex>
 #include <QQuickFramebufferObject>
+#include <QElapsedTimer>
 #include <QString>
 #include <QVariantList>
 #include <QVariantMap>
@@ -35,11 +36,13 @@ public:
 
     QVariantList catalog() const { return m_catalog; }
     QVariantMap status() const { return m_status; }
+    int displayRefreshHz() const { return m_displayRefreshHz; }
     double worldFps() const { return m_worldFps; }
 
     /* Full engine state pushed from StudioController (applied cleanly on GL render thread). */
     struct EngineState {
         QString worldId = QStringLiteral("rainroom");
+        int targetHz = 60;
         bool instantSwitch = true;
         bool paused = false;
 
@@ -136,6 +139,7 @@ signals:
     void pausedChanged();
     void catalogChanged();
     void statusChanged();
+    void displayRefreshHzChanged();
 
 private:
     void resolvePaths();
@@ -161,5 +165,7 @@ private:
 
     QVariantList m_catalog;
     QVariantMap m_status;
+    QElapsedTimer m_softwareFrame;
+    int m_displayRefreshHz = 60;
     double m_worldFps = 0.0;
 };

@@ -12,7 +12,7 @@ sys.path.insert(0, str(source))
 from lull_app.version import VERSION
 
 _HELP = """Usage: lull [OPTION]...
-Lull — Living Canvas: native OpenGL 4.6 ambient worlds, procedural soundscapes, and live wallpapers.
+Lull — Living Canvas: native OpenGL 4.3+ / 3.3 fallback ambient worlds, procedural soundscapes, and live wallpapers.
 
 Stage & Studio:
   lull                         Start the fullscreen screensaver / native stage
@@ -23,7 +23,7 @@ Stage & Studio:
   --windowed                   Open in a resizable window instead of fullscreen
   --wallpaper [PRESET]         Apply a live desktop wallpaper preset
   wallpaper diagnose           Print X11 / Wayland wallpaper backend diagnostics
-  wallpaper apply|toggle|stop  Start, toggle, or stop live OpenGL 4.6 wallpaper
+  wallpaper apply|toggle|stop  Start, toggle, or stop live OpenGL 4.3+ / 3.3 fallback wallpaper
   --ambient [--stop|--toggle]  Start, stop, or toggle zero-GPU background ambient audio
   playlist [list|show|set X]   List, show, or switch the active world playlist
   favorites [list|add|remove]  List, add, or remove favorite worlds

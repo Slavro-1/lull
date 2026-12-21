@@ -13,7 +13,23 @@ extern "C" {
 
 typedef void *(*FunGLProcFn)(const char *name);
 
-/* Load all OpenGL 4.6 Core / Compute entry points via SDL_GL_GetProcAddress or eglGetProcAddress. */
+typedef enum { FUN_GPU_DISCRETE, FUN_GPU_INTEGRATED, FUN_GPU_SOFTWARE } FunGpuTier;
+typedef struct {
+    int major, minor, glsl_version;
+    bool has_compute, has_binding_layout, has_tex_storage, has_timer_query;
+    FunGpuTier gpu_tier;
+    char renderer[160], vendor[128], version[128];
+} FunGLCaps;
+const FunGLCaps *fun_gl_caps(void);
+const char *fun_gpu_tier_name(FunGpuTier tier);
+FunGpuTier fun_gpu_classify(const char *renderer, const char *vendor);
+void fun_gl_blit_fbo(GLuint src, GLuint dst, GLint x, GLint y, GLint x1, GLint y1,
+                     GLint dx, GLint dy, GLint dx1, GLint dy1, GLenum filter);
+void fun_gl_blit_fbo_cover(GLuint src, int w, int h, GLuint dst, int dw, int dh);
+void fun_gl_tex_storage_2d(GLenum target, GLenum fmt, GLsizei w, GLsizei h);
+extern PFNGLBLITFRAMEBUFFERPROC fgl_BlitFramebuffer;
+extern PFNGLUNIFORMBLOCKBINDINGPROC fgl_UniformBlockBinding;
+extern PFNGLGETUNIFORMBLOCKINDEXPROC fgl_GetUniformBlockIndex;
 bool fun_gl_load(FunGLProcFn loader);
 
 /* Declared function pointers (prefixed fgl_ to avoid symbol clashes with libGL.so). */

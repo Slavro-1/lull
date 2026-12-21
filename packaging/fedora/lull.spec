@@ -1,10 +1,10 @@
 Name:           lull
-Version:        1.0.0
+Version:        1.1.0
 Release:        1%{?dist}
-Summary:        Living Canvas — OpenGL 4.6 ambient worlds, procedural soundscapes, and live wallpapers
-License:        MIT
+Summary:        Living Canvas — OpenGL 4.3+ ambient worlds, procedural soundscapes, and live wallpapers
+License:        GPL-3.0-or-later AND CC-BY-NC-SA-4.0 AND HPND-sell-variant
 URL:            https://github.com/Slavro-1/lull
-Source0:        https://github.com/Slavro-1/lull/archive/refs/tags/v%{version}.tar.gz
+Source0:        https://github.com/Slavro-1/lull/archive/refs/tags/v%{version}.tar.gz#/lull-%{version}.tar.gz
 
 BuildRequires:  gcc
 BuildRequires:  gcc-c++
@@ -40,12 +40,14 @@ Requires:       pulseaudio-libs
 Requires:       libX11
 Requires:       libXext
 Requires:       libXrandr
-Requires:       wayland
+Requires:       libwayland-client
+Requires:       libwayland-egl
 Requires:       json-glib
 Requires:       gtk4
 Requires:       libadwaita
 Requires:       qt6-qtbase
 Requires:       qt6-qtdeclarative
+Requires:       qt6-qtwayland
 Requires:       glib2
 Requires:       zlib
 Requires:       python3 >= 3.11
@@ -55,12 +57,16 @@ Requires:       python3-pillow
 
 Recommends:     xprintidle
 Recommends:     ffmpeg
+Recommends:     playerctl
+Recommends:     wl-clipboard
+Recommends:     xclip
 
 %description
-Lull (Living Canvas) ships 24 native OpenGL 4.6 ambient worlds, bespoke
-clocks, a 2-layer procedural soundscape mixer, live X11 and Wayland
-(zwlr_layer_shell_v1) wallpapers, graphical-session idle activation, and a
-zero-Qt5 StatusNotifierItem system tray.
+Lull (Living Canvas) ships 24 ambient worlds with OpenGL 4.3+ and an
+OpenGL 3.3 fallback for fragment worlds. It includes bespoke clocks,
+a two-layer procedural soundscape mixer, live X11 and Wayland
+(zwlr_layer_shell_v1) wallpapers, graphical-session idle activation,
+and a StatusNotifierItem system tray.
 
 %prep
 %autosetup -n lull-%{version}
@@ -77,7 +83,7 @@ python3 -I packaging/stage_install.py --destdir %{buildroot} --prefix /usr
 python3 -I installer/install_files.py validate
 
 %files
-%license LICENSE
+%license %{_datadir}/licenses/lull/
 %{_bindir}/lull
 %{_bindir}/lull-config
 %{_bindir}/lull-idle
@@ -91,5 +97,8 @@ python3 -I installer/install_files.py validate
 %{_datadir}/doc/lull/copyright
 
 %changelog
+* Mon Dec 21 2026 Slavro-1 <Slavro-1@users.noreply.github.com> - 1.1.0-1
+- Update to Lull 1.1.0 with split licensing, Qt Wayland support, and GPU fallbacks
+
 * Sun Dec 20 2026 Slavro-1 <Slavro-1@users.noreply.github.com> - 1.0.0-1
 - Initial standalone Lull (Living Canvas) RPM specification

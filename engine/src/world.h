@@ -136,7 +136,7 @@ typedef struct FunWorldGPU {
 int fun_world_scan(FunWorldCatalog *cat, const char *worlds_dir, bool include_hidden);
 int fun_world_find(const FunWorldCatalog *cat, const char *id);
 
-/* Compile & load a world onto the current GL 4.6 context. Keeps previous error in gpu->last_error on failure. */
+/* Compile & load a world onto the current GL 3.3+ context. Keeps previous error in gpu->last_error on failure. */
 bool fun_world_gpu_load(FunWorldGPU *gpu, const FunWorldMeta *meta, int world_index,
                         const char *shaders_dir, GLuint fullscreen_vert);
 void fun_world_gpu_destroy(FunWorldGPU *gpu);

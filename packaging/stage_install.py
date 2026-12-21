@@ -114,9 +114,15 @@ def stage(destdir: Path, prefix: str, include_desktop: bool = True, doc_dir: boo
             )
 
     if doc_dir:
-        lic = ROOT / 'LICENSE'
-        if lic.is_file():
-            install_file(lic, base / 'share' / 'doc' / 'lull' / 'copyright', 0o644)
+        install_file(
+            ROOT / 'packaging' / 'debian-copyright',
+            base / 'share' / 'doc' / 'lull' / 'copyright',
+            0o644,
+        )
+        license_dir = base / 'share' / 'licenses' / 'lull'
+        install_file(ROOT / 'LICENSE', license_dir / 'LICENSE', 0o644)
+        for license_text in sorted((ROOT / 'LICENSES').glob('*.txt')):
+            install_file(license_text, license_dir / license_text.name, 0o644)
 
 
 def main(argv=None) -> int:

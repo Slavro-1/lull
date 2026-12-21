@@ -144,7 +144,60 @@ def _run_probe(cmd: list[str], timeout: float = 2.0) -> str:
         return ''
 
 
+def _gl_summary() -> list[str]:
+    for tool in ('glxinfo', 'eglinfo'):
+        raw = _run_probe([tool, '-B'])
+        lines = [scrub_text(line.strip()) for line in raw.splitlines()
+                 if re.search(r'(OpenGL|EGL).*(renderer|version|driver name)', line, re.I)]
+        if lines:
+            return list(dict.fromkeys(lines))[:16]
+    return []
+
+
 def _display_summary(session_type: str) -> list[str]:
+    if session_type.lower() == 'wayland' or os.environ.get('WAYLAND_DISPLAY'):
+        for cmd in (['wlr-randr'], ['kscreen-doctor', '-o'], ['hyprctl', 'monitors'],
+                    ['swaymsg', '-t', 'get_outputs']):
+            raw = _run_probe(cmd)
+            if not raw:
+                continue
+            if cmd[0] == 'swaymsg':
+                try:
+                    lines = []
+                    for output in json.loads(raw):
+                        mode = output.get('current_mode') or {}
+                        if output.get('active', True):
+                            lines.append(f"{output['name']} {mode.get('width', '?')}x{mode.get('height', '?')} "
+                                         f"@{mode.get('refresh', 0) / 1000:g} Hz")
+                except (KeyError, ValueError, TypeError, AttributeError):
+                    continue
+            else:
+                # Exclude EDID serials, descriptions and inactive mode lists.
+                lines = []
+                for line in raw.splitlines():
+                    line = re.sub(r'\x1b\[[0-9;]*m', '', line)
+                    name = re.match(r'^(?:Monitor |Output:\s*\d+\s+)?([\w.-]+-\d+)\b', line)
+                    if name:
+                        lines.append(name[1])
+                    if cmd[0] == 'wlr-randr' and 'current' in line:
+                        mode = re.search(r'(\d+x\d+)(?: px,? ?| )([\d.]+) Hz', line)
+                    elif cmd[0] == 'kscreen-doctor':
+                        mode = re.search(r'(\d+x\d+)@([\d.]+)\*', line)
+                    elif cmd[0] == 'hyprctl':
+                        mode = re.match(r'\s*(\d+x\d+)@([\d.]+) at ', line)
+                    else:
+                        mode = None
+                    if mode:
+                        lines.append(f'{mode[1]} @{mode[2]} Hz')
+            if lines:
+                return [scrub_text(line) for line in lines]
+        lines = []
+        for status in sorted(Path('/sys/class/drm').glob('card*-*/status')):
+            with suppress(OSError):
+                if status.read_text().strip() == 'connected':
+                    lines.append(status.parent.name + ' connected')
+        if lines:
+            return lines
     if session_type.lower() == 'x11' or os.environ.get('DISPLAY'):
         raw = _run_probe(['xrandr', '--current'], timeout=2.0)
         if raw:
@@ -260,6 +313,7 @@ def collect_diagnostics(as_json: bool = False) -> str:
             'desktop_session': desktop_session,
         },
         'displays': _display_summary(session_type),
+        'opengl': _gl_summary(),
         'gpu': _gpu_lines(),
         'wallpaper_capabilities': studio.probe_wallpaper_capabilities(),
         'ipc': _ipc_summary(),
@@ -287,8 +341,11 @@ def collect_diagnostics(as_json: bool = False) -> str:
     if report['displays']:
         lines.extend(f'  {d}' for d in report['displays'])
     else:
-        lines.append('  (unavailable or Wayland)')
+        lines.append('  (unavailable)')
 
+    lines.append('')
+    lines.append('OpenGL:')
+    lines.extend(f'  {g}' for g in report['opengl'] or ['(unavailable)'])
     lines.append('')
     lines.append('GPU:')
     if report['gpu']:

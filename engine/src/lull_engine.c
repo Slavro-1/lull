@@ -343,12 +343,16 @@ static void engine_load_active_world(LullEngine *e, int idx, bool instant) {
 }
 
 bool lull_engine_gl_init(LullEngine *e, int width, int height) {
+    return lull_engine_gl_init_with_loader(e, width, height, engine_gl_proc_loader);
+}
+
+bool lull_engine_gl_init_with_loader(LullEngine *e, int width, int height, FunGLProcFn loader) {
     if (!e) return false;
     if (width < 64) width = 64;
     if (height < 64) height = 64;
 
-    if (!fun_gl_load(engine_gl_proc_loader)) {
-        snprintf(e->last_error, sizeof(e->last_error), "Missing OpenGL 4.6 Core/Compute entry points");
+    if (!fun_gl_load(loader)) {
+        snprintf(e->last_error, sizeof(e->last_error), "Missing OpenGL 3.3+ Core entry points");
         return false;
     }
 
@@ -363,7 +367,8 @@ bool lull_engine_gl_init(LullEngine *e, int width, int height) {
     save_gl_state(&saved);
 
     if (!fun_pipeline_init(&e->pipe, width, height, e->shaders_dir)) {
-        snprintf(e->last_error, sizeof(e->last_error), "Failed to initialize OpenGL 4.6 pipeline");
+        fun_pipeline_destroy(&e->pipe);
+        snprintf(e->last_error, sizeof(e->last_error), "Failed to initialize OpenGL 3.3+ pipeline");
         restore_gl_state(&saved);
         return false;
     }
@@ -374,6 +379,17 @@ bool lull_engine_gl_init(LullEngine *e, int width, int height) {
     int start_idx = (e->pending_idx >= 0) ? e->pending_idx : e->cur_idx;
     e->pending_idx = -1;
     engine_load_active_world(e, start_idx, true);
+    if (!e->gpu.main_prog && strstr(e->last_error, "requires OpenGL 4.3+ compute")) {
+        char notice[sizeof e->last_error];
+        snprintf(notice, sizeof notice, "%s", e->last_error);
+        engine_load_active_world(e, fun_world_find(&e->cat, "rainroom"), true);
+        if (e->gpu.main_prog) snprintf(e->last_error, sizeof e->last_error, "%s", notice);
+    }
+    if (!e->gpu.main_prog) {
+        lull_engine_gl_unrealize(e);
+        restore_gl_state(&saved);
+        return false;
+    }
 
     restore_gl_state(&saved);
     return true;
@@ -543,6 +559,10 @@ static void update_clock_luma(LullEngine *e, const FunWorldMeta *wm) {
 
 }
 
+void lull_engine_set_target_hz(LullEngine *e, int hz) {
+    if (e && hz > 0) e->ctrl.effective_hz = hz;
+}
+
 bool lull_engine_gl_render(LullEngine *e,
                            unsigned int target_fbo,
                            int width,
@@ -689,6 +709,7 @@ bool lull_engine_gl_render(LullEngine *e,
     globals.touch[2] = touch_vec[2];
     globals.touch[3] = touch_vec[3];
 
+    fun_pipeline_adapt(&e->pipe, dt, e->ctrl.effective_hz);
     e->pipe.output_fbo = (GLuint)target_fbo;
     e->pipe.headless_mode = false;
     glDisable(GL_SCISSOR_TEST);
@@ -740,10 +761,11 @@ const char *lull_engine_get_catalog_json(LullEngine *e) {
         g_string_append(e->catalog_json, ",\"clock_label\":");
         json_append_escaped(e->catalog_json, m->clock_zone == FUN_CLOCK_DIEGETIC ? "Built-in timepiece" : sp.label);
         g_string_append_printf(e->catalog_json,
-                               ",\"audio_reactive\":%s,\"solar_reactive\":%s,\"has_compute\":%s,\"has_passes\":%s,\"favorite\":%s,\"params\":[",
+                               ",\"audio_reactive\":%s,\"solar_reactive\":%s,\"has_compute\":%s,\"supported\":%s,\"has_passes\":%s,\"favorite\":%s,\"params\":[",
                                m->audio_reactive ? "true" : "false",
                                m->solar_reactive ? "true" : "false",
                                has_compute ? "true" : "false",
+                               (!has_compute || !e->gl_ready || fun_gl_caps()->has_compute) ? "true" : "false",
                                m->pass_count > 0 ? "true" : "false",
                                m->favorite ? "true" : "false");
         for (int pi = 0; pi < m->param_count; ++pi) {
@@ -973,6 +995,11 @@ const char *lull_engine_get_status_json(LullEngine *e) {
     g_string_truncate(e->status_json, 0);
     g_string_append(e->status_json, "{\"gl_ready\":");
     g_string_append(e->status_json, e->gl_ready ? "true" : "false");
+    const FunGLCaps *caps = fun_gl_caps();
+    g_string_append_printf(e->status_json,
+        ",\"gl_major\":%d,\"gl_minor\":%d,\"gpu_tier\":\"%s\",\"has_compute\":%s,\"dynamic_scale\":%.2f",
+        caps->major, caps->minor, fun_gpu_tier_name(caps->gpu_tier),
+        caps->has_compute ? "true" : "false", e->gl_ready ? e->pipe.dynamic_scale : 1.f);
     g_string_append(e->status_json, ",\"gl_version\":");
     json_append_escaped(e->status_json, e->gl_version);
     g_string_append(e->status_json, ",\"gl_renderer\":");

@@ -1,0 +1,34 @@
+version = 1
+
+# REUSE uses the last matching annotation. List exceptions after their defaults.
+[[annotations]]
+path = "**"
+precedence = "override"
+SPDX-FileCopyrightText = "2026 Slavro-1"
+SPDX-License-Identifier = "GPL-3.0-or-later"
+
+[[annotations]]
+path = ["assets/**", "worlds/**"]
+precedence = "override"
+SPDX-FileCopyrightText = "2026 Slavro-1"
+SPDX-License-Identifier = "CC-BY-NC-SA-4.0"
+
+[[annotations]]
+path = "worlds/_calibration/**"
+precedence = "override"
+SPDX-FileCopyrightText = "2026 Slavro-1"
+SPDX-License-Identifier = "GPL-3.0-or-later"
+
+# The CSV annotation covers only Lull's selection and formatting of the
+# factual subset derived from the ESA Hipparcos catalogue.
+[[annotations]]
+path = ["packaging/io.github.slavro_1.lull.metainfo.xml", "worlds/observatory/bright.csv"]
+precedence = "override"
+SPDX-FileCopyrightText = "2026 Slavro-1"
+SPDX-License-Identifier = "CC0-1.0"
+
+[[annotations]]
+path = "engine/protocols/wlr-layer-shell-unstable-v1.xml"
+precedence = "override"
+SPDX-FileCopyrightText = "2017 Drew DeVault"
+SPDX-License-Identifier = "HPND-sell-variant"

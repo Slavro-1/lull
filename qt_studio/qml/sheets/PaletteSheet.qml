@@ -48,6 +48,7 @@ Item {
             { title: "Resume Auto-Idle",         sub: "Re-arm automatic screensaver watcher",               arg: "cmd:snooze_off" },
             { title: "Start Screensaver Now",    sub: "Launch fullscreen Lull screensaver",                 arg: "cmd:saver" },
             { title: "Open World Lab",           sub: "Live GPU pass timings & shader reload (L)",          arg: "sheet:lab" },
+            { title: "Toggle Performance Pill",  sub: "Show or hide live FPS & GPU overlay (M)",            arg: "cmd:metrics" },
             { title: "Welcome Tour",             sub: "Replay the interactive 4-step Studio walkthrough",   arg: "sheet:tour" },
             { title: "Keyboard Shortcuts",       sub: "View all navigation & canvas keys (?)",              arg: "sheet:shortcuts" },
             { title: "Close Lull Studio",        sub: "Save window state and exit cleanly (Q / Ctrl+Q)",    arg: "cmd:quit" }
@@ -77,7 +78,9 @@ Item {
         } else if (a === "cmd:sound_toggle") {
             studio.setSetting("sound_enabled", !Boolean(studio.settings.sound_enabled))
         } else if (a === "cmd:clock_toggle") {
-            studio.setSetting("show_clock", !Boolean(studio.settings.show_clock !== undefined ? studio.settings.show_clock : true))
+            studio.setClockMode(studio.clockMode === "off" ? "builtin" : "off")
+        } else if (a === "cmd:metrics") {
+            win.showMetrics = !win.showMetrics
         } else if (a === "cmd:rotate") {
             studio.rotatePlaylistWorld()
         } else if (a === "cmd:zen") {
@@ -213,12 +216,28 @@ Item {
                         }
                     }
 
-                    Text {
-                        text: "ESC"
-                        color: Qt.rgba(0.84, 0.85, 0.88, 0.55)
-                        font.pixelSize: 11
-                        font.weight: Font.Bold
-                        renderType: Text.NativeRendering
+                    Rectangle {
+                        implicitWidth: escLbl.implicitWidth + 12
+                        implicitHeight: 22
+                        radius: 6
+                        color: escMa.containsMouse ? Qt.rgba(1.0, 0.98, 0.94, 0.12) : "transparent"
+                        Text {
+                            id: escLbl
+                            anchors.centerIn: parent
+                            text: "ESC"
+                            color: escMa.containsMouse ? "#FFFBF2" : Qt.rgba(0.84, 0.85, 0.88, 0.55)
+                            font.family: "JetBrains Mono, monospace"
+                            font.pixelSize: 11
+                            font.weight: Font.Bold
+                            renderType: Text.NativeRendering
+                        }
+                        MouseArea {
+                            id: escMa
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: studio.closeSheets()
+                        }
                     }
                 }
             }
