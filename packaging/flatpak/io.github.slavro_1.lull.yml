@@ -55,4 +55,4 @@ modules:
     sources:
       - type: archive
         url: https://github.com/Slavro-1/lull/archive/refs/tags/v2.0.0.tar.gz
-        sha256: REPLACE_WITH_V2_0_0_TARBALL_SHA256
+        sha256: 48411977c8a2ebed35d50931cb36275ecdde73c5df11f7ccebdd2a84ef264a76
