@@ -8,11 +8,11 @@
 #include <QTimer>
 
 /* Native C++20/Qt6 telemetry service replacing Python live_bridge_loop:
-   - Async Weather (GeoJS + Open-Meteo, 60-min cache)
+   - Async Weather (GeoJS + Open-Meteo geocoding & forecast, 60-min cache)
    - Async Cosmos (NOAA Kp + Solar Wind Bz + ISS proximity + Gaussian meteor showers, 5-min cache)
    - Direct Linux GPU telemetry (dlopen libnvidia-ml.so.1 -> DRM hwmon fallback; zero subprocesses)
    - Battery/AC detection for battery_auto_eco
-   - Feeds LiveExternalState directly into LullCanvasItem and mirrors cache/live_state.json */
+   - Feeds LiveExternalState + resolved location directly into LullCanvasItem and mirrors cache/live_state.json */
 class LiveTelemetryService : public QObject {
     Q_OBJECT
 public:
@@ -20,12 +20,21 @@ public:
     ~LiveTelemetryService() override;
 
     void start();
-    void configure(bool weatherEnabled, double lat, double lon);
+    void configure(bool weatherEnabled, double lat, double lon, const QString &city = QString());
+    void searchCity(const QString &cityName);
+    void clearManualLocation();
+
     lull::LiveExternalState state() const { return m_state; }
     bool onBattery() const { return m_onBattery; }
+    double effectiveLat() const;
+    double effectiveLon() const;
+    QString effectiveCity() const;
+    QString weatherSummary() const;
 
 signals:
     void telemetryUpdated(const lull::LiveExternalState &state, bool onBattery);
+    void locationResolved(double lat, double lon, const QString &city, bool fromCitySearch);
+    void citySearchFailed(const QString &message);
 
 private:
     void pollHardwareAndEmit();
@@ -49,8 +58,10 @@ private:
     bool m_offline = false;
     double m_cfgLat = 0.0;
     double m_cfgLon = 0.0;
+    QString m_cfgCity;
     double m_geoLat = 0.0;
     double m_geoLon = 0.0;
+    QString m_geoCity;
     qint64 m_lastGeoMs = 0;
     qint64 m_lastWeatherMs = 0;
     qint64 m_lastCosmosMs = 0;

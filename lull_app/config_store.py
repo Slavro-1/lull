@@ -113,6 +113,7 @@ DEFAULT_STUDIO_SETTINGS = {
     'pacing': 'whisper',
     'render_quality': 'auto',
     'weather_enabled': False,
+    'time_of_day': 'auto',
     'weather_city': '',
     'lat': 0.0,
     'lon': 0.0,

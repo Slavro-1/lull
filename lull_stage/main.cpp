@@ -732,6 +732,10 @@ private:
         tuning.touchCanvas = m_cfg.touchCanvas && (m_mode == Mode::Windowed);
         tuning.terrariumMemory = m_cfg.terrariumMemory;
         tuning.weatherEnabled = m_cfg.weatherEnabled;
+        if (m_cfg.timeOfDay == "morning") { tuning.sunOverride = true; tuning.sunVal = 0.22f; }
+        else if (m_cfg.timeOfDay == "day") { tuning.sunOverride = true; tuning.sunVal = 0.72f; }
+        else if (m_cfg.timeOfDay == "sunset") { tuning.sunOverride = true; tuning.sunVal = 0.03f; }
+        else if (m_cfg.timeOfDay == "night") { tuning.sunOverride = true; tuning.sunVal = -0.55f; }
         m_pipeline.setSceneTuning(tuning);
         m_pipeline.setRenderQuality(lull::renderQualityFromString(m_cfg.renderQuality));
         if (m_cfg.lat != 0.0 || m_cfg.lon != 0.0) {

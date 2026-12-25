@@ -33,26 +33,27 @@ Item {
         }
 
         var actions = [
-            { title: "Browse Worlds",            sub: "Open the visual mood gallery (G)",                   arg: "sheet:worlds" },
-            { title: "Soundscape Mixer",         sub: "Volume, procedural presets & background layer (A)",  arg: "sheet:sound" },
-            { title: "Look & Clocks",            sub: "Timepiece faces, placement & atmosphere (C)",        arg: "sheet:look" },
-            { title: "Settings",                 sub: "Rotation, auto-idle, wallpaper & diagnostics",       arg: "sheet:settings" },
-            { title: "Toggle Ambient Sound",     sub: "Mute or resume procedural soundscape",               arg: "cmd:sound_toggle" },
-            { title: "Toggle Timepiece",         sub: "Show or hide clock on canvas",                       arg: "cmd:clock_toggle" },
-            { title: "Next World in Playlist",   sub: "Crossfade to next world now",                        arg: "cmd:rotate" },
-            { title: "Zen Mode · Hide UI",       sub: "Pure canvas — move to bottom edge or press H / Esc to restore", arg: "cmd:zen" },
-            { title: "Toggle Fullscreen",        sub: "Fill the entire display (F / F11)",                  arg: "cmd:fullscreen" },
-            { title: "Focus Timer: 25 min",      sub: "Start a 25-minute calm focus session",               arg: "cmd:focus25" },
-            { title: "Focus Timer: 50 min",      sub: "Start a 50-minute deep-work session",                arg: "cmd:focus50" },
-            { title: "Snooze Auto-Idle: 1 hour", sub: "Pause screensaver watcher for 60 minutes",           arg: "cmd:snooze60" },
-            { title: "Resume Auto-Idle",         sub: "Re-arm automatic screensaver watcher",               arg: "cmd:snooze_off" },
+            { title: "Browse Worlds",            sub: "Open the scene gallery (G)",                         arg: "sheet:worlds" },
+            { title: "Soundscape Mixer",         sub: "Volume, ambient music & nature sounds (A)",          arg: "sheet:sound" },
+            { title: "Look & Clocks",            sub: "Clock styles, placement & scene lighting (C)",       arg: "sheet:look" },
+            { title: "Focus Timer",              sub: "Start a timed focus & break session",                arg: "sheet:focus" },
+            { title: "Settings",                 sub: "Scenes, weather sync, wallpaper & updates",          arg: "sheet:settings" },
+            { title: "Toggle Ambient Music",     sub: "Mute or resume ambient music",                       arg: "cmd:sound_toggle" },
+            { title: "Toggle Clock",             sub: "Show or hide clock on screen",                       arg: "cmd:clock_toggle" },
+            { title: "Next Scene in Playlist",   sub: "Fade to the next scene now",                         arg: "cmd:rotate" },
+            { title: "Clean Screen · Hide UI",   sub: "Move to bottom edge or press H / Esc to restore",    arg: "cmd:zen" },
+            { title: "Toggle Fullscreen",        sub: "Fill the entire screen (F / F11)",                   arg: "cmd:fullscreen" },
+            { title: "Focus Timer: 25 min",      sub: "Start a 25-minute focus session",                    arg: "cmd:focus25" },
+            { title: "Focus Timer: 50 min",      sub: "Start a 50-minute focus session",                    arg: "cmd:focus50" },
+            { title: "Pause Auto-Idle: 1 hour",  sub: "Pause automatic screensaver for 60 minutes",         arg: "cmd:snooze60" },
+            { title: "Resume Auto-Idle",         sub: "Turn automatic screensaver back on",                 arg: "cmd:snooze_off" },
             { title: "Start Screensaver Now",    sub: "Launch fullscreen Lull screensaver",                 arg: "cmd:saver" },
-            { title: "Check for Updates",        sub: "Check for a newer version of Lull",    arg: "cmd:check_updates" },
-            { title: "Open World Lab",           sub: "Live GPU pass timings & shader reload (L)",          arg: "sheet:lab" },
-            { title: "Toggle Performance Pill",  sub: "Show or hide live FPS & GPU overlay (M)",            arg: "cmd:metrics" },
-            { title: "Welcome Tour",             sub: "Replay the interactive 4-step Studio walkthrough",   arg: "sheet:tour" },
-            { title: "Keyboard Shortcuts",       sub: "View all navigation & canvas keys (?)",              arg: "sheet:shortcuts" },
-            { title: "Close Lull Studio",        sub: "Save window state and exit cleanly (Q / Ctrl+Q)",    arg: "cmd:quit" }
+            { title: "Check for Updates",        sub: "Check for a newer version of Lull",                  arg: "cmd:check_updates" },
+            { title: "Advanced / Developer Lab", sub: "Performance stats & split-screen compare (L)",       arg: "sheet:lab" },
+            { title: "Toggle Performance Stats", sub: "Show or hide live performance overlay (M)",          arg: "cmd:metrics" },
+            { title: "Welcome Tour",             sub: "Replay the quick 4-step walkthrough",                arg: "sheet:tour" },
+            { title: "Keyboard Shortcuts",       sub: "View all keyboard shortcuts (?)",                    arg: "sheet:shortcuts" },
+            { title: "Close Lull Studio",        sub: "Save settings and quit (Q / Ctrl+Q)",                arg: "cmd:quit" }
         ]
 
         for (var j = 0; j < actions.length && out.length < 16; ++j) {

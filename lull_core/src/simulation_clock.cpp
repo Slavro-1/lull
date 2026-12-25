@@ -72,6 +72,9 @@ void SimulationClock::setLocation(double latDeg, double lonDeg) {
     if (std::abs(latDeg) > 1e-4 || std::abs(lonDeg) > 1e-4) {
         m_latDeg = std::clamp(latDeg, -89.9, 89.9);
         m_lonDeg = std::clamp(lonDeg, -180.0, 180.0);
+        m_hasCustomLocation = true;
+    } else {
+        m_hasCustomLocation = false;
     }
 }
 
@@ -155,8 +158,22 @@ void SimulationClock::step(double dtSec,
     const float displayHour = look.clock24h ? static_cast<float>(hour24) : static_cast<float>(hour12);
     const float dayFrac = (hour24 * 3600.0f + minute * 60.0f + sec) / 86400.0f;
 
+    double effLat = m_latDeg;
+    double effLon = m_lonDeg;
+    if (!m_hasCustomLocation) {
+        // Derive approximate solar longitude from the machine's local timezone offset
+        // so daytime is ALWAYS daytime and night is ALWAYS night, even 100% offline.
+        const double localHr = localTm.tm_hour + localTm.tm_min / 60.0;
+        const double utcHr = utcTm.tm_hour + utcTm.tm_min / 60.0;
+        double offsetHr = localHr - utcHr;
+        if (offsetHr > 14.0) offsetHr -= 24.0;
+        if (offsetHr < -12.0) offsetHr += 24.0;
+        effLat = 32.0;
+        effLon = std::clamp(offsetHr * 15.0, -180.0, 180.0);
+    }
+
     float sunElev = 0.0f, moonPhase = 0.5f, sidereal = 0.0f, seasonFrac = 0.0f, lunarTide = 0.0f;
-    computeAstronomy(m_latDeg, m_lonDeg, utcTm, sunElev, moonPhase, sidereal, seasonFrac, lunarTide);
+    computeAstronomy(effLat, effLon, utcTm, sunElev, moonPhase, sidereal, seasonFrac, lunarTide);
     if (tuning.sunOverride) {
         sunElev = std::clamp(tuning.sunVal, -1.0f, 1.0f);
     }

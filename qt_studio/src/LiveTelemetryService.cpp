@@ -11,6 +11,7 @@
 #include <QNetworkRequest>
 #include <QSaveFile>
 #include <QUrl>
+#include <QUrlQuery>
 
 #include <algorithm>
 #include <cmath>
@@ -90,19 +91,120 @@ void LiveTelemetryService::start() {
     }
 }
 
-void LiveTelemetryService::configure(bool weatherEnabled, double lat, double lon) {
+void LiveTelemetryService::configure(bool weatherEnabled, double lat, double lon, const QString &city) {
     const bool changed = (m_weatherEnabled != weatherEnabled) ||
                          (std::abs(m_cfgLat - lat) > 1e-4) ||
-                         (std::abs(m_cfgLon - lon) > 1e-4);
+                         (std::abs(m_cfgLon - lon) > 1e-4) ||
+                         (m_cfgCity != city);
     m_weatherEnabled = weatherEnabled;
     m_cfgLat = lat;
     m_cfgLon = lon;
+    m_cfgCity = city.trimmed();
     if (changed && !m_offline) {
         if (m_weatherEnabled) {
             m_lastWeatherMs = 0;
             refreshWeatherIfDue();
         }
     }
+    emit telemetryUpdated(m_state, m_onBattery);
+}
+
+void LiveTelemetryService::clearManualLocation() {
+    m_cfgLat = 0.0;
+    m_cfgLon = 0.0;
+    m_cfgCity.clear();
+    m_lastGeoMs = 0;
+    m_lastWeatherMs = 0;
+    if (m_weatherEnabled && !m_offline) {
+        fetchGeoThenWeather();
+    }
+}
+
+void LiveTelemetryService::searchCity(const QString &cityName) {
+    const QString clean = cityName.trimmed();
+    if (clean.isEmpty()) {
+        emit citySearchFailed(QStringLiteral("Enter a city name first"));
+        return;
+    }
+    if (m_offline) {
+        emit citySearchFailed(QStringLiteral("Offline mode is active"));
+        return;
+    }
+    QUrl url(QStringLiteral("https://geocoding-api.open-meteo.com/v1/search"));
+    QUrlQuery q;
+    q.addQueryItem(QStringLiteral("name"), clean);
+    q.addQueryItem(QStringLiteral("count"), QStringLiteral("1"));
+    q.addQueryItem(QStringLiteral("language"), QStringLiteral("en"));
+    q.addQueryItem(QStringLiteral("format"), QStringLiteral("json"));
+    url.setQuery(q);
+
+    QNetworkRequest req(url);
+    req.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
+    req.setTransferTimeout(7000);
+    QNetworkReply *reply = m_net.get(req);
+    connect(reply, &QNetworkReply::finished, this, [this, reply, clean]() {
+        reply->deleteLater();
+        if (reply->error() != QNetworkReply::NoError) {
+            emit citySearchFailed(QStringLiteral("Couldn't reach the location service"));
+            return;
+        }
+        const QJsonArray results = QJsonDocument::fromJson(reply->read(256 * 1024))
+                                       .object()
+                                       .value(QStringLiteral("results"))
+                                       .toArray();
+        if (results.isEmpty()) {
+            emit citySearchFailed(QStringLiteral("Couldn't find \"%1\" — try another city").arg(clean));
+            return;
+        }
+        const QJsonObject top = results.first().toObject();
+        const double lat = top.value(QStringLiteral("latitude")).toDouble(0.0);
+        const double lon = top.value(QStringLiteral("longitude")).toDouble(0.0);
+        QString label = top.value(QStringLiteral("name")).toString(clean);
+        const QString country = top.value(QStringLiteral("country")).toString();
+        if (!country.isEmpty()) label += QStringLiteral(", ") + country;
+
+        m_cfgLat = lat;
+        m_cfgLon = lon;
+        m_cfgCity = label;
+        m_weatherEnabled = true;
+        m_lastWeatherMs = 0;
+        emit locationResolved(lat, lon, label, true);
+        fetchOpenMeteo(lat, lon);
+    });
+}
+
+double LiveTelemetryService::effectiveLat() const {
+    return (std::abs(m_cfgLat) > 1e-4 || std::abs(m_cfgLon) > 1e-4) ? m_cfgLat : m_geoLat;
+}
+
+double LiveTelemetryService::effectiveLon() const {
+    return (std::abs(m_cfgLat) > 1e-4 || std::abs(m_cfgLon) > 1e-4) ? m_cfgLon : m_geoLon;
+}
+
+QString LiveTelemetryService::effectiveCity() const {
+    if (!m_cfgCity.isEmpty()) return m_cfgCity;
+    return m_geoCity;
+}
+
+QString LiveTelemetryService::weatherSummary() const {
+    if (!m_weatherEnabled) {
+        return QStringLiteral("Using your computer's local time for day & night");
+    }
+    if (m_weatherInFlight && !m_state.weatherValid) {
+        return QStringLiteral("Checking local weather…");
+    }
+    if (!m_state.weatherValid) {
+        return QStringLiteral("Waiting for weather update…");
+    }
+    const QString cond = (m_state.weatherKind == 2) ? QStringLiteral("Rain")
+                       : (m_state.weatherKind == 3 ? QStringLiteral("Snow")
+                       : (m_state.weatherKind == 1 ? QStringLiteral("Cloudy") : QStringLiteral("Clear")));
+    const QString city = effectiveCity();
+    const int tempC = static_cast<int>(std::lround(m_state.weatherTempC));
+    if (!city.isEmpty()) {
+        return QStringLiteral("Synced · %1 · %2°C · %3").arg(city).arg(tempC).arg(cond);
+    }
+    return QStringLiteral("Synced · %1°C · %2").arg(tempC).arg(cond);
 }
 
 void LiveTelemetryService::computeMeteorPeak() {
@@ -139,6 +241,7 @@ void LiveTelemetryService::loadCachedFiles() {
     if (!geo.isEmpty()) {
         m_geoLat = geo.value(QStringLiteral("lat")).toDouble(0.0);
         m_geoLon = geo.value(QStringLiteral("lon")).toDouble(0.0);
+        m_geoCity = geo.value(QStringLiteral("city")).toString();
         m_lastGeoMs = QFileInfo(m_cacheDir + QStringLiteral("/geo.json")).lastModified().toMSecsSinceEpoch();
     }
 
@@ -309,16 +412,22 @@ void LiveTelemetryService::fetchGeoThenWeather() {
         const QJsonObject o = QJsonDocument::fromJson(reply->read(512 * 1024)).object();
         const double lat = o.value(QStringLiteral("latitude")).toString().toDouble();
         const double lon = o.value(QStringLiteral("longitude")).toString().toDouble();
+        QString city = o.value(QStringLiteral("city")).toString().trimmed();
+        const QString country = o.value(QStringLiteral("country")).toString().trimmed();
+        if (!city.isEmpty() && !country.isEmpty()) city += QStringLiteral(", ") + country;
+        else if (city.isEmpty()) city = country;
         if (std::abs(lat) > 1e-4 || std::abs(lon) > 1e-4) {
             m_geoLat = lat;
             m_geoLon = lon;
+            m_geoCity = city;
             m_lastGeoMs = QDateTime::currentMSecsSinceEpoch();
             QSaveFile sf(m_cacheDir + QStringLiteral("/geo.json"));
             if (sf.open(QIODevice::WriteOnly)) {
-                QJsonObject out{{QStringLiteral("lat"), lat}, {QStringLiteral("lon"), lon}};
+                QJsonObject out{{QStringLiteral("lat"), lat}, {QStringLiteral("lon"), lon}, {QStringLiteral("city"), city}};
                 sf.write(QJsonDocument(out).toJson(QJsonDocument::Compact));
                 sf.commit();
             }
+            emit locationResolved(lat, lon, city, false);
             fetchOpenMeteo(lat, lon);
         } else {
             m_weatherInFlight = false;

@@ -21,7 +21,6 @@ Item {
     property bool hovered: false
 
     property bool fineExpanded: false
-    property int selectedFocusMins: 25
 
     readonly property string curClockMode: studio.clockMode
     readonly property bool anchorLeft: true
@@ -471,7 +470,7 @@ Item {
                         RowLayout {
                             width: parent.width
                             Text {
-                                text: "Soft night presence"
+                                text: "Dim clock at night"
                                 color: "#FFFBF2"
                                 font.pixelSize: 13
                                 Layout.fillWidth: true
@@ -504,13 +503,14 @@ Item {
                     Column {
                         width: parent.width
                         spacing: 5
-                        Text { text: "Amber warmth"; color: "#D5D7DF"; font.pixelSize: 12; renderType: Text.NativeRendering }
+                        Text { text: "Warm night tint"; color: "#FFFBF2"; font.pixelSize: 13; font.weight: Font.Medium; renderType: Text.NativeRendering }
+                        Text { text: "Softens blue light in the evening"; color: Qt.rgba(0.84, 0.85, 0.88, 0.68); font.pixelSize: 11; renderType: Text.NativeRendering }
                         GlassSegmentControl {
                             width: parent.width
                             options: [
                                 { id: "off", label: "Off" },
-                                { id: "auto", label: "Night" },
-                                { id: "on", label: "On" }
+                                { id: "auto", label: "Evening" },
+                                { id: "on", label: "Always On" }
                             ]
                             currentValue: sheet.curAmber
                             onSelected: function(v) { studio.setSetting("amber_mode", v) }
@@ -520,7 +520,8 @@ Item {
                     Column {
                         width: parent.width
                         spacing: 5
-                        Text { text: "Now Playing"; color: "#D5D7DF"; font.pixelSize: 12; renderType: Text.NativeRendering }
+                        Text { text: "Now Playing card"; color: "#FFFBF2"; font.pixelSize: 13; font.weight: Font.Medium; renderType: Text.NativeRendering }
+                        Text { text: "Shows a floating card when Spotify or media is playing"; color: Qt.rgba(0.84, 0.85, 0.88, 0.68); font.pixelSize: 11; renderType: Text.NativeRendering }
                         GlassSegmentControl {
                             width: parent.width
                             options: [
@@ -530,153 +531,6 @@ Item {
                             ]
                             currentValue: sheet.curMedia
                             onSelected: function(v) { studio.updateSettings({ media_mode: v, show_media: v !== "off" }) }
-                        }
-                    }
-
-                    /* Reworked Interactive Focus Timer Card */
-                    Rectangle {
-                        width: parent.width
-                        implicitHeight: focusCardCol.implicitHeight + 22
-                        radius: 14
-                        color: (studio.focusActive || studio.focusCompleted)
-                            ? Qt.rgba(0.965, 0.808, 0.569, 0.10)
-                            : Qt.rgba(1.0, 0.98, 0.94, 0.045)
-                        border.width: 1
-                        border.color: (studio.focusActive || studio.focusCompleted)
-                            ? Qt.rgba(0.965, 0.808, 0.569, 0.36)
-                            : Qt.rgba(1.0, 0.97, 0.91, 0.12)
-
-                        Column {
-                            id: focusCardCol
-                            anchors.fill: parent
-                            anchors.margins: 11
-                            spacing: 9
-
-                            RowLayout {
-                                width: parent.width
-                                spacing: 8
-                                Column {
-                                    Layout.fillWidth: true
-                                    spacing: 1
-                                    Text {
-                                        text: "Focus timer"
-                                        color: "#FFFBF2"
-                                        font.pixelSize: 13
-                                        font.weight: Font.DemiBold
-                                        renderType: Text.NativeRendering
-                                    }
-                                    Text {
-                                        text: studio.focusCompleted
-                                            ? (studio.focusIsBreak ? "Break finished — ready to jump back in?" : "Session finished — take a quick breather?")
-                                            : (studio.focusActive
-                                                ? (studio.focusPaused ? "Session paused" : (studio.focusIsBreak ? "Break countdown running on screen" : "Live countdown running on screen"))
-                                                : "Countdown timer with a soft chime when time's up")
-                                        color: Qt.rgba(0.84, 0.85, 0.88, 0.72)
-                                        font.pixelSize: 11
-                                        wrapMode: Text.WordWrap
-                                        width: parent.width
-                                        renderType: Text.NativeRendering
-                                    }
-                                }
-                                Text {
-                                    visible: studio.focusActive
-                                    text: studio.focusTimeText
-                                    color: "#F6CE91"
-                                    font.pixelSize: 18
-                                    font.weight: Font.DemiBold
-                                    renderType: Text.NativeRendering
-                                }
-                            }
-
-                            /* Live progress bar while active */
-                            Rectangle {
-                                visible: studio.focusActive
-                                width: parent.width
-                                height: 4
-                                radius: 2
-                                color: Qt.rgba(1.0, 0.98, 0.94, 0.12)
-                                Rectangle {
-                                    width: Math.max(6, parent.width * Math.min(1.0, studio.focusProgress))
-                                    height: parent.height
-                                    radius: parent.radius
-                                    color: studio.focusIsBreak ? "#8CE0C3" : "#F6CE91"
-                                    Behavior on width { NumberAnimation { duration: 250; easing.type: Easing.OutCubic } }
-                                }
-                            }
-
-                            /* Idle state: pick length + Start button */
-                            Column {
-                                visible: !studio.focusActive && !studio.focusCompleted
-                                width: parent.width
-                                spacing: 8
-
-                                GlassSegmentControl {
-                                    width: parent.width
-                                    options: [
-                                        { id: 15, label: "15m" },
-                                        { id: 25, label: "25m" },
-                                        { id: 45, label: "45m" },
-                                        { id: 60, label: "60m" }
-                                    ]
-                                    currentValue: sheet.selectedFocusMins
-                                    onSelected: function(v) { sheet.selectedFocusMins = Number(v) }
-                                }
-
-                                GlassButton {
-                                    width: parent.width
-                                    text: "Start " + sheet.selectedFocusMins + " min Focus"
-                                    compact: true
-                                    accent: true
-                                    onClicked: studio.startFocusTimer(sheet.selectedFocusMins)
-                                }
-                            }
-
-                            /* Active state: Pause/Resume + Stop */
-                            RowLayout {
-                                visible: studio.focusActive
-                                width: parent.width
-                                spacing: 8
-
-                                GlassButton {
-                                    Layout.fillWidth: true
-                                    text: studio.focusPaused ? "Resume" : "Pause"
-                                    compact: true
-                                    accent: studio.focusPaused
-                                    subtle: !studio.focusPaused
-                                    onClicked: studio.toggleFocusPause()
-                                }
-                                GlassButton {
-                                    Layout.fillWidth: true
-                                    text: "Stop"
-                                    compact: true
-                                    subtle: true
-                                    onClicked: studio.stopFocusTimer()
-                                }
-                            }
-
-                            /* Completed state: Start 5m Break + Done */
-                            RowLayout {
-                                visible: studio.focusCompleted
-                                width: parent.width
-                                spacing: 8
-
-                                GlassButton {
-                                    Layout.fillWidth: true
-                                    visible: !studio.focusIsBreak
-                                    text: "Start 5m Break"
-                                    compact: true
-                                    accent: true
-                                    onClicked: studio.startFocusBreak(5)
-                                }
-                                GlassButton {
-                                    Layout.fillWidth: true
-                                    text: "Done"
-                                    compact: true
-                                    subtle: !studio.focusIsBreak
-                                    accent: studio.focusIsBreak
-                                    onClicked: studio.dismissFocusComplete()
-                                }
-                            }
                         }
                     }
                 }
@@ -726,7 +580,13 @@ Item {
                                     renderType: Text.NativeRendering
                                 }
                                 Text {
-                                    text: Number(modelData.value !== undefined ? modelData.value : modelData.default).toFixed(2)
+                                    text: {
+                                        var mn = Number(modelData.min !== undefined ? modelData.min : 0.0)
+                                        var mx = Number(modelData.max !== undefined ? modelData.max : 1.0)
+                                        var val = Number(modelData.value !== undefined ? modelData.value : modelData.default)
+                                        if (mx > mn) return Math.round(((val - mn) / (mx - mn)) * 100) + "%"
+                                        return Math.round(val * 100) + "%"
+                                    }
                                     color: "#F6CE91"
                                     font.pixelSize: 12
                                     font.weight: Font.DemiBold
@@ -831,9 +691,8 @@ Item {
                             Repeater {
                                 model: [
                                     { key: "touch_canvas",     label: "Canvas touch ripples",      def: true },
-                                    { key: "vinyl_mood",       label: "Album art color glow",      def: true },
-                                    { key: "room_light_auto",  label: "Room-light contrast",       def: true },
-                                    { key: "weather_enabled",  label: "Live weather sync",         def: false },
+                                    { key: "vinyl_mood",       label: "Match music colors",        def: true },
+                                    { key: "room_light_auto",  label: "Auto day/night brightness", def: true },
                                     { key: "terrarium_memory", label: "Remember scene progress",   def: true },
                                     { key: "audio_reactive",   label: "React to playing music",    def: false }
                                 ]

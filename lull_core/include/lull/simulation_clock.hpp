@@ -29,8 +29,9 @@ public:
     void setPassResolutionAndIndex(float w, float h, int passIndex);
 
 private:
-    double m_latDeg = 35.68;
-    double m_lonDeg = 139.69;
+    bool m_hasCustomLocation = false;
+    double m_latDeg = 32.0;
+    double m_lonDeg = 0.0;
     double m_elapsed = 0.0;
     uint64_t m_frameIndex = 0;
 

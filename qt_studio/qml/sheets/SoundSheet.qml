@@ -182,7 +182,7 @@ Item {
                         Text {
                             id: duckLbl
                             anchors.centerIn: parent
-                            text: "Lowered"
+                            text: "Quiet (music playing)"
                             color: "#F6CE91"
                             font.pixelSize: 11
                             font.weight: Font.DemiBold
@@ -306,30 +306,52 @@ Item {
                                         ? Qt.rgba(0.965, 0.808, 0.569, 0.44)
                                         : Qt.rgba(1.0, 0.97, 0.91, rowMa.containsMouse ? 0.16 : 0.07)
 
-                                    Column {
-                                        anchors.left: parent.left
-                                        anchors.right: parent.right
-                                        anchors.verticalCenter: parent.verticalCenter
+                                    RowLayout {
+                                        anchors.fill: parent
                                         anchors.leftMargin: 12
                                         anchors.rightMargin: 12
-                                        spacing: 2
+                                        spacing: 8
 
-                                        Text {
-                                            text: sRow.modelData.label
-                                            color: sRow.isCur ? "#F6CE91" : "#FFFBF2"
-                                            font.pixelSize: 13
-                                            font.weight: sRow.isCur ? Font.DemiBold : Font.Medium
-                                            elide: Text.ElideRight
-                                            width: parent.width
-                                            renderType: Text.NativeRendering
+                                        Column {
+                                            Layout.fillWidth: true
+                                            spacing: 2
+
+                                            Text {
+                                                text: sRow.modelData.label
+                                                color: sRow.isCur ? "#F6CE91" : "#FFFBF2"
+                                                font.pixelSize: 13
+                                                font.weight: sRow.isCur ? Font.DemiBold : Font.Medium
+                                                elide: Text.ElideRight
+                                                width: parent.width
+                                                renderType: Text.NativeRendering
+                                            }
+                                            Text {
+                                                text: sRow.modelData.desc
+                                                color: Qt.rgba(0.84, 0.85, 0.88, 0.68)
+                                                font.pixelSize: 11
+                                                elide: Text.ElideRight
+                                                width: parent.width
+                                                renderType: Text.NativeRendering
+                                            }
                                         }
-                                        Text {
-                                            text: sRow.modelData.desc
-                                            color: Qt.rgba(0.84, 0.85, 0.88, 0.68)
-                                            font.pixelSize: 11
-                                            elide: Text.ElideRight
-                                            width: parent.width
-                                            renderType: Text.NativeRendering
+
+                                        Rectangle {
+                                            visible: sRow.isCur && sheet.soundEnabled
+                                            implicitWidth: playingTag.implicitWidth + 12
+                                            implicitHeight: 20
+                                            radius: 10
+                                            color: Qt.rgba(0.965, 0.808, 0.569, 0.22)
+                                            border.width: 1
+                                            border.color: Qt.rgba(0.965, 0.808, 0.569, 0.48)
+                                            Text {
+                                                id: playingTag
+                                                anchors.centerIn: parent
+                                                text: "Playing"
+                                                color: "#F6CE91"
+                                                font.pixelSize: 10
+                                                font.weight: Font.DemiBold
+                                                renderType: Text.NativeRendering
+                                            }
                                         }
                                     }
                                 }
@@ -426,7 +448,7 @@ Item {
                         RowLayout {
                             width: parent.width
                             Text {
-                                text: "Layer blend"
+                                text: "Background volume"
                                 color: "#D5D7DF"
                                 font.pixelSize: 12
                                 Layout.fillWidth: true

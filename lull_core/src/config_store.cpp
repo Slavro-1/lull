@@ -334,6 +334,11 @@ StudioSettings ConfigStore::tableToSettings(const toml::Table &raw, bool existin
     s.pacing = normalizePacing(getStr("pacing", s.pacing));
     s.renderQuality = normalizeRenderQuality(getStr("render_quality", s.renderQuality));
     s.weatherEnabled = getBool("weather_enabled", s.weatherEnabled);
+    s.timeOfDay = getStr("time_of_day", s.timeOfDay);
+    if (s.timeOfDay != "auto" && s.timeOfDay != "morning" && s.timeOfDay != "day" &&
+        s.timeOfDay != "sunset" && s.timeOfDay != "night") {
+        s.timeOfDay = "auto";
+    }
     s.weatherCity = getStr("weather_city", s.weatherCity);
     s.lat = getDbl("lat", s.lat, -90.0, 90.0);
     s.lon = getDbl("lon", s.lon, -180.0, 180.0);
@@ -418,6 +423,7 @@ toml::Table ConfigStore::settingsToTable(const StudioSettings &s) {
     putS("pacing", s.pacing);
     putS("render_quality", s.renderQuality);
     putB("weather_enabled", s.weatherEnabled);
+    putS("time_of_day", s.timeOfDay);
     putS("weather_city", s.weatherCity);
     putD("lat", s.lat);
     putD("lon", s.lon);

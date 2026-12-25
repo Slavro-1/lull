@@ -171,8 +171,31 @@ StudioController::StudioController(const QString &repoRoot,
                     m_onBattery = onBattery;
                     updatePacing();
                 }
+                emit weatherStatusChanged();
+            });
+    connect(m_telemetry, &LiveTelemetryService::locationResolved, this,
+            [this](double lat, double lon, const QString &city, bool fromCitySearch) {
+                if (fromCitySearch) {
+                    updateSettings(QVariantMap{
+                        {QStringLiteral("lat"), lat},
+                        {QStringLiteral("lon"), lon},
+                        {QStringLiteral("weather_city"), city},
+                        {QStringLiteral("weather_enabled"), true},
+                        {QStringLiteral("show_weather"), true},
+                    });
+                    showToast(QStringLiteral("Location synced · %1").arg(city), 2800);
+                } else {
+                    pushAllStateToEngine();
+                }
+                emit weatherStatusChanged();
+            });
+    connect(m_telemetry, &LiveTelemetryService::citySearchFailed, this,
+            [this](const QString &msg) {
+                showToast(msg, 3000);
+                emit weatherStatusChanged();
             });
     connect(this, &StudioController::settingsChanged, this, &StudioController::effectiveClockZoneChanged);
+    connect(this, &StudioController::settingsChanged, this, &StudioController::weatherStatusChanged);
     connect(this, &StudioController::activeWorldChanged, this, &StudioController::effectiveClockZoneChanged);
     buildStaticCatalogs();
     m_lastRotateMs = QDateTime::currentMSecsSinceEpoch();
@@ -288,7 +311,8 @@ bool StudioController::startBridgeAndLoadSync() {
         m_telemetry->configure(
             m_settings.value(QStringLiteral("weather_enabled"), false).toBool(),
             m_settings.value(QStringLiteral("lat"), 0.0).toDouble(),
-            m_settings.value(QStringLiteral("lon"), 0.0).toDouble());
+            m_settings.value(QStringLiteral("lon"), 0.0).toDouble(),
+            m_settings.value(QStringLiteral("weather_city")).toString());
         m_telemetry->start();
     }
 
@@ -736,6 +760,12 @@ void StudioController::pushAllStateToEngine() {
         m_settings.value(QStringLiteral("room_light_auto"), true).toBool(),
         m_zenMode, clockMode()
     );
+    double effLat = m_settings.value(QStringLiteral("lat"), 0.0).toDouble();
+    double effLon = m_settings.value(QStringLiteral("lon"), 0.0).toDouble();
+    if (effLat == 0.0 && effLon == 0.0 && m_telemetry) {
+        effLat = m_telemetry->effectiveLat();
+        effLon = m_telemetry->effectiveLon();
+    }
     m_canvas->applySceneTuning(
         static_cast<float>(m_speed),
         static_cast<float>(m_settings.value(QStringLiteral("bloom"), 1.0).toDouble()),
@@ -743,15 +773,17 @@ void StudioController::pushAllStateToEngine() {
         m_settings.value(QStringLiteral("touch_canvas"), true).toBool(),
         m_settings.value(QStringLiteral("terrarium_memory"), true).toBool(),
         m_settings.value(QStringLiteral("weather_enabled"), false).toBool(),
-        m_settings.value(QStringLiteral("lat"), 0.0).toDouble(),
-        m_settings.value(QStringLiteral("lon"), 0.0).toDouble(),
-        m_settings.value(QStringLiteral("render_quality"), QStringLiteral("auto")).toString()
+        effLat,
+        effLon,
+        m_settings.value(QStringLiteral("render_quality"), QStringLiteral("auto")).toString(),
+        m_settings.value(QStringLiteral("time_of_day"), QStringLiteral("auto")).toString()
     );
     if (m_telemetry) {
         m_telemetry->configure(
             m_settings.value(QStringLiteral("weather_enabled"), false).toBool(),
             m_settings.value(QStringLiteral("lat"), 0.0).toDouble(),
-            m_settings.value(QStringLiteral("lon"), 0.0).toDouble());
+            m_settings.value(QStringLiteral("lon"), 0.0).toDouble(),
+            m_settings.value(QStringLiteral("weather_city")).toString());
     }
     m_canvas->applyLab(m_activeSheet == QStringLiteral("lab"), m_labSplitAb, static_cast<float>(m_labSplitX));
 }
@@ -1529,6 +1561,10 @@ void StudioController::setFocusTimer(int minutes) {
 }
 
 void StudioController::startFocusTimer(int minutes) {
+    startFocusSession(minutes, false, false);
+}
+
+void StudioController::startFocusSession(int minutes, bool hideDistractions, bool autoMusic) {
     const int mins = std::clamp(minutes, 1, 180);
     m_focusMinutes = mins;
     m_focusTotalSec = mins * 60;
@@ -1536,7 +1572,15 @@ void StudioController::startFocusTimer(int minutes) {
     m_focusPausedRemMs = 0;
     m_focusCompleted = false;
     m_focusIsBreak = false;
-    showToast(QStringLiteral("Focus started · %1 min").arg(mins), 2200);
+    m_focusAutoHidUi = hideDistractions;
+    if (autoMusic && !m_settings.value(QStringLiteral("sound_enabled"), false).toBool()) {
+        setSetting(QStringLiteral("sound_enabled"), true);
+    }
+    if (hideDistractions) {
+        closeSheets();
+        setZenMode(true);
+    }
+    showToast(QStringLiteral("Focus started · %1 min (Session %2 of 4)").arg(mins).arg(m_focusSessionNumber), 2400);
     maybeClick();
     emit statusPillsChanged();
 }
@@ -1576,17 +1620,70 @@ void StudioController::stopFocusTimer() {
     m_focusPausedRemMs = 0;
     m_focusCompleted = false;
     m_focusIsBreak = false;
+    if (m_focusAutoHidUi) {
+        m_focusAutoHidUi = false;
+        setZenMode(false);
+    }
     maybeClick();
     emit statusPillsChanged();
 }
 
 void StudioController::dismissFocusComplete() {
+    if (!m_focusIsBreak) {
+        m_focusSessionNumber = (m_focusSessionNumber % 4) + 1;
+    }
     m_focusCompleted = false;
     m_focusIsBreak = false;
     m_focusMinutes = 0;
     m_focusTotalSec = 0;
+    if (m_focusAutoHidUi) {
+        m_focusAutoHidUi = false;
+        setZenMode(false);
+    }
     maybeClick();
     emit statusPillsChanged();
+}
+
+QString StudioController::weatherStatusText() const {
+    const QString tod = m_settings.value(QStringLiteral("time_of_day"), QStringLiteral("auto")).toString();
+    QString todSuffix;
+    if (tod == QStringLiteral("morning")) todSuffix = QStringLiteral(" · Morning override");
+    else if (tod == QStringLiteral("day")) todSuffix = QStringLiteral(" · Daytime override");
+    else if (tod == QStringLiteral("sunset")) todSuffix = QStringLiteral(" · Sunset override");
+    else if (tod == QStringLiteral("night")) todSuffix = QStringLiteral(" · Night override");
+    const QString base = m_telemetry ? m_telemetry->weatherSummary()
+                                     : QStringLiteral("Using your computer's local time for day & night");
+    return base + todSuffix;
+}
+
+void StudioController::searchWeatherCity(const QString &city) {
+    if (!m_telemetry) return;
+    showToast(QStringLiteral("Looking up %1…").arg(city.trimmed()), 1800);
+    m_telemetry->searchCity(city);
+}
+
+void StudioController::useAutoWeatherLocation() {
+    updateSettings(QVariantMap{
+        {QStringLiteral("lat"), 0.0},
+        {QStringLiteral("lon"), 0.0},
+        {QStringLiteral("weather_city"), QString()},
+        {QStringLiteral("weather_enabled"), true},
+        {QStringLiteral("show_weather"), true},
+    });
+    if (m_telemetry) m_telemetry->clearManualLocation();
+    showToast(QStringLiteral("Auto-detecting your location…"), 2200);
+    emit weatherStatusChanged();
+}
+
+void StudioController::previewSoundPreset(const QString &presetId) {
+    if (!m_canvas) return;
+    const QString clean = presetId.trimmed().toLower();
+    if (clean.isEmpty() || clean == QStringLiteral("none")) {
+        m_canvas->applyAudio(false, QStringLiteral("none"), 0.0f, QStringLiteral("none"), 0.0f, false);
+        return;
+    }
+    const float vol = static_cast<float>(std::max(0.42, m_settings.value(QStringLiteral("sound_volume"), 0.45).toDouble()));
+    m_canvas->applyAudio(true, clean, vol, QStringLiteral("none"), 0.0f, false);
 }
 
 bool StudioController::focusActive() const {

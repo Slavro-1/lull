@@ -36,6 +36,7 @@ struct StudioSettings {
     std::string pacing = "whisper";
     std::string renderQuality = "auto";
     bool weatherEnabled = false;
+    std::string timeOfDay = "auto";
     std::string weatherCity;
     double lat = 0.0;
     double lon = 0.0;

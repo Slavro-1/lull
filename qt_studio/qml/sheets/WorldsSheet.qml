@@ -357,7 +357,7 @@ Item {
                                 }
                                 Text {
                                     anchors.horizontalCenter: parent.horizontalCenter
-                                    text: sheet.creatorSourcePath.length > 0 ? "4×4 loop atlas ready" : "Pick a photo or video"
+                                    text: sheet.creatorSourcePath.length > 0 ? "Video ready" : "Pick a photo or video"
                                     color: Qt.rgba(0.84, 0.85, 0.88, 0.72)
                                     font.pixelSize: 11
                                     renderType: Text.NativeRendering
@@ -478,7 +478,10 @@ Item {
                                 compact: true
                                 active: sheet.creatorSound === modelData.id
                                 subtle: sheet.creatorSound !== modelData.id
-                                onClicked: sheet.creatorSound = modelData.id
+                                onClicked: {
+                                    sheet.creatorSound = modelData.id
+                                    studio.previewSoundPreset(modelData.id)
+                                }
                             }
                         }
                     }
@@ -490,7 +493,10 @@ Item {
                         GlassButton {
                             text: "Cancel"
                             subtle: true
-                            onClicked: sheet.creatorOpen = false
+                            onClicked: {
+                                sheet.creatorOpen = false
+                                studio.setSetting("sound_enabled", Boolean(studio.settings.sound_enabled))
+                            }
                         }
                         GlassButton {
                             text: "Create World"

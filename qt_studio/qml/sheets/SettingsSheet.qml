@@ -233,6 +233,143 @@ Item {
                             }
                         }
 
+                        /* Card: Real-World Sync (Time of Day & Live Weather) */
+                        Rectangle {
+                            width: parent.width
+                            implicitHeight: syncCol.implicitHeight + 28
+                            radius: 18
+                            color: Qt.rgba(1.0, 0.98, 0.94, 0.04)
+                            border.width: 1
+                            border.color: Qt.rgba(1.0, 0.97, 0.91, 0.11)
+
+                            Column {
+                                id: syncCol
+                                anchors.fill: parent
+                                anchors.margins: 14
+                                spacing: 12
+
+                                Text {
+                                    text: "REAL-WORLD SYNC"
+                                    color: Qt.rgba(0.965, 0.808, 0.569, 0.82)
+                                    font.pixelSize: 11
+                                    font.weight: Font.Bold
+                                    font.letterSpacing: 1.1
+                                    renderType: Text.NativeRendering
+                                }
+
+                                Column {
+                                    width: parent.width
+                                    spacing: 6
+                                    RowLayout {
+                                        width: parent.width
+                                        Column {
+                                            Layout.fillWidth: true
+                                            spacing: 2
+                                            Text { text: "Time of day lighting"; color: "#FFFBF2"; font.pixelSize: 14; font.weight: Font.Medium; renderType: Text.NativeRendering }
+                                            Text { text: "Match outdoor skies to your real clock, or lock your favorite time"; color: Qt.rgba(0.84, 0.85, 0.88, 0.68); font.pixelSize: 12; renderType: Text.NativeRendering }
+                                        }
+                                    }
+                                    GlassSegmentControl {
+                                        width: parent.width
+                                        options: [
+                                            { id: "auto",    label: "Real Time" },
+                                            { id: "morning", label: "Morning" },
+                                            { id: "day",     label: "Day" },
+                                            { id: "sunset",  label: "Sunset" },
+                                            { id: "night",   label: "Night" }
+                                        ]
+                                        currentValue: String(studio.settings.time_of_day || "auto")
+                                        onSelected: function(v) { studio.setSetting("time_of_day", String(v)) }
+                                    }
+                                }
+
+                                Rectangle { width: parent.width; height: 1; color: Qt.rgba(1.0, 0.97, 0.91, 0.08) }
+
+                                RowLayout {
+                                    width: parent.width
+                                    spacing: 12
+                                    Column {
+                                        Layout.fillWidth: true
+                                        spacing: 2
+                                        Text { text: "Sync with local weather"; color: "#FFFBF2"; font.pixelSize: 14; font.weight: Font.Medium; renderType: Text.NativeRendering }
+                                        Text {
+                                            text: studio.weatherStatusText
+                                            color: Boolean(studio.settings.weather_enabled)
+                                                ? "#F6CE91"
+                                                : Qt.rgba(0.84, 0.85, 0.88, 0.68)
+                                            font.pixelSize: 12
+                                            elide: Text.ElideRight
+                                            width: parent.width
+                                            renderType: Text.NativeRendering
+                                        }
+                                    }
+                                    GlassSwitch {
+                                        checked: Boolean(studio.settings.weather_enabled)
+                                        onToggled: function(v) {
+                                            studio.updateSettings({ weather_enabled: v, show_weather: v })
+                                        }
+                                    }
+                                }
+
+                                /* City search & Auto-detect (shown when weather sync is enabled) */
+                                RowLayout {
+                                    width: parent.width
+                                    spacing: 8
+                                    visible: Boolean(studio.settings.weather_enabled)
+
+                                    Rectangle {
+                                        Layout.fillWidth: true
+                                        implicitHeight: 34
+                                        radius: 11
+                                        color: Qt.rgba(1.0, 0.98, 0.94, 0.07)
+                                        border.width: 1
+                                        border.color: cityInput.activeFocus
+                                            ? Qt.rgba(0.965, 0.808, 0.569, 0.55)
+                                            : Qt.rgba(1.0, 0.97, 0.91, 0.16)
+
+                                        TextInput {
+                                            id: cityInput
+                                            anchors.fill: parent
+                                            anchors.leftMargin: 11
+                                            anchors.rightMargin: 11
+                                            verticalAlignment: TextInput.AlignVCenter
+                                            color: "#FFFBF2"
+                                            font.pixelSize: 13
+                                            text: String(studio.settings.weather_city || "")
+                                            onAccepted: studio.searchWeatherCity(text)
+                                            Text {
+                                                anchors.fill: parent
+                                                verticalAlignment: Text.AlignVCenter
+                                                text: "Type a city (e.g. Riyadh, London, New York)…"
+                                                color: Qt.rgba(0.84, 0.85, 0.88, 0.45)
+                                                font.pixelSize: 12
+                                                visible: cityInput.text.length === 0
+                                                renderType: Text.NativeRendering
+                                            }
+                                        }
+                                    }
+
+                                    GlassButton {
+                                        text: "Set City"
+                                        compact: true
+                                        accent: true
+                                        enabled: cityInput.text.trim().length > 0
+                                        onClicked: studio.searchWeatherCity(cityInput.text)
+                                    }
+
+                                    GlassButton {
+                                        text: "Auto"
+                                        compact: true
+                                        subtle: true
+                                        onClicked: {
+                                            cityInput.text = ""
+                                            studio.useAutoWeatherLocation()
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
                         /* Card: World Rotation */
                         Rectangle {
                             width: parent.width
@@ -415,6 +552,7 @@ Item {
                                         required property var modelData
                                         width: perfCol.width
                                         spacing: 12
+                                        visible: !(modelData.key === "hide_resting_handle" && Boolean(studio.settings.always_show_dock))
 
                                         Rectangle { width: parent.width; height: 1; color: Qt.rgba(1.0, 0.97, 0.91, 0.08) }
 
@@ -498,9 +636,10 @@ Item {
                                         GlassSelect {
                                             implicitWidth: 215
                                             options: [
+                                                { id: 1,  label: "1 minute" },
+                                                { id: 3,  label: "3 minutes" },
                                                 { id: 5,  label: "5 minutes" },
                                                 { id: 10, label: "10 minutes" },
-                                                { id: 13, label: "13 minutes" },
                                                 { id: 15, label: "15 minutes" },
                                                 { id: 30, label: "30 minutes" }
                                             ]
@@ -606,10 +745,10 @@ Item {
                                     GlassSelect {
                                         implicitWidth: 230
                                         options: [
-                                            { id: "mirror",       label: "Mirror across displays" },
-                                            { id: "pair",         label: "Companion world pair" },
-                                            { id: "independent",  label: "Independent per display" },
-                                            { id: "primary_only", label: "Primary display only" }
+                                            { id: "mirror",       label: "Same scene on all screens" },
+                                            { id: "pair",         label: "Different scene per screen" },
+                                            { id: "independent",  label: "Independent per screen" },
+                                            { id: "primary_only", label: "Main screen only" }
                                         ]
                                         currentValue: String(studio.settings.multi_monitor || "mirror")
                                         onSelected: function(v) { studio.setSetting("multi_monitor", v) }
@@ -625,7 +764,7 @@ Item {
                                         Layout.fillWidth: true
                                         spacing: 2
                                         Text { text: "Ambilight room lighting"; color: "#FFFBF2"; font.pixelSize: 14; font.weight: Font.Medium; renderType: Text.NativeRendering }
-                                        Text { text: "Sync smart lights or RGB keyboards with the scene colors"; color: Qt.rgba(0.84, 0.85, 0.88, 0.68); font.pixelSize: 12; renderType: Text.NativeRendering }
+                                        Text { text: "Sync lights with scene colors (requires OpenRGB, Philips Hue, or Yeelight)"; color: Qt.rgba(0.84, 0.85, 0.88, 0.68); font.pixelSize: 12; renderType: Text.NativeRendering }
                                     }
                                     GlassSwitch {
                                         checked: Boolean(studio.settings.ambilight_enabled)
@@ -797,7 +936,7 @@ Item {
                                 spacing: 12
 
                                 Text {
-                                    text: "CAPTURE & WORLD LAB"
+                                    text: "SAVE PHOTOS & CLIPS"
                                     color: Qt.rgba(0.965, 0.808, 0.569, 0.82)
                                     font.pixelSize: 11
                                     font.weight: Font.Bold
@@ -816,20 +955,6 @@ Item {
                                     }
                                     GlassButton { text: "4K Photo"; compact: true; subtle: true; onClicked: studio.exportCapture("png") }
                                     GlassButton { text: "15s Clip"; compact: true; subtle: true; onClicked: studio.exportCapture("mp4") }
-                                }
-
-                                Rectangle { width: parent.width; height: 1; color: Qt.rgba(1.0, 0.97, 0.91, 0.08) }
-
-                                RowLayout {
-                                    width: parent.width
-                                    spacing: 10
-                                    Column {
-                                        Layout.fillWidth: true
-                                        spacing: 2
-                                        Text { text: "World Lab (L)"; color: "#FFFBF2"; font.pixelSize: 14; font.weight: Font.Medium; renderType: Text.NativeRendering }
-                                        Text { text: "Compare visual effects, refresh scenes, and view performance stats"; color: Qt.rgba(0.84, 0.85, 0.88, 0.68); font.pixelSize: 12; renderType: Text.NativeRendering }
-                                    }
-                                    GlassButton { text: "Open Lab"; compact: true; accent: true; onClicked: studio.setActiveSheet("lab") }
                                 }
                             }
                         }
@@ -895,6 +1020,20 @@ Item {
                                         Text { text: "Copies basic app info if you ever need help (personal details removed)"; color: Qt.rgba(0.84, 0.85, 0.88, 0.68); font.pixelSize: 12; renderType: Text.NativeRendering }
                                     }
                                     GlassButton { text: "Copy Info"; compact: true; subtle: true; onClicked: studio.copyDiagnostics() }
+                                }
+
+                                Rectangle { width: parent.width; height: 1; color: Qt.rgba(1.0, 0.97, 0.91, 0.08) }
+
+                                RowLayout {
+                                    width: parent.width
+                                    spacing: 10
+                                    Column {
+                                        Layout.fillWidth: true
+                                        spacing: 2
+                                        Text { text: "Advanced / Developer Lab"; color: "#FFFBF2"; font.pixelSize: 14; font.weight: Font.Medium; renderType: Text.NativeRendering }
+                                        Text { text: "Performance stats, split-screen compare & shader reload"; color: Qt.rgba(0.84, 0.85, 0.88, 0.68); font.pixelSize: 12; renderType: Text.NativeRendering }
+                                    }
+                                    GlassButton { text: "Open Lab"; compact: true; subtle: true; onClicked: studio.setActiveSheet("lab") }
                                 }
 
                                 Rectangle { width: parent.width; height: 1; color: Qt.rgba(1.0, 0.97, 0.91, 0.08) }

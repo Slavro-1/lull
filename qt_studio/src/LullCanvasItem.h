@@ -88,6 +88,7 @@ public:
         bool weatherEnabled = false;
         double lat = 0.0;
         double lon = 0.0;
+        QString timeOfDay = QStringLiteral("auto");
         QString renderQuality = QStringLiteral("auto");
 
         bool labProfilePasses = false;
@@ -139,7 +140,8 @@ public:
                    bool vinylMood, bool roomLightAuto, bool zenMode, const QString &clockMode);
     void applySceneTuning(float speed, float bloom, float audioGain,
                           bool touchCanvas, bool terrariumMemory, bool weatherEnabled,
-                          double lat, double lon, const QString &renderQuality = QStringLiteral("auto"));
+                          double lat, double lon, const QString &renderQuality = QStringLiteral("auto"),
+                          const QString &timeOfDay = QStringLiteral("auto"));
     void applyLiveTelemetry(const lull::LiveExternalState &live);
     void applyLab(bool profilePasses, bool splitAb, float splitX);
     void queueWorldParam(const QString &name, float value);

@@ -37,6 +37,7 @@ Window {
         || (worldsSheet.visible && worldsSheet.hovered)
         || (soundSheet.visible && soundSheet.hovered)
         || (lookSheet.visible && lookSheet.hovered)
+        || (focusSheet.visible && focusSheet.hovered)
         || (settingsSheet.visible && settingsSheet.hovered)
         || (labSheet.visible && labSheet.hovered)
         || (paletteSheet.visible && paletteSheet.hovered)
@@ -73,6 +74,7 @@ Window {
         || worldsSheet.visible
         || soundSheet.visible
         || lookSheet.visible
+        || focusSheet.visible
         || settingsSheet.visible
         || labSheet.visible
         || paletteSheet.visible
@@ -245,7 +247,7 @@ Window {
 
     Timer {
         id: idleHideTimer
-        interval: 4000
+        interval: 7000
         running: true
         repeat: false
         onTriggered: {
@@ -353,12 +355,13 @@ Window {
 
     SpringValue { id: dockPillX; stiffness: 520; dampingRatio: 0.84 }
     SpringValue { id: dockPillW; stiffness: 520; dampingRatio: 0.84 }
-    SpringValue { id: dockPillAlpha; target: (studio.activeSheet === "worlds" || studio.activeSheet === "sound" || studio.activeSheet === "look" || studio.activeSheet === "settings") ? 1.0 : 0.0; stiffness: 460; dampingRatio: 0.88 }
+    SpringValue { id: dockPillAlpha; target: (studio.activeSheet === "worlds" || studio.activeSheet === "sound" || studio.activeSheet === "look" || studio.activeSheet === "focus" || studio.activeSheet === "settings") ? 1.0 : 0.0; stiffness: 460; dampingRatio: 0.88 }
 
     function syncDockCapsule() {
         var b = studio.activeSheet === "worlds" ? btnWorlds
               : studio.activeSheet === "sound" ? btnSound
               : studio.activeSheet === "look" ? btnLook
+              : studio.activeSheet === "focus" ? btnFocus
               : studio.activeSheet === "settings" ? btnSettings
               : null
         if (b) {
@@ -848,7 +851,7 @@ Window {
             dockVisible: dockSpring.value > 0.05
             dockWidth: dockShell.fullW
             dockTopY: dockShell.y
-            leftSheetOpen: lookSheet.visible || soundSheet.visible
+            leftSheetOpen: lookSheet.visible || soundSheet.visible || focusSheet.visible
             rightSheetOpen: labSheet.visible
         }
 
@@ -1122,6 +1125,21 @@ Window {
                         }
                     }
                     GlassButton {
+                        id: btnFocus
+                        text: studio.focusActive ? ("Focus · " + studio.focusTimeText) : "Focus"
+                        tooltipText: "Focus Timer (Pomodoro)"
+                        tooltipShortcut: ""
+                        active: studio.activeSheet === "focus" || studio.focusActive
+                        onHoveredChanged: {
+                            if (hovered) win.requestTooltip(btnFocus, dockShell, tooltipText, tooltipShortcut, "above")
+                            else win.clearTooltip(btnFocus)
+                        }
+                        onClicked: {
+                            win.dismissTooltip()
+                            studio.toggleSheet("focus")
+                        }
+                    }
+                    GlassButton {
                         id: btnSettings
                         text: "Settings"
                         tooltipText: "Settings"
@@ -1236,6 +1254,16 @@ Window {
             sceneWidth: win.width
             sceneHeight: win.height
             isOpen: studio.activeSheet === "look"
+            reducedTransparency: win.reducedTrans
+        }
+
+        FocusSheet {
+            id: focusSheet
+            blurSource: sharedBlurTex
+            sharpSource: sharpSceneTex
+            sceneWidth: win.width
+            sceneHeight: win.height
+            isOpen: studio.activeSheet === "focus"
             reducedTransparency: win.reducedTrans
         }
 

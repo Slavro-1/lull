@@ -243,11 +243,13 @@ public:
             ts.touchCanvas = st.touchCanvas;
             ts.terrariumMemory = st.terrariumMemory;
             ts.weatherEnabled = st.weatherEnabled;
+            if (st.timeOfDay == QStringLiteral("morning")) { ts.sunOverride = true; ts.sunVal = 0.22f; }
+            else if (st.timeOfDay == QStringLiteral("day")) { ts.sunOverride = true; ts.sunVal = 0.72f; }
+            else if (st.timeOfDay == QStringLiteral("sunset")) { ts.sunOverride = true; ts.sunVal = 0.03f; }
+            else if (st.timeOfDay == QStringLiteral("night")) { ts.sunOverride = true; ts.sunVal = -0.55f; }
             m_pipeline.setSceneTuning(ts);
             m_pipeline.setRenderQuality(lull::renderQualityFromString(st.renderQuality.toStdString()));
-            if (st.lat != 0.0 || st.lon != 0.0) {
-                m_pipeline.setLocation(st.lat, st.lon);
-            }
+            m_pipeline.setLocation(st.lat, st.lon);
         }
 
         if (m_payload.liveDirty) {
@@ -528,7 +530,8 @@ void LullCanvasItem::applyLook(bool showClock, const QString &style, const QStri
 
 void LullCanvasItem::applySceneTuning(float speed, float bloom, float audioGain,
                                       bool touchCanvas, bool terrariumMemory, bool weatherEnabled,
-                                      double lat, double lon, const QString &renderQuality) {
+                                      double lat, double lon, const QString &renderQuality,
+                                      const QString &timeOfDay) {
     QMutexLocker lk(&m_mutex);
     m_state.speed = speed;
     m_state.bloom = bloom;
@@ -539,6 +542,7 @@ void LullCanvasItem::applySceneTuning(float speed, float bloom, float audioGain,
     m_state.lat = lat;
     m_state.lon = lon;
     m_state.renderQuality = renderQuality;
+    m_state.timeOfDay = timeOfDay;
     m_tuningDirty = true;
     update();
 }

@@ -56,6 +56,8 @@ class StudioController : public QObject {
     Q_PROPERTY(QString focusPhaseLabel READ focusPhaseLabel NOTIFY statusPillsChanged)
     Q_PROPERTY(double focusProgress READ focusProgress NOTIFY statusPillsChanged)
     Q_PROPERTY(int focusMinutes READ focusMinutes NOTIFY statusPillsChanged)
+    Q_PROPERTY(int focusSessionNumber READ focusSessionNumber NOTIFY statusPillsChanged)
+    Q_PROPERTY(QString weatherStatusText READ weatherStatusText NOTIFY weatherStatusChanged)
     Q_PROPERTY(bool snoozeActive READ snoozeActive NOTIFY statusPillsChanged)
     Q_PROPERTY(QString snoozeLabel READ snoozeLabel NOTIFY statusPillsChanged)
 
@@ -163,6 +165,8 @@ public:
     QString focusPhaseLabel() const;
     double focusProgress() const;
     int focusMinutes() const { return m_focusMinutes; }
+    int focusSessionNumber() const { return m_focusSessionNumber; }
+    QString weatherStatusText() const;
     bool snoozeActive() const;
     QString snoozeLabel() const;
 
@@ -249,10 +253,14 @@ public:
     Q_INVOKABLE void setLabSplit(bool enabled, double splitX);
     Q_INVOKABLE void setFocusTimer(int minutes);
     Q_INVOKABLE void startFocusTimer(int minutes);
+    Q_INVOKABLE void startFocusSession(int minutes, bool hideDistractions, bool autoMusic);
     Q_INVOKABLE void startFocusBreak(int minutes = 5);
     Q_INVOKABLE void toggleFocusPause();
     Q_INVOKABLE void stopFocusTimer();
     Q_INVOKABLE void dismissFocusComplete();
+    Q_INVOKABLE void searchWeatherCity(const QString &city);
+    Q_INVOKABLE void useAutoWeatherLocation();
+    Q_INVOKABLE void previewSoundPreset(const QString &presetId);
 
     Q_INVOKABLE void refreshDesktopState();
     Q_INVOKABLE void setIdleConfig(bool enabled, int minutes);
@@ -282,6 +290,7 @@ signals:
     void showWelcomeChanged();
     void speedChanged();
     void statusPillsChanged();
+    void weatherStatusChanged();
     void mediaChanged();
     void effectiveClockZoneChanged();
     void mediaProgressChanged();
@@ -359,8 +368,10 @@ private:
     qint64 m_focusPausedRemMs = 0;
     int m_focusTotalSec = 0;
     int m_focusMinutes = 0;
+    int m_focusSessionNumber = 1;
     bool m_focusCompleted = false;
     bool m_focusIsBreak = false;
+    bool m_focusAutoHidUi = false;
     QString m_toastText;
     QString m_labNotice;
     QStringList m_history;
