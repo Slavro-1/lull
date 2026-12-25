@@ -118,8 +118,9 @@ def kde_inhibition_detail(interface, path):
 def active_audio_stream():
     """Return True if an external app is actively playing unmuted, uncorked audio via PipeWire/Pulse."""
     sinks = output('pactl', 'list', 'sinks', 'short')
-    if sinks is not None and 'RUNNING' not in sinks:
-        return False
+    if sinks and 'Sink Input #' not in sinks and any(st in sinks for st in ('RUNNING', 'IDLE', 'SUSPENDED')):
+        if 'RUNNING' not in sinks:
+            return False
     raw = output('pactl', 'list', 'sink-inputs')
     if not raw:
         return False
