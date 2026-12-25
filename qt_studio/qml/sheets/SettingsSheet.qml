@@ -130,12 +130,17 @@ Item {
 
             /* Scrollable Tab Content */
             Flickable {
+                id: settingsFlick
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 contentWidth: width
                 contentHeight: tabBody.implicitHeight + 12
                 clip: true
                 boundsBehavior: Flickable.StopAtBounds
+                flickDeceleration: 3200
+                maximumFlickVelocity: 6000
+
+                SmoothScroll { flickable: settingsFlick }
 
                 Column {
                     id: tabBody

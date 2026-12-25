@@ -252,8 +252,13 @@ Item {
                 Layout.fillHeight: true
                 clip: true
                 spacing: 4
+                boundsBehavior: Flickable.StopAtBounds
+                flickDeceleration: 3200
+                maximumFlickVelocity: 6000
                 model: sheet.items
                 currentIndex: sheet.selectedIndex
+
+                SmoothScroll { flickable: palList; stepPx: 100 }
 
                 delegate: Rectangle {
                     required property var modelData

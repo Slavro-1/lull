@@ -300,6 +300,11 @@ Item {
                 contentWidth: width
                 contentHeight: creatorCol.implicitHeight + 16
                 clip: true
+                boundsBehavior: Flickable.StopAtBounds
+                flickDeceleration: 3200
+                maximumFlickVelocity: 6000
+
+                SmoothScroll { flickable: creatorPane }
 
                 ColumnLayout {
                     id: creatorCol
@@ -529,7 +534,12 @@ Item {
                 anchors.leftMargin: -7
                 anchors.rightMargin: -7
                 clip: true
+                boundsBehavior: Flickable.StopAtBounds
+                flickDeceleration: 3200
+                maximumFlickVelocity: 6000
                 visible: !sheet.creatorOpen && sheet.displayWorlds.length > 0
+
+                SmoothScroll { flickable: worldGrid; stepPx: 135 }
 
                 readonly property int cols: width >= 980 ? 4 : (width >= 680 ? 3 : 2)
                 cellWidth: Math.floor(width / cols)

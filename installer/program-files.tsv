@@ -50,6 +50,7 @@ qt_studio/qml/components/GlassSlider.qml	lib/lull/qt_studio/qml/components/Glass
 qt_studio/qml/components/GlassSegmentControl.qml	lib/lull/qt_studio/qml/components/GlassSegmentControl.qml
 qt_studio/qml/components/GlassSelect.qml	lib/lull/qt_studio/qml/components/GlassSelect.qml
 qt_studio/qml/components/GlassStarButton.qml	lib/lull/qt_studio/qml/components/GlassStarButton.qml
+qt_studio/qml/components/SmoothScroll.qml	lib/lull/qt_studio/qml/components/SmoothScroll.qml
 qt_studio/qml/sheets/WorldsSheet.qml	lib/lull/qt_studio/qml/sheets/WorldsSheet.qml
 qt_studio/qml/sheets/SoundSheet.qml	lib/lull/qt_studio/qml/sheets/SoundSheet.qml
 qt_studio/qml/sheets/LookSheet.qml	lib/lull/qt_studio/qml/sheets/LookSheet.qml

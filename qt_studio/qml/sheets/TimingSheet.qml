@@ -157,18 +157,45 @@ Item {
                         }
                     }
 
-                    RowLayout {
+                    Column {
                         width: parent.width
-                        spacing: 10
-                        Text { text: "Pause auto-idle"; color: "#FFFBF2"; font.pixelSize: 13; font.weight: Font.Medium; Layout.fillWidth: true; renderType: Text.NativeRendering }
-                        GlassSelect {
-                            implicitWidth: 168
+                        spacing: 7
+
+                        RowLayout {
+                            width: parent.width
+                            spacing: 8
+                            Text {
+                                text: "Pause auto-idle"
+                                color: "#FFFBF2"
+                                font.pixelSize: 13
+                                font.weight: Font.Medium
+                                Layout.fillWidth: true
+                                renderType: Text.NativeRendering
+                            }
+                            Text {
+                                visible: sheet.curSnoozeId !== "off"
+                                text: sheet.curSnoozeId === "forever"
+                                    ? "Paused until resumed"
+                                    : ("Paused · " + (sheet.snoozeMinutes >= 60
+                                        ? (Math.round(sheet.snoozeMinutes / 60) + "h")
+                                        : (sheet.snoozeMinutes + "m")))
+                                color: "#F6CE91"
+                                font.pixelSize: 11
+                                font.weight: Font.DemiBold
+                                renderType: Text.NativeRendering
+                            }
+                        }
+
+                        GlassSegmentControl {
+                            width: parent.width
+                            controlHeight: 34
+                            fontSize: 12
                             options: [
-                                { id: "off",     label: "Active" },
-                                { id: "30",      label: "30 minutes" },
-                                { id: "60",      label: "1 hour" },
-                                { id: "120",     label: "2 hours" },
-                                { id: "forever", label: "Until resumed" }
+                                { id: "off",     label: "Off" },
+                                { id: "30",      label: "30m" },
+                                { id: "60",      label: "1h" },
+                                { id: "120",     label: "2h" },
+                                { id: "forever", label: "Always" }
                             ]
                             currentValue: sheet.curSnoozeId
                             onSelected: function(v) { studio.applySnooze(String(v)) }

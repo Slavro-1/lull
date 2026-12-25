@@ -109,12 +109,17 @@ Item {
         }
 
         Flickable {
+            id: lookFlick
             Layout.fillWidth: true
             Layout.fillHeight: true
             contentWidth: width
             contentHeight: bodyCol.implicitHeight + 8
             clip: true
             boundsBehavior: Flickable.StopAtBounds
+            flickDeceleration: 3200
+            maximumFlickVelocity: 6000
+
+            SmoothScroll { flickable: lookFlick }
 
             Column {
                 id: bodyCol

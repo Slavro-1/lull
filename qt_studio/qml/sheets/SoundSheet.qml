@@ -248,12 +248,17 @@ Item {
 
         /* Grouped Procedural Soundscape Library */
         Flickable {
+            id: soundFlick
             Layout.fillWidth: true
             Layout.fillHeight: true
             contentWidth: width
             contentHeight: libCol.implicitHeight
             clip: true
             boundsBehavior: Flickable.StopAtBounds
+            flickDeceleration: 3200
+            maximumFlickVelocity: 6000
+
+            SmoothScroll { flickable: soundFlick }
 
             Column {
                 id: libCol
