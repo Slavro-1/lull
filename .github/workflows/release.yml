@@ -32,7 +32,7 @@ jobs:
             build-essential ninja-build pkg-config libgl-dev libegl-dev libvulkan-dev \
             libpulse-dev libx11-dev libxext-dev libxkbcommon-dev \
             libwayland-dev wayland-protocols libwayland-bin \
-            python3 python3-gi python3-pil \
+            python3 python3-gi python3-cairo python3-pil \
             xvfb xauth libgl1-mesa-dri libxcb-cursor0 desktop-file-utils appstream
 
       - name: Install Qt 6.8.3 LTS
