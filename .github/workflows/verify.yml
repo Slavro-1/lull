@@ -110,8 +110,9 @@ jobs:
           Copy-Item "qt_studio\shaders\*.qsb" "$Out\qt_studio\shaders\"
           Copy-Item "VERSION" "$Out\VERSION"
           Copy-Item "LICENSE" "$Out\LICENSE"
-          & "$env:Qt6_DIR\bin\windeployqt.exe" --release --no-translations --qmldir "$Out\qt_studio\qml" "$Out\qt_studio\bin\lull-studio.exe"
-          & "$env:Qt6_DIR\bin\windeployqt.exe" --release --no-translations "$Out\qt_studio\bin\lull-stage.exe"
+          $QtRoot = if ($env:QT_ROOT_DIR) { $env:QT_ROOT_DIR } else { $env:Qt6_DIR }
+          & "$QtRoot\bin\windeployqt.exe" --release --no-translations --qmldir "$Out\qt_studio\qml" "$Out\qt_studio\bin\lull-studio.exe"
+          & "$QtRoot\bin\windeployqt.exe" --release --no-translations "$Out\qt_studio\bin\lull-stage.exe"
           Copy-Item "$Out\qt_studio\bin\*.dll" "$Out\" -ErrorAction SilentlyContinue
           Compress-Archive -Path "$Out\*" -DestinationPath "dist\Lull-Windows-x64.zip" -Force
 
