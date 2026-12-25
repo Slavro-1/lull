@@ -143,6 +143,30 @@ Canvas {
             ctx.moveTo(10.0, 10.0)
             ctx.lineTo(13.2, 11.6)
             ctx.stroke()
+        } else if (iconName === "timer") {
+            /* Crisp stopwatch / countdown timer icon */
+            ctx.lineWidth = 1.7
+            /* Top crown bar */
+            ctx.beginPath()
+            ctx.moveTo(7.8, 2.8)
+            ctx.lineTo(12.2, 2.8)
+            ctx.stroke()
+            /* Small angled start button on top-right */
+            ctx.beginPath()
+            ctx.moveTo(14.5, 5.3)
+            ctx.lineTo(15.9, 3.9)
+            ctx.stroke()
+            /* Main circular dial */
+            ctx.beginPath()
+            ctx.arc(10.0, 11.4, 6.2, 0, Math.PI * 2)
+            ctx.stroke()
+            /* Timer hand */
+            ctx.beginPath()
+            ctx.moveTo(10.0, 11.4)
+            ctx.lineTo(10.0, 7.6)
+            ctx.moveTo(10.0, 11.4)
+            ctx.lineTo(12.6, 12.6)
+            ctx.stroke()
         }
     }
 }

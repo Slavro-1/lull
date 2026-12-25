@@ -3,9 +3,9 @@ import QtQuick.Layouts
 import LullStudio 1.0
 import "../components"
 
-/* Dedicated Warm Optical Liquid Glass Focus Timer Sheet (Pomodoro & Calm Work Sessions):
-   Clear purpose, preset session lengths, optional distraction-free clean screen & auto-music,
-   live progress bar, Pause/Resume/Stop, and gentle break handoff. */
+/* Simple, Clean Countdown Timer Sheet:
+   Opens from the stopwatch icon on the right side of the dock.
+   Pick a duration, optionally hide menus or play music, and get a soft chime when time's up. */
 Item {
     id: sheet
 
@@ -18,8 +18,8 @@ Item {
     property bool hovered: false
 
     property int selectedMins: 25
-    property bool hideDistractions: true
-    property bool autoPlayMusic: true
+    property bool hideDistractions: false
+    property bool autoPlayMusic: false
 
     SpringValue {
         id: openSpring
@@ -28,9 +28,9 @@ Item {
         dampingRatio: sheet.isOpen ? 0.90 : 1.00
     }
 
-    width: Math.min(388, sceneWidth - 36)
+    width: Math.min(368, sceneWidth - 36)
     height: Math.min(sceneHeight - 116, bodyCol.implicitHeight + 36)
-    x: 20 - (1.0 - openSpring.value) * 44
+    x: sceneWidth - width - 20 + (1.0 - openSpring.value) * 44
     y: Math.round((sceneHeight - height - 56) * 0.5)
     opacity: Math.max(0.0, Math.min(1.0, openSpring.value * 1.35))
     visible: openSpring.value > 0.01
@@ -71,14 +71,14 @@ Item {
                 Layout.fillWidth: true
                 spacing: 2
                 Text {
-                    text: "Focus Timer"
+                    text: "Timer"
                     color: "#FFFBF2"
                     font.pixelSize: 18
                     font.weight: Font.DemiBold
                     renderType: Text.NativeRendering
                 }
                 Text {
-                    text: "Work in calm timed blocks with a soft bell for breaks"
+                    text: "Set a countdown — Lull plays a soft chime when time's up"
                     color: Qt.rgba(0.84, 0.85, 0.88, 0.74)
                     font.pixelSize: 12
                     wrapMode: Text.WordWrap
@@ -94,7 +94,7 @@ Item {
             }
         }
 
-        /* Session Rhythm Indicator (Pomodoro 1 of 4) */
+        /* Timer Display & Controls */
         Rectangle {
             width: parent.width
             implicitHeight: statusCol.implicitHeight + 24
@@ -122,10 +122,10 @@ Item {
                         spacing: 2
                         Text {
                             text: studio.focusCompleted
-                                ? (studio.focusIsBreak ? "Break finished!" : "Focus complete — nice work!")
+                                ? "Time's up!"
                                 : (studio.focusActive
-                                    ? (studio.focusPaused ? "Session paused" : (studio.focusIsBreak ? "Taking a short break" : ("Focus · Session " + studio.focusSessionNumber + " of 4")))
-                                    : ("Session " + studio.focusSessionNumber + " of 4"))
+                                    ? (studio.focusPaused ? "Timer paused" : "Counting down")
+                                    : "Choose a length")
                             color: "#FFFBF2"
                             font.pixelSize: 14
                             font.weight: Font.DemiBold
@@ -133,10 +133,10 @@ Item {
                         }
                         Text {
                             text: studio.focusCompleted
-                                ? (studio.focusIsBreak ? "Ready to start your next focus block?" : "Step away, stretch, or start a 5-minute break")
+                                ? "Your timer finished"
                                 : (studio.focusActive
-                                    ? "Live timer stays visible on screen until time's up"
-                                    : (sheet.selectedMins + " min focus → 5 min break"))
+                                    ? "Stays visible in the top-right corner"
+                                    : "Rings gently when it reaches 00:00")
                             color: Qt.rgba(0.84, 0.85, 0.88, 0.72)
                             font.pixelSize: 11
                             wrapMode: Text.WordWrap
@@ -147,14 +147,14 @@ Item {
 
                     Text {
                         text: studio.focusActive ? studio.focusTimeText : (sheet.selectedMins + ":00")
-                        color: studio.focusIsBreak ? "#8CE0C3" : "#F6CE91"
+                        color: "#F6CE91"
                         font.pixelSize: 24
                         font.weight: Font.DemiBold
                         renderType: Text.NativeRendering
                     }
                 }
 
-                /* Progress Bar when active */
+                /* Progress Bar while running */
                 Rectangle {
                     visible: studio.focusActive
                     width: parent.width
@@ -165,12 +165,12 @@ Item {
                         width: Math.max(8, parent.width * Math.min(1.0, studio.focusProgress))
                         height: parent.height
                         radius: parent.radius
-                        color: studio.focusIsBreak ? "#8CE0C3" : "#F6CE91"
+                        color: "#F6CE91"
                         Behavior on width { NumberAnimation { duration: 240; easing.type: Easing.OutCubic } }
                     }
                 }
 
-                /* Idle Controls: Duration Picker + Start Button */
+                /* Idle Controls */
                 Column {
                     visible: !studio.focusActive && !studio.focusCompleted
                     width: parent.width
@@ -190,7 +190,7 @@ Item {
 
                     GlassButton {
                         width: parent.width
-                        text: "Start " + sheet.selectedMins + "-Minute Focus"
+                        text: "Start " + sheet.selectedMins + "-Minute Timer"
                         accent: true
                         onClicked: studio.startFocusSession(sheet.selectedMins, sheet.hideDistractions, sheet.autoPlayMusic)
                     }
@@ -212,7 +212,7 @@ Item {
                     }
                     GlassButton {
                         Layout.fillWidth: true
-                        text: "End Session"
+                        text: "Stop"
                         compact: true
                         subtle: true
                         onClicked: studio.stopFocusTimer()
@@ -227,38 +227,27 @@ Item {
 
                     GlassButton {
                         Layout.fillWidth: true
-                        visible: !studio.focusIsBreak
-                        text: "Start 5m Break"
+                        text: "+5 min"
                         compact: true
-                        accent: true
+                        subtle: true
                         onClicked: studio.startFocusBreak(5)
                     }
                     GlassButton {
                         Layout.fillWidth: true
                         text: "Done"
                         compact: true
-                        subtle: !studio.focusIsBreak
-                        accent: studio.focusIsBreak
+                        accent: true
                         onClicked: studio.dismissFocusComplete()
                     }
                 }
             }
         }
 
-        /* Focus Mode Automations (makes Focus actually DO something!) */
+        /* Simple Optional Extras */
         Column {
             width: parent.width
             spacing: 10
             visible: !studio.focusActive && !studio.focusCompleted
-
-            Text {
-                text: "WHILE FOCUSING"
-                color: Qt.rgba(0.965, 0.808, 0.569, 0.82)
-                font.pixelSize: 11
-                font.weight: Font.Bold
-                font.letterSpacing: 1.1
-                renderType: Text.NativeRendering
-            }
 
             RowLayout {
                 width: parent.width
@@ -266,8 +255,8 @@ Item {
                 Column {
                     Layout.fillWidth: true
                     spacing: 1
-                    Text { text: "Clean screen while focusing"; color: "#FFFBF2"; font.pixelSize: 13; font.weight: Font.Medium; renderType: Text.NativeRendering }
-                    Text { text: "Auto-hide menus so only the scene & timer stay visible"; color: Qt.rgba(0.84, 0.85, 0.88, 0.68); font.pixelSize: 11; wrapMode: Text.WordWrap; width: parent.width; renderType: Text.NativeRendering }
+                    Text { text: "Hide menus while running"; color: "#FFFBF2"; font.pixelSize: 13; font.weight: Font.Medium; renderType: Text.NativeRendering }
+                    Text { text: "Keep only the scene and timer on screen"; color: Qt.rgba(0.84, 0.85, 0.88, 0.68); font.pixelSize: 11; wrapMode: Text.WordWrap; width: parent.width; renderType: Text.NativeRendering }
                 }
                 GlassSwitch {
                     checked: sheet.hideDistractions
@@ -281,8 +270,8 @@ Item {
                 Column {
                     Layout.fillWidth: true
                     spacing: 1
-                    Text { text: "Play ambient music automatically"; color: "#FFFBF2"; font.pixelSize: 13; font.weight: Font.Medium; renderType: Text.NativeRendering }
-                    Text { text: "Turns on Lull's soundscape when your session starts"; color: Qt.rgba(0.84, 0.85, 0.88, 0.68); font.pixelSize: 11; wrapMode: Text.WordWrap; width: parent.width; renderType: Text.NativeRendering }
+                    Text { text: "Play ambient music"; color: "#FFFBF2"; font.pixelSize: 13; font.weight: Font.Medium; renderType: Text.NativeRendering }
+                    Text { text: "Turn on background music when the timer starts"; color: Qt.rgba(0.84, 0.85, 0.88, 0.68); font.pixelSize: 11; wrapMode: Text.WordWrap; width: parent.width; renderType: Text.NativeRendering }
                 }
                 GlassSwitch {
                     checked: sheet.autoPlayMusic

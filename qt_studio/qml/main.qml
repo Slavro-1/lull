@@ -355,13 +355,12 @@ Window {
 
     SpringValue { id: dockPillX; stiffness: 520; dampingRatio: 0.84 }
     SpringValue { id: dockPillW; stiffness: 520; dampingRatio: 0.84 }
-    SpringValue { id: dockPillAlpha; target: (studio.activeSheet === "worlds" || studio.activeSheet === "sound" || studio.activeSheet === "look" || studio.activeSheet === "focus" || studio.activeSheet === "settings") ? 1.0 : 0.0; stiffness: 460; dampingRatio: 0.88 }
+    SpringValue { id: dockPillAlpha; target: (studio.activeSheet === "worlds" || studio.activeSheet === "sound" || studio.activeSheet === "look" || studio.activeSheet === "settings") ? 1.0 : 0.0; stiffness: 460; dampingRatio: 0.88 }
 
     function syncDockCapsule() {
         var b = studio.activeSheet === "worlds" ? btnWorlds
               : studio.activeSheet === "sound" ? btnSound
               : studio.activeSheet === "look" ? btnLook
-              : studio.activeSheet === "focus" ? btnFocus
               : studio.activeSheet === "settings" ? btnSettings
               : null
         if (b) {
@@ -765,8 +764,8 @@ Window {
 
                     Text {
                         text: studio.focusCompleted
-                            ? (studio.focusIsBreak ? "Break complete!" : "Focus complete!")
-                            : (studio.focusTimeText + " · " + studio.focusPhaseLabel)
+                            ? "Time's up!"
+                            : (studio.focusPaused ? (studio.focusTimeText + " · Paused") : studio.focusTimeText)
                         color: "#FFFBF2"
                         font.pixelSize: 12
                         font.weight: Font.DemiBold
@@ -797,13 +796,13 @@ Window {
                     }
 
                     GlassButton {
-                        visible: studio.focusCompleted && !studio.focusIsBreak
-                        text: "5m Break"
+                        visible: studio.focusCompleted
+                        text: "+5 min"
                         compact: true
                         buttonHeight: 22
                         fontSize: 11
                         horizontalPadding: 9
-                        accent: true
+                        subtle: true
                         onClicked: studio.startFocusBreak(5)
                     }
 
@@ -814,8 +813,7 @@ Window {
                         buttonHeight: 22
                         fontSize: 11
                         horizontalPadding: 9
-                        subtle: !studio.focusIsBreak
-                        accent: studio.focusIsBreak
+                        accent: true
                         onClicked: studio.dismissFocusComplete()
                     }
                 }
@@ -851,8 +849,8 @@ Window {
             dockVisible: dockSpring.value > 0.05
             dockWidth: dockShell.fullW
             dockTopY: dockShell.y
-            leftSheetOpen: lookSheet.visible || soundSheet.visible || focusSheet.visible
-            rightSheetOpen: labSheet.visible
+            leftSheetOpen: lookSheet.visible || soundSheet.visible
+            rightSheetOpen: labSheet.visible || focusSheet.visible
         }
 
         /* =========================================================================
@@ -1125,21 +1123,6 @@ Window {
                         }
                     }
                     GlassButton {
-                        id: btnFocus
-                        text: studio.focusActive ? ("Focus · " + studio.focusTimeText) : "Focus"
-                        tooltipText: "Focus Timer (Pomodoro)"
-                        tooltipShortcut: ""
-                        active: studio.activeSheet === "focus" || studio.focusActive
-                        onHoveredChanged: {
-                            if (hovered) win.requestTooltip(btnFocus, dockShell, tooltipText, tooltipShortcut, "above")
-                            else win.clearTooltip(btnFocus)
-                        }
-                        onClicked: {
-                            win.dismissTooltip()
-                            studio.toggleSheet("focus")
-                        }
-                    }
-                    GlassButton {
                         id: btnSettings
                         text: "Settings"
                         tooltipText: "Settings"
@@ -1160,6 +1143,23 @@ Window {
                         height: 22
                         anchors.verticalCenter: parent.verticalCenter
                         color: Qt.rgba(1.0, 0.97, 0.91, 0.16)
+                    }
+
+                    GlassButton {
+                        id: btnTimer
+                        iconName: "timer"
+                        iconSize: 17
+                        tooltipText: studio.focusActive ? ("Timer · " + studio.focusTimeText) : "Timer"
+                        tooltipShortcut: ""
+                        active: studio.activeSheet === "focus" || studio.focusActive
+                        onHoveredChanged: {
+                            if (hovered) win.requestTooltip(btnTimer, dockShell, tooltipText, tooltipShortcut, "above")
+                            else win.clearTooltip(btnTimer)
+                        }
+                        onClicked: {
+                            win.dismissTooltip()
+                            studio.toggleSheet("focus")
+                        }
                     }
 
                     GlassButton {

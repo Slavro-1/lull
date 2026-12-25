@@ -124,11 +124,21 @@ int readIdleSnoozeMinutes() {
         : qEnvironmentVariable("DISPLAY");
     const QByteArray key = (kind + QLatin1Char('/') + display).toUtf8();
     const QString hash = QString::fromLatin1(
-        QCryptographicHash::hash(key, QCryptographicHash::Sha256).toHex().left(12));
+        QCryptographicHash::hash(key, QCryptographicHash::Sha256).toHex().left(16));
     const QString runtimeDir = qEnvironmentVariableIsSet("XDG_RUNTIME_DIR")
         ? qEnvironmentVariable("XDG_RUNTIME_DIR")
-        : QStringLiteral("/tmp");
-    const QString pausePath = QDir(runtimeDir).filePath(QStringLiteral("lull-idle-%1/paused_until").arg(hash));
+        : QStringLiteral("/run/user/%1").arg(static_cast<qulonglong>(::getuid()));
+    QString pausePath = QDir(runtimeDir).filePath(QStringLiteral("lull-idle-%1/paused_until").arg(hash));
+    if (!QFileInfo::exists(pausePath)) {
+        const QStringList dirs = QDir(runtimeDir).entryList({QStringLiteral("lull-idle-*")}, QDir::Dirs);
+        for (const QString &d : dirs) {
+            const QString cand = QDir(runtimeDir).filePath(d + QStringLiteral("/paused_until"));
+            if (QFileInfo::exists(cand)) {
+                pausePath = cand;
+                break;
+            }
+        }
+    }
     QFile pf(pausePath);
     if (!pf.open(QIODevice::ReadOnly)) return 0;
     const QString raw = QString::fromUtf8(pf.readAll()).trimmed();
@@ -1580,7 +1590,7 @@ void StudioController::startFocusSession(int minutes, bool hideDistractions, boo
         closeSheets();
         setZenMode(true);
     }
-    showToast(QStringLiteral("Focus started · %1 min (Session %2 of 4)").arg(mins).arg(m_focusSessionNumber), 2400);
+    showToast(QStringLiteral("Timer started · %1 min").arg(mins), 2200);
     maybeClick();
     emit statusPillsChanged();
 }
@@ -1592,8 +1602,8 @@ void StudioController::startFocusBreak(int minutes) {
     m_focusEndMs = QDateTime::currentMSecsSinceEpoch() + static_cast<qint64>(m_focusTotalSec) * 1000LL;
     m_focusPausedRemMs = 0;
     m_focusCompleted = false;
-    m_focusIsBreak = true;
-    showToast(QStringLiteral("Break started · %1 min").arg(mins), 2200);
+    m_focusIsBreak = false;
+    showToast(QStringLiteral("Added %1 more minutes").arg(mins), 2200);
     maybeClick();
     emit statusPillsChanged();
 }
@@ -1703,9 +1713,9 @@ QString StudioController::focusTimeText() const {
 }
 
 QString StudioController::focusPhaseLabel() const {
-    if (m_focusCompleted) return m_focusIsBreak ? QStringLiteral("Break Complete") : QStringLiteral("Focus Complete");
+    if (m_focusCompleted) return QStringLiteral("Time's up!");
     if (m_focusPausedRemMs > 0) return QStringLiteral("Paused");
-    return m_focusIsBreak ? QStringLiteral("Break") : QStringLiteral("Focus");
+    return QStringLiteral("Timer");
 }
 
 double StudioController::focusProgress() const {
@@ -1828,10 +1838,17 @@ void StudioController::applySnooze(const QString &mode) {
         else if (mode == QStringLiteral("forever")) QProcess::startDetached(lullIdle, {QStringLiteral("--pause"), QStringLiteral("forever")});
         else QProcess::startDetached(lullIdle, {QStringLiteral("--pause"), mode});
     }
+    int nextSnooze = 0;
+    if (mode == QStringLiteral("forever")) nextSnooze = -1;
+    else if (mode != QStringLiteral("off")) nextSnooze = mode.toInt();
+    m_desktop.insert(QStringLiteral("snooze_minutes"), nextSnooze);
+    emit desktopStateChanged();
+    emit statusPillsChanged();
+
     if (mode == QStringLiteral("off")) showToast(QStringLiteral("Auto-idle resumed"), 2200);
-    else if (mode == QStringLiteral("forever")) showToast(QStringLiteral("Auto-idle snoozed until resumed"), 2400);
-    else showToast(QStringLiteral("Auto-idle snoozed for %1 min").arg(mode), 2400);
-    QTimer::singleShot(400, this, &StudioController::refreshDesktopState);
+    else if (mode == QStringLiteral("forever")) showToast(QStringLiteral("Auto-idle paused until resumed"), 2400);
+    else showToast(QStringLiteral("Auto-idle paused for %1 min").arg(mode), 2400);
+    QTimer::singleShot(450, this, &StudioController::refreshDesktopState);
 }
 
 void StudioController::toggleWallpaper(bool enable) {
@@ -2179,10 +2196,7 @@ void StudioController::onPeriodicTick() {
             m_focusPausedRemMs = 0;
             m_focusCompleted = true;
             if (m_canvas) m_canvas->queueChime();
-            showToast(m_focusIsBreak
-                          ? QStringLiteral("Break complete — ready to focus!")
-                          : QStringLiteral("Focus complete — nice work!"),
-                      4500);
+            showToast(QStringLiteral("Time's up!"), 4500);
         }
         emit statusPillsChanged();
     }
