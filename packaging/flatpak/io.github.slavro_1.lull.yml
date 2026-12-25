@@ -18,27 +18,36 @@ finish-args:
 
 modules:
   - name: lull
-    buildsystem: cmake-ninja
-    config-opts:
-      - -DCMAKE_BUILD_TYPE=Release
+    buildsystem: simple
     build-commands:
-      - cmake --build . --target lull-studio lull-stage
-    install-commands:
-      - install -Dm755 /run/build/lull/qt_studio/bin/lull-studio /app/bin/lull-studio
-      - install -Dm755 /run/build/lull/qt_studio/bin/lull-stage /app/bin/lull-stage
-      - mkdir -p /app/lib/lull/qt_studio/bin /app/lib/lull/qt_studio/qml /app/lib/lull/qt_studio/shaders
-      - ln -sf /app/bin/lull-studio /app/lib/lull/qt_studio/bin/lull-studio
-      - ln -sf /app/bin/lull-stage /app/lib/lull/qt_studio/bin/lull-stage
-      - cp -r /run/build/lull/worlds /app/lib/lull/worlds
-      - cp -r /run/build/lull/data /app/lib/lull/data
-      - cp -r /run/build/lull/lull_rhi/shaders /app/lib/lull/lull_rhi/shaders
-      - cp -r /run/build/lull/qt_studio/qml/* /app/lib/lull/qt_studio/qml/
-      - cp /run/build/lull/qt_studio/shaders/*.qsb /app/lib/lull/qt_studio/shaders/
-      - install -Dm644 /run/build/lull/VERSION /app/lib/lull/VERSION
-      - install -Dm644 /run/build/lull/LICENSE /app/share/licenses/lull/LICENSE
-      - install -Dm644 /run/build/lull/assets/icons/lull.svg /app/share/icons/hicolor/scalable/apps/lull.svg
-      - install -Dm644 /run/build/lull/assets/icons/lull-symbolic.svg /app/share/icons/hicolor/scalable/apps/lull-symbolic.svg
-      - install -Dm644 /run/build/lull/packaging/io.github.slavro_1.lull.metainfo.xml /app/share/metainfo/io.github.slavro_1.lull.metainfo.xml
+      - export PATH="/usr/lib/qt6/bin:$PATH"
+      - cmake -B build-v2 -G Ninja -DCMAKE_BUILD_TYPE=Release
+      - cmake --build build-v2 --target lull-studio lull-stage
+      - mkdir -p /app/bin /app/lib/lull/qt_studio/bin /app/lib/lull/qt_studio/qml /app/lib/lull/qt_studio/shaders
+      - install -Dm755 qt_studio/bin/lull-studio /app/lib/lull/qt_studio/bin/lull-studio
+      - install -Dm755 qt_studio/bin/lull-stage /app/lib/lull/qt_studio/bin/lull-stage
+      - |
+        cat > /app/bin/lull-studio <<'EOF'
+        #!/bin/sh
+        exec /app/lib/lull/qt_studio/bin/lull-studio "$@"
+        EOF
+        chmod 755 /app/bin/lull-studio
+      - |
+        cat > /app/bin/lull-stage <<'EOF'
+        #!/bin/sh
+        exec /app/lib/lull/qt_studio/bin/lull-stage "$@"
+        EOF
+        chmod 755 /app/bin/lull-stage
+      - cp -r worlds /app/lib/lull/worlds
+      - cp -r data /app/lib/lull/data
+      - cp -r lull_rhi/shaders /app/lib/lull/lull_rhi/shaders
+      - cp -r qt_studio/qml/* /app/lib/lull/qt_studio/qml/
+      - cp qt_studio/shaders/*.qsb /app/lib/lull/qt_studio/shaders/
+      - install -Dm644 VERSION /app/lib/lull/VERSION
+      - install -Dm644 LICENSE /app/share/licenses/lull/LICENSE
+      - install -Dm644 assets/icons/lull.svg /app/share/icons/hicolor/scalable/apps/lull.svg
+      - install -Dm644 assets/icons/lull-symbolic.svg /app/share/icons/hicolor/scalable/apps/lull-symbolic.svg
+      - install -Dm644 packaging/io.github.slavro_1.lull.metainfo.xml /app/share/metainfo/io.github.slavro_1.lull.metainfo.xml
       - |
         cat > /app/share/applications/lull.desktop <<'EOF'
         [Desktop Entry]
