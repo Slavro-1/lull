@@ -306,7 +306,9 @@ void StudioController::startIpcServer() {
     m_ipcSocketPath = QDir(runtimeDir).filePath(QStringLiteral("lull-stage.sock"));
     QFile::remove(m_ipcSocketPath);
     if (m_ipcServer.listen(m_ipcSocketPath)) {
+#ifndef _WIN32
         ::chmod(m_ipcSocketPath.toUtf8().constData(), 0600);
+#endif
         connect(&m_ipcServer, &QLocalServer::newConnection, this, &StudioController::onIpcNewConnection);
     }
 }

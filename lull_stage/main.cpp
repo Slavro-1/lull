@@ -39,7 +39,7 @@
 #include <QTimer>
 #include <QWindow>
 #include <rhi/qrhi.h>
-#if QT_CONFIG(vulkan)
+#if QT_CONFIG(vulkan) && !defined(Q_OS_WIN) && !defined(Q_OS_MACOS)
 #include <QVulkanInstance>
 #endif
 
@@ -107,7 +107,7 @@ QString runtimeSocketPath(const QString &name) {
 
 struct RhiBundle {
     // Declare instance/surface BEFORE rhi so C++ destroys rhi BEFORE vkInst/fallbackSurface!
-#if QT_CONFIG(vulkan)
+#if QT_CONFIG(vulkan) && !defined(Q_OS_WIN) && !defined(Q_OS_MACOS)
     std::unique_ptr<QVulkanInstance> vkInst;
 #endif
     std::unique_ptr<QOffscreenSurface> fallbackSurface;
@@ -123,7 +123,7 @@ bool initRhi(RhiBundle &out, bool allowVulkan) {
                          qEnvironmentVariableIsSet("MESA_GL_VERSION_OVERRIDE");
 
     auto tryVulkan = [&]() -> bool {
-#if QT_CONFIG(vulkan)
+#if QT_CONFIG(vulkan) && !defined(Q_OS_WIN) && !defined(Q_OS_MACOS)
         if (!allowVulkan) return false;
         auto inst = std::make_unique<QVulkanInstance>();
         if (!inst->create()) return false;
@@ -537,7 +537,7 @@ public:
 
         if (m_rb.impl == QRhi::Vulkan) {
             setSurfaceType(QSurface::VulkanSurface);
-#if QT_CONFIG(vulkan)
+#if QT_CONFIG(vulkan) && !defined(Q_OS_WIN) && !defined(Q_OS_MACOS)
             setVulkanInstance(m_rb.vkInst.get());
 #endif
         } else if (m_rb.impl == QRhi::Metal) {
