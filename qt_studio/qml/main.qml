@@ -415,7 +415,7 @@ Window {
             spacing: 12
 
             Text {
-                text: "OpenGL Renderer Unavailable"
+                text: "Graphics Unavailable"
                 color: "#FFFBF2"
                 font.pixelSize: 18
                 font.weight: Font.DemiBold
@@ -424,9 +424,7 @@ Window {
 
             Text {
                 Layout.fillWidth: true
-                text: studio.glError.length > 0
-                    ? studio.glError
-                    : "Lull requires OpenGL 3.3+ (OpenGL 4.3+ for GPU compute worlds). Check your graphics driver or try launching with your discrete GPU."
+                text: "Lull couldn't start your display graphics. Try updating your graphics drivers or restarting Lull."
                 color: Qt.rgba(0.86, 0.88, 0.92, 0.86)
                 font.pixelSize: 13
                 wrapMode: Text.WordWrap
@@ -435,7 +433,7 @@ Window {
 
             Text {
                 Layout.fillWidth: true
-                text: "Tip: Soundscapes still run with zero GPU usage via `lull --ambient`."
+                text: "Tip: You can still listen to Lull's ambient music in the background."
                 color: Qt.rgba(0.965, 0.808, 0.569, 0.88)
                 font.pixelSize: 12
                 wrapMode: Text.WordWrap
@@ -447,7 +445,7 @@ Window {
                 spacing: 10
 
                 GlassButton {
-                    text: "Copy Diagnostics"
+                    text: "Copy Support Info"
                     compact: true
                     accent: true
                     onClicked: studio.copyDiagnostics()
@@ -698,11 +696,11 @@ Window {
             anchors.topMargin: 18
             anchors.rightMargin: 18
             spacing: 8
-            visible: !studio.zenMode && (studio.updateAvailable || studio.updateBusy || studio.focusActive || studio.snoozeActive)
+            visible: (studio.focusActive || studio.focusCompleted) || (!studio.zenMode && (studio.updateAvailable || studio.updateBusy || studio.snoozeActive))
 
             GlassButton {
                 id: btnUpdatePill
-                visible: studio.updateAvailable || studio.updateBusy
+                visible: !studio.zenMode && (studio.updateAvailable || studio.updateBusy)
                 text: studio.updatePillLabel
                 compact: true
                 accent: true
@@ -723,25 +721,106 @@ Window {
                 }
             }
 
-            GlassButton {
-                id: btnFocusPill
-                visible: studio.focusActive
-                text: studio.focusLabel
-                compact: true
-                accent: true
-                onHoveredChanged: {
-                    if (hovered) win.requestTooltip(btnFocusPill, statusPills, "Stop Focus Timer", "", "below")
-                    else win.clearTooltip(btnFocusPill)
+            /* Live Interactive Focus / Break Floating Glass Pill */
+            Rectangle {
+                id: focusHudPill
+                visible: studio.focusActive || studio.focusCompleted
+                implicitWidth: focusHudRow.implicitWidth + 20
+                implicitHeight: 34
+                radius: 17
+                color: Qt.rgba(0.06, 0.075, 0.11, 0.78)
+                border.width: 1
+                border.color: studio.focusIsBreak
+                    ? Qt.rgba(0.55, 0.88, 0.76, 0.45)
+                    : Qt.rgba(0.965, 0.808, 0.569, 0.48)
+                clip: true
+
+                /* Subtle bottom progress bar */
+                Rectangle {
+                    visible: studio.focusActive
+                    anchors.left: parent.left
+                    anchors.bottom: parent.bottom
+                    height: 2.5
+                    width: Math.max(0, parent.width * Math.min(1.0, studio.focusProgress))
+                    color: studio.focusIsBreak ? "#8CE0C3" : "#F6CE91"
+                    Behavior on width { NumberAnimation { duration: 250; easing.type: Easing.OutCubic } }
                 }
-                onClicked: {
-                    win.dismissTooltip()
-                    studio.setFocusTimer(0)
+
+                RowLayout {
+                    id: focusHudRow
+                    anchors.centerIn: parent
+                    spacing: 8
+
+                    Rectangle {
+                        implicitWidth: 7
+                        implicitHeight: 7
+                        radius: 3.5
+                        color: studio.focusCompleted
+                            ? "#8CE0C3"
+                            : (studio.focusPaused ? "#9BA3B4" : (studio.focusIsBreak ? "#8CE0C3" : "#F6CE91"))
+                    }
+
+                    Text {
+                        text: studio.focusCompleted
+                            ? (studio.focusIsBreak ? "Break complete!" : "Focus complete!")
+                            : (studio.focusTimeText + " · " + studio.focusPhaseLabel)
+                        color: "#FFFBF2"
+                        font.pixelSize: 12
+                        font.weight: Font.DemiBold
+                        renderType: Text.NativeRendering
+                    }
+
+                    GlassButton {
+                        visible: studio.focusActive
+                        text: studio.focusPaused ? "Resume" : "Pause"
+                        compact: true
+                        buttonHeight: 22
+                        fontSize: 11
+                        horizontalPadding: 8
+                        subtle: !studio.focusPaused
+                        accent: studio.focusPaused
+                        onClicked: studio.toggleFocusPause()
+                    }
+
+                    GlassButton {
+                        visible: studio.focusActive
+                        text: "×"
+                        compact: true
+                        buttonHeight: 22
+                        fontSize: 12
+                        horizontalPadding: 7
+                        subtle: true
+                        onClicked: studio.stopFocusTimer()
+                    }
+
+                    GlassButton {
+                        visible: studio.focusCompleted && !studio.focusIsBreak
+                        text: "5m Break"
+                        compact: true
+                        buttonHeight: 22
+                        fontSize: 11
+                        horizontalPadding: 9
+                        accent: true
+                        onClicked: studio.startFocusBreak(5)
+                    }
+
+                    GlassButton {
+                        visible: studio.focusCompleted
+                        text: "Done"
+                        compact: true
+                        buttonHeight: 22
+                        fontSize: 11
+                        horizontalPadding: 9
+                        subtle: !studio.focusIsBreak
+                        accent: studio.focusIsBreak
+                        onClicked: studio.dismissFocusComplete()
+                    }
                 }
             }
 
             GlassButton {
                 id: btnSnoozePill
-                visible: studio.snoozeActive
+                visible: !studio.zenMode && studio.snoozeActive
                 text: studio.snoozeLabel
                 compact: true
                 accent: true

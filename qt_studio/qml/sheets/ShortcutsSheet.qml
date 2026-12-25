@@ -92,9 +92,9 @@ Item {
                         { key: "S",         label: "Favorite Current World" },
                         { key: "H",         label: "Hide UI (Pure Canvas)" },
                         { key: "F  F11",    label: "Toggle Fullscreen" },
-                        { key: "L",         label: "World Lab (GPU Profiler)" },
-                        { key: "M",         label: "Performance Overlay" },
-                        { key: "R",         label: "Reload World Shaders" },
+                        { key: "L",         label: "World Lab" },
+                        { key: "M",         label: "Performance Stats" },
+                        { key: "R",         label: "Refresh Current Scene" },
                         { key: "Esc",       label: "Unwind Sheet / Mode / Close" },
                         { key: "Q  Ctrl+Q", label: "Close Lull Studio" }
                     ]

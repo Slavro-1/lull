@@ -50,6 +50,7 @@
 #include <csignal>
 #include <cstdio>
 #include <cstdlib>
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -578,6 +579,24 @@ public:
 
     bool initFailed() const { return m_initFailed; }
     int exitCode() const { return m_exitCode; }
+    void setDismissCallback(std::function<void()> cb) { m_onDismiss = std::move(cb); }
+
+    void triggerDismiss() {
+        if (m_dismissing) return;
+        m_dismissing = true;
+        m_dismissTimer.start();
+        m_frameTimer.setInterval(8); // ~120 Hz buttery dissolve during the short 290ms exit
+        requestUpdate();
+    }
+
+    void requestSaverDismiss() {
+        if (m_dismissing) return;
+        if (m_onDismiss) {
+            m_onDismiss();
+        } else {
+            triggerDismiss();
+        }
+    }
 
     void startPresentation() {
         if (m_targetScreen) {
@@ -605,8 +624,25 @@ public:
         m_frameTimer.setInterval(intervalMs);
         QObject::connect(&m_frameTimer, &QTimer::timeout, this, [this]() {
             if (g_termRequested.load(std::memory_order_relaxed)) {
-                QCoreApplication::quit();
-                return;
+                if (m_mode == Mode::Saver && !m_forceWindowed) {
+                    requestSaverDismiss();
+                } else {
+                    QCoreApplication::quit();
+                    return;
+                }
+            }
+            if (m_dismissing) {
+                constexpr double kDismissMs = 290.0;
+                const double t = std::clamp(static_cast<double>(m_dismissTimer.elapsed()) / kDismissMs, 0.0, 1.0);
+                // Smooth cubic ease-out: immediate tactile response, gentle silky finish
+                const double eased = 1.0 - std::pow(1.0 - t, 3.0);
+                m_pipeline.setExitFade(static_cast<float>(eased));
+                m_audio.setMasterFade(static_cast<float>(1.0 - eased));
+                setOpacity(std::max(0.0, 1.0 - eased));
+                if (t >= 1.0) {
+                    QCoreApplication::quit();
+                    return;
+                }
             }
             requestUpdate();
         });
@@ -632,7 +668,7 @@ protected:
             case QEvent::KeyPress: {
                 auto *ke = static_cast<QKeyEvent *>(e);
                 if (m_mode == Mode::Saver) {
-                    if (m_startTimer.elapsed() > 350) QCoreApplication::quit();
+                    if (m_startTimer.elapsed() > 350) requestSaverDismiss();
                     return true;
                 }
                 if (ke->key() == Qt::Key_Escape || ke->key() == Qt::Key_Q) {
@@ -649,7 +685,7 @@ protected:
                             m_saverMouseOrigin = me->globalPosition();
                             m_hasSaverMouse = true;
                         } else if ((me->globalPosition() - m_saverMouseOrigin).manhattanLength() > 14.0) {
-                            QCoreApplication::quit();
+                            requestSaverDismiss();
                         }
                     }
                     return true;
@@ -662,8 +698,9 @@ protected:
                 break;
             }
             case QEvent::MouseButtonPress:
+            case QEvent::TouchBegin:
                 if (m_mode == Mode::Saver && m_startTimer.elapsed() > 350) {
-                    QCoreApplication::quit();
+                    requestSaverDismiss();
                     return true;
                 }
                 break;
@@ -859,6 +896,9 @@ private:
     QString m_ipcPath;
     QTimer m_frameTimer;
     QElapsedTimer m_startTimer;
+    QElapsedTimer m_dismissTimer;
+    bool m_dismissing = false;
+    std::function<void()> m_onDismiss;
     bool m_hasSaverMouse = false;
     QPointF m_saverMouseOrigin;
 
@@ -953,7 +993,7 @@ int main(int argc, char *argv[]) {
 
     if (wantVersion) {
         QFile vf(QDir(paths.repoRoot).filePath(QStringLiteral("VERSION")));
-        QString ver = QStringLiteral("1.1.1");
+        QString ver = QStringLiteral("2.0.0");
         if (vf.open(QIODevice::ReadOnly)) ver = QString::fromUtf8(vf.readAll()).trimmed();
         std::printf("lull-stage (QRhi C++20) %s\n", ver.toUtf8().constData());
         return 0;
@@ -1039,6 +1079,17 @@ int main(int argc, char *argv[]) {
         if (w->initFailed()) return w->exitCode() != 0 ? w->exitCode() : 2;
         w->startPresentation();
         windows.push_back(std::move(w));
+    }
+
+    if (mode == StageWindow::Mode::Saver && windows.size() > 1) {
+        auto dismissAll = [&windows]() {
+            for (auto &w : windows) {
+                if (w) w->triggerDismiss();
+            }
+        };
+        for (auto &w : windows) {
+            if (w) w->setDismissCallback(dismissAll);
+        }
     }
 
     if (benchSec > 0.0 && !windows.empty()) {

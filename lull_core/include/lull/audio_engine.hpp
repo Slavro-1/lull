@@ -27,6 +27,7 @@ public:
     void configure(const AudioSettings &settings, const std::string &worldDefaultPreset);
     void setEnvironment(const AudioEnvState &env);
     void setExternalDuck(bool externalMediaPlaying);
+    void setMasterFade(float fade01);
     void triggerClick(float freqHz = 1100.0f);
     void triggerChime();
     void triggerTouchSound(float normX, float normY);

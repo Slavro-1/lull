@@ -612,19 +612,17 @@ QVariantMap StudioController::probeDesktopStateNative() const {
     const bool ambActive = pingLocalSocket(QStringLiteral("lull-ambient.sock"));
 
 #if defined(Q_OS_WIN)
-    const QString wpStatus = QStringLiteral("Windows · WorkerW · Supported");
+    const QString wpStatus = wpActive ? QStringLiteral("Live wallpaper is running")
+                                      : QStringLiteral("Ready for your desktop");
     const bool wpSupported = true;
 #elif defined(Q_OS_MACOS)
-    const QString wpStatus = QStringLiteral("macOS · Desktop Layer · Supported");
+    const QString wpStatus = wpActive ? QStringLiteral("Live wallpaper is running")
+                                      : QStringLiteral("Ready for your desktop");
     const bool wpSupported = true;
 #else
-    const bool isWayland = qEnvironmentVariableIsSet("WAYLAND_DISPLAY");
-    const QString desktop = qEnvironmentVariable("XDG_CURRENT_DESKTOP");
-    const QString session = isWayland ? QStringLiteral("WAYLAND") : QStringLiteral("X11");
     const bool wpSupported = true;
-    const QString wpStatus = desktop.isEmpty()
-        ? QStringLiteral("%1 · Supported").arg(session)
-        : QStringLiteral("%1 · %2 · Supported").arg(session, desktop);
+    const QString wpStatus = wpActive ? QStringLiteral("Live wallpaper is running")
+                                      : QStringLiteral("Ready for your desktop");
 #endif
 
     return QVariantMap{
@@ -935,7 +933,7 @@ void StudioController::selectWorld(const QString &wid, bool closeDrawer) {
     for (const QVariant &entry : m_catalog) {
         const auto world = entry.toMap();
         if (world.value("id").toString() == wid && !world.value("supported", true).toBool()) {
-            showToast(wid + QStringLiteral(" requires OpenGL 4.3+"));
+            showToast(wid + QStringLiteral(" isn't supported by this graphics driver"));
             return;
         }
     }
@@ -1524,28 +1522,109 @@ void StudioController::setLabSplit(bool enabled, double splitX) {
 
 void StudioController::setFocusTimer(int minutes) {
     if (minutes <= 0) {
-        m_focusMinutes = 0;
+        stopFocusTimer();
+    } else {
+        startFocusTimer(minutes);
+    }
+}
+
+void StudioController::startFocusTimer(int minutes) {
+    const int mins = std::clamp(minutes, 1, 180);
+    m_focusMinutes = mins;
+    m_focusTotalSec = mins * 60;
+    m_focusEndMs = QDateTime::currentMSecsSinceEpoch() + static_cast<qint64>(m_focusTotalSec) * 1000LL;
+    m_focusPausedRemMs = 0;
+    m_focusCompleted = false;
+    m_focusIsBreak = false;
+    showToast(QStringLiteral("Focus started · %1 min").arg(mins), 2200);
+    maybeClick();
+    emit statusPillsChanged();
+}
+
+void StudioController::startFocusBreak(int minutes) {
+    const int mins = std::clamp(minutes, 1, 60);
+    m_focusMinutes = mins;
+    m_focusTotalSec = mins * 60;
+    m_focusEndMs = QDateTime::currentMSecsSinceEpoch() + static_cast<qint64>(m_focusTotalSec) * 1000LL;
+    m_focusPausedRemMs = 0;
+    m_focusCompleted = false;
+    m_focusIsBreak = true;
+    showToast(QStringLiteral("Break started · %1 min").arg(mins), 2200);
+    maybeClick();
+    emit statusPillsChanged();
+}
+
+void StudioController::toggleFocusPause() {
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    if (m_focusPausedRemMs > 0) {
+        m_focusEndMs = now + m_focusPausedRemMs;
+        m_focusPausedRemMs = 0;
+    } else if (m_focusEndMs > now) {
+        m_focusPausedRemMs = m_focusEndMs - now;
         m_focusEndMs = 0;
     } else {
-        m_focusMinutes = minutes;
-        m_focusEndMs = QDateTime::currentMSecsSinceEpoch() + static_cast<qint64>(minutes) * 60000LL;
-        showToast(QStringLiteral("Focus session started · %1 min").arg(minutes), 2400);
+        return;
     }
     maybeClick();
     emit statusPillsChanged();
 }
 
+void StudioController::stopFocusTimer() {
+    m_focusMinutes = 0;
+    m_focusTotalSec = 0;
+    m_focusEndMs = 0;
+    m_focusPausedRemMs = 0;
+    m_focusCompleted = false;
+    m_focusIsBreak = false;
+    maybeClick();
+    emit statusPillsChanged();
+}
+
+void StudioController::dismissFocusComplete() {
+    m_focusCompleted = false;
+    m_focusIsBreak = false;
+    m_focusMinutes = 0;
+    m_focusTotalSec = 0;
+    maybeClick();
+    emit statusPillsChanged();
+}
+
 bool StudioController::focusActive() const {
-    return !m_zenMode && m_focusEndMs > QDateTime::currentMSecsSinceEpoch();
+    if (m_focusPausedRemMs > 0) return true;
+    return m_focusEndMs > QDateTime::currentMSecsSinceEpoch();
+}
+
+QString StudioController::focusTimeText() const {
+    const qint64 remMs = (m_focusPausedRemMs > 0)
+        ? m_focusPausedRemMs
+        : (m_focusEndMs - QDateTime::currentMSecsSinceEpoch());
+    if (remMs <= 0) return QStringLiteral("00:00");
+    const int totalSec = static_cast<int>((remMs + 999) / 1000);
+    return QStringLiteral("%1:%2")
+        .arg(totalSec / 60, 2, 10, QLatin1Char('0'))
+        .arg(totalSec % 60, 2, 10, QLatin1Char('0'));
+}
+
+QString StudioController::focusPhaseLabel() const {
+    if (m_focusCompleted) return m_focusIsBreak ? QStringLiteral("Break Complete") : QStringLiteral("Focus Complete");
+    if (m_focusPausedRemMs > 0) return QStringLiteral("Paused");
+    return m_focusIsBreak ? QStringLiteral("Break") : QStringLiteral("Focus");
+}
+
+double StudioController::focusProgress() const {
+    if (m_focusCompleted) return 1.0;
+    if (m_focusTotalSec <= 0) return 0.0;
+    const qint64 remMs = (m_focusPausedRemMs > 0)
+        ? m_focusPausedRemMs
+        : (m_focusEndMs - QDateTime::currentMSecsSinceEpoch());
+    const double totalMs = static_cast<double>(m_focusTotalSec) * 1000.0;
+    return std::clamp(1.0 - static_cast<double>(std::max<qint64>(0, remMs)) / totalMs, 0.0, 1.0);
 }
 
 QString StudioController::focusLabel() const {
-    const qint64 remMs = m_focusEndMs - QDateTime::currentMSecsSinceEpoch();
-    if (remMs <= 0) return {};
-    const int totalSec = static_cast<int>(remMs / 1000);
-    return QStringLiteral("Focus %1:%2")
-        .arg(totalSec / 60, 2, 10, QLatin1Char('0'))
-        .arg(totalSec % 60, 2, 10, QLatin1Char('0'));
+    if (m_focusCompleted) return focusPhaseLabel();
+    if (!focusActive()) return {};
+    return QStringLiteral("%1 %2").arg(focusPhaseLabel(), focusTimeText());
 }
 
 bool StudioController::snoozeActive() const {
@@ -2000,9 +2079,13 @@ void StudioController::onPeriodicTick() {
     if (m_focusEndMs > 0) {
         if (now >= m_focusEndMs) {
             m_focusEndMs = 0;
-            m_focusMinutes = 0;
+            m_focusPausedRemMs = 0;
+            m_focusCompleted = true;
             if (m_canvas) m_canvas->queueChime();
-            showToast(QStringLiteral("Focus session complete"), 3600);
+            showToast(m_focusIsBreak
+                          ? QStringLiteral("Break complete — ready to focus!")
+                          : QStringLiteral("Focus complete — nice work!"),
+                      4500);
         }
         emit statusPillsChanged();
     }

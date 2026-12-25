@@ -52,6 +52,7 @@ public:
     void setPointer(float u, float v) { m_clock.setPointer(u, v); }
     void triggerTouch(float u, float v, float strength, bool down) { m_clock.triggerTouch(u, v, strength, down); }
     void setTargetHz(double hz) { m_targetHz = hz > 10.0 ? hz : 60.0; }
+    void setExitFade(float fade01) { m_exitFade = std::clamp(fade01, 0.0f, 1.0f); }
 
     /* Execute a full multipass + compute + bloom + composite frame into outputTarget. */
     void renderFrame(QRhiCommandBuffer *cb,
@@ -158,6 +159,7 @@ private:
     float m_dynamicScale = 1.0f;
     float m_effectiveScale = 1.0f;
     float m_frameMsEma = 16.6f;
+    float m_exitFade = 0.0f;
     float m_renderCpuMsEma = 1.0f;
     int m_adaptCooldown = 0;
     float m_crossfade = 0.0f;

@@ -1174,7 +1174,7 @@ void RhiPipeline::renderFrame(QRhiCommandBuffer *cb,
     comp.touch[1] = g.touch[1];
     comp.touch[2] = g.touch[2];
     comp.touch[3] = g.touch[3];
-    comp.exitPad[0] = 0.0f;
+    comp.exitPad[0] = m_exitFade;
     u->updateDynamicBuffer(m_compositeUbo.get(), 0, sizeof(comp), &comp);
 
     // Single resourceUpdate commit for the entire frame!

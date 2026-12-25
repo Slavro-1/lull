@@ -235,7 +235,7 @@ Item {
                         Layout.rightMargin: 18
                         horizontalAlignment: Text.AlignHCenter
                         wrapMode: Text.WordWrap
-                        text: "24 live OpenGL worlds, bespoke timepieces, and gentle soundscapes — built for calm focus on Linux."
+                        text: "24 living scenes, built-in clocks, and real-instrument ambient music — made for calm focus."
                         color: "#D5D7DF"
                         font.pixelSize: 14
                         lineHeight: 1.35

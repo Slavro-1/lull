@@ -17,7 +17,7 @@ Item {
     property bool reducedTransparency: false
     property bool hovered: false
 
-    property string activeTab: "playback" /* playback | desktop | tools */
+    property string activeTab: "scenes" /* scenes | desktop | tools */
     property bool confirmingReset: false
 
     onIsOpenChanged: {
@@ -120,9 +120,9 @@ Item {
                     controlHeight: 38
                     fontSize: 13
                     options: [
-                        { id: "playback", label: "Playback" },
-                        { id: "desktop",  label: "Desktop" },
-                        { id: "tools",    label: studio.updateAvailable ? "Tools •" : "Tools" }
+                        { id: "scenes",  label: "Scenes" },
+                        { id: "desktop", label: "Desktop" },
+                        { id: "tools",   label: studio.updateAvailable ? "Tools •" : "Tools" }
                     ]
                     currentValue: sheet.activeTab
                     onSelected: function(v) { sheet.activeTab = String(v) }
@@ -151,12 +151,12 @@ Item {
                     spacing: 14
 
                     /* =========================================================
-                       TAB 1: PLAYBACK, PACING & INTERFACE COMFORT
+                       TAB 1: SCENES, MOTION & APPEARANCE
                        ========================================================= */
                     Column {
                         width: parent.width
                         spacing: 14
-                        visible: sheet.activeTab === "playback"
+                        visible: sheet.activeTab === "scenes"
 
                         /* Live Current-World Hero Card */
                         Rectangle {
@@ -215,7 +215,7 @@ Item {
                                 }
 
                                 GlassButton {
-                                    text: "Next World"
+                                    text: "Next Scene"
                                     compact: true
                                     subtle: true
                                     onClicked: studio.rotatePlaylistWorld()
@@ -249,7 +249,7 @@ Item {
                                 spacing: 12
 
                                 Text {
-                                    text: "WORLD ROTATION"
+                                    text: "SCENE ROTATION"
                                     color: Qt.rgba(0.965, 0.808, 0.569, 0.82)
                                     font.pixelSize: 11
                                     font.weight: Font.Bold
@@ -264,7 +264,7 @@ Item {
                                         Layout.fillWidth: true
                                         spacing: 2
                                         Text { text: "Mood playlist"; color: "#FFFBF2"; font.pixelSize: 14; font.weight: Font.Medium; renderType: Text.NativeRendering }
-                                        Text { text: "Cycles smoothly while Studio or Wallpaper runs"; color: Qt.rgba(0.84, 0.85, 0.88, 0.68); font.pixelSize: 12; renderType: Text.NativeRendering }
+                                        Text { text: "Automatically drifts between scenes in this mood"; color: Qt.rgba(0.84, 0.85, 0.88, 0.68); font.pixelSize: 12; renderType: Text.NativeRendering }
                                     }
                                     GlassSelect {
                                         implicitWidth: 215
@@ -282,8 +282,8 @@ Item {
                                     Column {
                                         Layout.fillWidth: true
                                         spacing: 2
-                                        Text { text: "Auto-rotate interval"; color: "#FFFBF2"; font.pixelSize: 14; font.weight: Font.Medium; renderType: Text.NativeRendering }
-                                        Text { text: "How often Lull crossfades to the next world"; color: Qt.rgba(0.84, 0.85, 0.88, 0.68); font.pixelSize: 12; renderType: Text.NativeRendering }
+                                        Text { text: "Change scene every"; color: "#FFFBF2"; font.pixelSize: 14; font.weight: Font.Medium; renderType: Text.NativeRendering }
+                                        Text { text: "How often Lull gently fades to the next scene"; color: Qt.rgba(0.84, 0.85, 0.88, 0.68); font.pixelSize: 12; renderType: Text.NativeRendering }
                                     }
                                     GlassSelect {
                                         implicitWidth: 215
@@ -304,13 +304,13 @@ Item {
                                 RowLayout {
                                     width: parent.width
                                     spacing: 12
-                                    Text { text: "Playback order"; color: "#FFFBF2"; font.pixelSize: 14; font.weight: Font.Medium; Layout.fillWidth: true; renderType: Text.NativeRendering }
+                                    Text { text: "Scene order"; color: "#FFFBF2"; font.pixelSize: 14; font.weight: Font.Medium; Layout.fillWidth: true; renderType: Text.NativeRendering }
                                     GlassSegmentControl {
                                         implicitWidth: 290
                                         options: [
-                                            { id: "random",     label: "Random" },
-                                            { id: "sequential", label: "Sequential" },
-                                            { id: "day_arc",    label: "Day Arc" }
+                                            { id: "random",     label: "Shuffle" },
+                                            { id: "sequential", label: "In Order" },
+                                            { id: "day_arc",    label: "Time of Day" }
                                         ]
                                         currentValue: String(studio.settings.order || "random")
                                         onSelected: function(v) { studio.setSetting("order", v) }
@@ -335,7 +335,7 @@ Item {
                                 spacing: 12
 
                                 Text {
-                                    text: "PACING & INTERFACE COMFORT"
+                                    text: "QUALITY & APPEARANCE"
                                     color: Qt.rgba(0.965, 0.808, 0.569, 0.82)
                                     font.pixelSize: 11
                                     font.weight: Font.Bold
@@ -349,13 +349,9 @@ Item {
                                     Column {
                                         Layout.fillWidth: true
                                         spacing: 2
-                                        Text { text: "World frame pacing"; color: "#FFFBF2"; font.pixelSize: 14; font.weight: Font.Medium; renderType: Text.NativeRendering }
+                                        Text { text: "Smoothness"; color: "#FFFBF2"; font.pixelSize: 14; font.weight: Font.Medium; renderType: Text.NativeRendering }
                                         Text {
-                                            text: studio.gpuTier === "software"
-                                                ? "Software renderer active · Power-saving scale & lighter glass enabled"
-                                                : (studio.gpuTier === "integrated"
-                                                    ? "Integrated GPU · Adaptive scale keeps motion smooth at " + studio.displayRefreshHz + " Hz"
-                                                    : "UI glass & springs stay at native " + studio.displayRefreshHz + " Hz regardless of world pacing")
+                                            text: "Choose between longer battery life and ultra-smooth animation"
                                             color: Qt.rgba(0.84, 0.85, 0.88, 0.68)
                                             font.pixelSize: 12
                                             wrapMode: Text.WordWrap
@@ -364,11 +360,11 @@ Item {
                                         }
                                     }
                                     GlassSegmentControl {
-                                        implicitWidth: 256
+                                        implicitWidth: 276
                                         options: [
-                                            { id: "silent",  label: "Eco" },
-                                            { id: "whisper", label: "Smooth" },
-                                            { id: "ultra",   label: "Native" }
+                                            { id: "silent",  label: "Saver" },
+                                            { id: "whisper", label: "Balanced" },
+                                            { id: "ultra",   label: "Max" }
                                         ]
                                         currentValue: String(studio.settings.pacing || "whisper")
                                         onSelected: function(v) { studio.setSetting("pacing", v) }
@@ -383,14 +379,9 @@ Item {
                                     Column {
                                         Layout.fillWidth: true
                                         spacing: 2
-                                        Text { text: "Scene sharpness"; color: "#FFFBF2"; font.pixelSize: 14; font.weight: Font.Medium; renderType: Text.NativeRendering }
+                                        Text { text: "Visual quality"; color: "#FFFBF2"; font.pixelSize: 14; font.weight: Font.Medium; renderType: Text.NativeRendering }
                                         Text {
-                                            text: {
-                                                var sw = Number(studio.engineStatus.scene_w || 0)
-                                                var sh = Number(studio.engineStatus.scene_h || 0)
-                                                var res = (sw > 0 && sh > 0) ? (" · Rendering " + sw + "×" + sh) : ""
-                                                return "Auto guarantees ≥1080p SSAA clarity on discrete GPUs" + res
-                                            }
+                                            text: "Higher quality looks sharper using a bit more graphics power"
                                             color: Qt.rgba(0.84, 0.85, 0.88, 0.68)
                                             font.pixelSize: 12
                                             wrapMode: Text.WordWrap
@@ -399,12 +390,12 @@ Item {
                                         }
                                     }
                                     GlassSegmentControl {
-                                        implicitWidth: 276
+                                        implicitWidth: 292
                                         options: [
                                             { id: "auto",   label: "Auto" },
-                                            { id: "native", label: "1×" },
-                                            { id: "crisp",  label: "1.25×" },
-                                            { id: "ultra",  label: "1.5×" }
+                                            { id: "native", label: "Standard" },
+                                            { id: "crisp",  label: "High" },
+                                            { id: "ultra",  label: "Ultra" }
                                         ]
                                         currentValue: String(studio.settings.render_quality || "auto")
                                         onSelected: function(v) { studio.setSetting("render_quality", v) }
@@ -413,12 +404,12 @@ Item {
 
                                 Repeater {
                                     model: [
-                                        { key: "battery_auto_eco",     title: "Battery auto-eco",           sub: "Step down world pacing automatically when unplugged", def: true },
-                                        { key: "ui_clicks",            title: "Subtle tactile UI clicks",   sub: "Soft damped acoustic feedback when toggling controls", def: false },
-                                        { key: "always_show_dock",     title: "Always show floating dock",  sub: "Keep the bottom Liquid Glass dock visible without auto-hiding", def: false },
-                                        { key: "hide_resting_handle",  title: "Hide resting bottom handle", sub: "Leave a pure zero-chrome canvas when the dock sleeps", def: false },
-                                        { key: "reduced_transparency", title: "Reduced transparency",       sub: "Use higher-contrast obsidian panels instead of live refraction", def: false },
-                                        { key: "reduced_motion",       title: "Reduced motion",             sub: "Replace spring choreography with crisp immediate transitions", def: false }
+                                        { key: "battery_auto_eco",     title: "Save battery when unplugged", sub: "Automatically lower animation speed on battery power", def: true },
+                                        { key: "ui_clicks",            title: "Soft interface clicks",       sub: "Gentle click sound when pressing buttons and switches", def: false },
+                                        { key: "always_show_dock",     title: "Always keep toolbar visible", sub: "Keep the bottom toolbar on screen instead of auto-hiding", def: false },
+                                        { key: "hide_resting_handle",  title: "Hide bottom bar hint",        sub: "Leave a completely clean screen when the toolbar hides", def: false },
+                                        { key: "reduced_transparency", title: "Solid glass panels",          sub: "Use solid dark panels instead of frosted glass", def: false },
+                                        { key: "reduced_motion",       title: "Reduce motion",               sub: "Use quick, simple transitions instead of smooth animations", def: false }
                                     ]
                                     delegate: Column {
                                         required property var modelData
@@ -485,7 +476,7 @@ Item {
                                         Layout.fillWidth: true
                                         spacing: 2
                                         Text { text: "Enable auto-idle screensaver"; color: "#FFFBF2"; font.pixelSize: 14; font.weight: Font.Medium; renderType: Text.NativeRendering }
-                                        Text { text: "Launches fullscreen Lull when away; videos, games & inhibitors are always honored"; color: Qt.rgba(0.84, 0.85, 0.88, 0.68); font.pixelSize: 12; renderType: Text.NativeRendering }
+                                        Text { text: "Starts fullscreen Lull when you step away — pauses during videos and games"; color: Qt.rgba(0.84, 0.85, 0.88, 0.68); font.pixelSize: 12; renderType: Text.NativeRendering }
                                     }
                                     GlassSwitch {
                                         checked: sheet.idleEnabled
@@ -526,8 +517,8 @@ Item {
                                         Column {
                                             Layout.fillWidth: true
                                             spacing: 2
-                                            Text { text: "Temporary snooze (Caffeine)"; color: "#FFFBF2"; font.pixelSize: 14; font.weight: Font.Medium; renderType: Text.NativeRendering }
-                                            Text { text: "Pause automatic screensaver launch temporarily"; color: Qt.rgba(0.84, 0.85, 0.88, 0.68); font.pixelSize: 12; renderType: Text.NativeRendering }
+                                            Text { text: "Pause auto-idle"; color: "#FFFBF2"; font.pixelSize: 14; font.weight: Font.Medium; renderType: Text.NativeRendering }
+                                            Text { text: "Temporarily stop the screensaver from starting on its own"; color: Qt.rgba(0.84, 0.85, 0.88, 0.68); font.pixelSize: 12; renderType: Text.NativeRendering }
                                         }
                                         GlassSelect {
                                             implicitWidth: 215
@@ -576,7 +567,7 @@ Item {
                                         Layout.fillWidth: true
                                         spacing: 2
                                         Text { text: "Live desktop wallpaper"; color: "#FFFBF2"; font.pixelSize: 14; font.weight: Font.Medium; renderType: Text.NativeRendering }
-                                        Text { text: String(studio.desktopState.wallpaper_status || "Probing display session…"); color: Qt.rgba(0.84, 0.85, 0.88, 0.68); font.pixelSize: 12; renderType: Text.NativeRendering }
+                                        Text { text: String(studio.desktopState.wallpaper_status || "Ready for your desktop"); color: Qt.rgba(0.84, 0.85, 0.88, 0.68); font.pixelSize: 12; renderType: Text.NativeRendering }
                                     }
                                     GlassSwitch {
                                         checked: Boolean(studio.desktopState.wallpaper_active)
@@ -593,7 +584,7 @@ Item {
                                         Layout.fillWidth: true
                                         spacing: 2
                                         Text { text: "Background ambient audio"; color: "#FFFBF2"; font.pixelSize: 14; font.weight: Font.Medium; renderType: Text.NativeRendering }
-                                        Text { text: "Keep zero-GPU soundscape playing after closing Studio"; color: Qt.rgba(0.84, 0.85, 0.88, 0.68); font.pixelSize: 12; renderType: Text.NativeRendering }
+                                        Text { text: "Keep your music and ambience playing after closing Lull"; color: Qt.rgba(0.84, 0.85, 0.88, 0.68); font.pixelSize: 12; renderType: Text.NativeRendering }
                                     }
                                     GlassSwitch {
                                         checked: Boolean(studio.desktopState.ambient_active)
@@ -633,8 +624,8 @@ Item {
                                     Column {
                                         Layout.fillWidth: true
                                         spacing: 2
-                                        Text { text: "Ambilight room/keyboard bridge"; color: "#FFFBF2"; font.pixelSize: 14; font.weight: Font.Medium; renderType: Text.NativeRendering }
-                                        Text { text: "Stream 4×2 scene color grid to OpenRGB / Hue / Yeelight"; color: Qt.rgba(0.84, 0.85, 0.88, 0.68); font.pixelSize: 12; renderType: Text.NativeRendering }
+                                        Text { text: "Ambilight room lighting"; color: "#FFFBF2"; font.pixelSize: 14; font.weight: Font.Medium; renderType: Text.NativeRendering }
+                                        Text { text: "Sync smart lights or RGB keyboards with the scene colors"; color: Qt.rgba(0.84, 0.85, 0.88, 0.68); font.pixelSize: 12; renderType: Text.NativeRendering }
                                     }
                                     GlassSwitch {
                                         checked: Boolean(studio.settings.ambilight_enabled)
@@ -781,7 +772,7 @@ Item {
                                         Layout.fillWidth: true
                                         spacing: 2
                                         Text { text: "Check for updates automatically"; color: "#FFFBF2"; font.pixelSize: 14; font.weight: Font.Medium; renderType: Text.NativeRendering }
-                                        Text { text: "Checks GitHub Releases on launch (SHA-256 verified · honors LULL_OFFLINE=1)"; color: Qt.rgba(0.84, 0.85, 0.88, 0.68); font.pixelSize: 12; renderType: Text.NativeRendering }
+                                        Text { text: "Notifies you when a new version of Lull is available"; color: Qt.rgba(0.84, 0.85, 0.88, 0.68); font.pixelSize: 12; renderType: Text.NativeRendering }
                                     }
                                     GlassSwitch {
                                         checked: studio.settings.check_updates !== undefined ? Boolean(studio.settings.check_updates) : true
@@ -820,11 +811,11 @@ Item {
                                     Column {
                                         Layout.fillWidth: true
                                         spacing: 2
-                                        Text { text: "Capture active world"; color: "#FFFBF2"; font.pixelSize: 14; font.weight: Font.Medium; renderType: Text.NativeRendering }
-                                        Text { text: "Saves to ~/Pictures/lull/ (MP4 exports are silent H.264)"; color: Qt.rgba(0.84, 0.85, 0.88, 0.68); font.pixelSize: 12; renderType: Text.NativeRendering }
+                                        Text { text: "Save a snapshot or clip"; color: "#FFFBF2"; font.pixelSize: 14; font.weight: Font.Medium; renderType: Text.NativeRendering }
+                                        Text { text: "Saves crisp 4K photos and short videos to your Pictures folder"; color: Qt.rgba(0.84, 0.85, 0.88, 0.68); font.pixelSize: 12; renderType: Text.NativeRendering }
                                     }
-                                    GlassButton { text: "4K PNG"; compact: true; subtle: true; onClicked: studio.exportCapture("png") }
-                                    GlassButton { text: "15s MP4"; compact: true; subtle: true; onClicked: studio.exportCapture("mp4") }
+                                    GlassButton { text: "4K Photo"; compact: true; subtle: true; onClicked: studio.exportCapture("png") }
+                                    GlassButton { text: "15s Clip"; compact: true; subtle: true; onClicked: studio.exportCapture("mp4") }
                                 }
 
                                 Rectangle { width: parent.width; height: 1; color: Qt.rgba(1.0, 0.97, 0.91, 0.08) }
@@ -836,7 +827,7 @@ Item {
                                         Layout.fillWidth: true
                                         spacing: 2
                                         Text { text: "World Lab (L)"; color: "#FFFBF2"; font.pixelSize: 14; font.weight: Font.Medium; renderType: Text.NativeRendering }
-                                        Text { text: "Live GPU pass timings, shader reload, and A/B split-screen comparison"; color: Qt.rgba(0.84, 0.85, 0.88, 0.68); font.pixelSize: 12; renderType: Text.NativeRendering }
+                                        Text { text: "Compare visual effects, refresh scenes, and view performance stats"; color: Qt.rgba(0.84, 0.85, 0.88, 0.68); font.pixelSize: 12; renderType: Text.NativeRendering }
                                     }
                                     GlassButton { text: "Open Lab"; compact: true; accent: true; onClicked: studio.setActiveSheet("lab") }
                                 }
@@ -900,10 +891,10 @@ Item {
                                     Column {
                                         Layout.fillWidth: true
                                         spacing: 2
-                                        Text { text: "Copy scrubbed diagnostics"; color: "#FFFBF2"; font.pixelSize: 14; font.weight: Font.Medium; renderType: Text.NativeRendering }
-                                        Text { text: "Anonymized report safe for bug reports (redacts paths, IPs & location)"; color: Qt.rgba(0.84, 0.85, 0.88, 0.68); font.pixelSize: 12; renderType: Text.NativeRendering }
+                                        Text { text: "Copy support info"; color: "#FFFBF2"; font.pixelSize: 14; font.weight: Font.Medium; renderType: Text.NativeRendering }
+                                        Text { text: "Copies basic app info if you ever need help (personal details removed)"; color: Qt.rgba(0.84, 0.85, 0.88, 0.68); font.pixelSize: 12; renderType: Text.NativeRendering }
                                     }
-                                    GlassButton { text: "Copy Report"; compact: true; subtle: true; onClicked: studio.copyDiagnostics() }
+                                    GlassButton { text: "Copy Info"; compact: true; subtle: true; onClicked: studio.copyDiagnostics() }
                                 }
 
                                 Rectangle { width: parent.width; height: 1; color: Qt.rgba(1.0, 0.97, 0.91, 0.08) }
@@ -914,11 +905,11 @@ Item {
                                     Column {
                                         Layout.fillWidth: true
                                         spacing: 2
-                                        Text { text: "Reset all preferences"; color: "#FFFBF2"; font.pixelSize: 14; font.weight: Font.Medium; renderType: Text.NativeRendering }
+                                        Text { text: "Reset all settings"; color: "#FFFBF2"; font.pixelSize: 14; font.weight: Font.Medium; renderType: Text.NativeRendering }
                                         Text {
                                             text: sheet.confirmingReset
-                                                ? "Custom worlds in ~/.config/lull/worlds/ stay safe. Confirm?"
-                                                : "Restores factory settings while keeping custom worlds intact"
+                                                ? "Your custom worlds stay safe. Reset everything else?"
+                                                : "Restores default settings while keeping your custom worlds safe"
                                             color: sheet.confirmingReset ? "#FFB4B4" : Qt.rgba(0.84, 0.85, 0.88, 0.68)
                                             font.pixelSize: 12
                                             renderType: Text.NativeRendering

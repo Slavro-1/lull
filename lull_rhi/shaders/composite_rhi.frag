@@ -48,6 +48,12 @@ void main() {
     float u_ExitFade       = u_ExitPad.x;
 
     vec2 uv = v_UV;
+    float exitT = clamp(u_ExitFade, 0.0, 1.0);
+    if (exitT > 0.001) {
+        /* Gentle cinematic exhale zoom-out as the screensaver dissolves */
+        float zoom = 1.0 + exitT * 0.036;
+        uv = (uv - vec2(0.5)) / zoom + vec2(0.5);
+    }
     float touch_sheen = 0.0;
 
     if (u_Touch.w > 0.002) {
@@ -171,9 +177,13 @@ void main() {
         srgb += (bn - 0.5) * u_Grain;
     }
 
-    if (u_ExitFade > 0.001) {
-        srgb *= (1.0 - clamp(u_ExitFade, 0.0, 1.0));
+    float outAlpha = 1.0;
+    if (exitT > 0.001) {
+        /* Soft warm mist dissolve + smooth fade so waking feels calm, never abrupt */
+        vec3 mist = mix(srgb, srgb + bloom * 0.22, exitT * 0.55);
+        srgb = mist * (1.0 - exitT);
+        outAlpha = 1.0 - exitT;
     }
 
-    FragColor = vec4(clamp(srgb, 0.0, 1.0), 1.0);
+    FragColor = vec4(clamp(srgb, 0.0, 1.0), outAlpha);
 }

@@ -111,7 +111,7 @@ Item {
                     renderType: Text.NativeRendering
                 }
                 Text {
-                    text: "Zero-loop procedural ambient synthesis"
+                    text: "Real-instrument ambient music & nature beds"
                     color: Qt.rgba(0.84, 0.85, 0.88, 0.72)
                     font.pixelSize: 12
                     renderType: Text.NativeRendering
@@ -182,7 +182,7 @@ Item {
                         Text {
                             id: duckLbl
                             anchors.centerIn: parent
-                            text: "Ducked"
+                            text: "Lowered"
                             color: "#F6CE91"
                             font.pixelSize: 11
                             font.weight: Font.DemiBold

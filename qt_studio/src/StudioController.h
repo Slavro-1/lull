@@ -48,7 +48,13 @@ class StudioController : public QObject {
     Q_PROPERTY(double speed READ speed WRITE setSpeed NOTIFY speedChanged)
 
     Q_PROPERTY(bool focusActive READ focusActive NOTIFY statusPillsChanged)
+    Q_PROPERTY(bool focusPaused READ focusPaused NOTIFY statusPillsChanged)
+    Q_PROPERTY(bool focusCompleted READ focusCompleted NOTIFY statusPillsChanged)
+    Q_PROPERTY(bool focusIsBreak READ focusIsBreak NOTIFY statusPillsChanged)
     Q_PROPERTY(QString focusLabel READ focusLabel NOTIFY statusPillsChanged)
+    Q_PROPERTY(QString focusTimeText READ focusTimeText NOTIFY statusPillsChanged)
+    Q_PROPERTY(QString focusPhaseLabel READ focusPhaseLabel NOTIFY statusPillsChanged)
+    Q_PROPERTY(double focusProgress READ focusProgress NOTIFY statusPillsChanged)
     Q_PROPERTY(int focusMinutes READ focusMinutes NOTIFY statusPillsChanged)
     Q_PROPERTY(bool snoozeActive READ snoozeActive NOTIFY statusPillsChanged)
     Q_PROPERTY(QString snoozeLabel READ snoozeLabel NOTIFY statusPillsChanged)
@@ -149,7 +155,13 @@ public:
     Q_INVOKABLE void setSpeed(double s);
 
     bool focusActive() const;
+    bool focusPaused() const { return m_focusPausedRemMs > 0; }
+    bool focusCompleted() const { return m_focusCompleted; }
+    bool focusIsBreak() const { return m_focusIsBreak; }
     QString focusLabel() const;
+    QString focusTimeText() const;
+    QString focusPhaseLabel() const;
+    double focusProgress() const;
     int focusMinutes() const { return m_focusMinutes; }
     bool snoozeActive() const;
     QString snoozeLabel() const;
@@ -236,6 +248,11 @@ public:
     Q_INVOKABLE void reloadShaders();
     Q_INVOKABLE void setLabSplit(bool enabled, double splitX);
     Q_INVOKABLE void setFocusTimer(int minutes);
+    Q_INVOKABLE void startFocusTimer(int minutes);
+    Q_INVOKABLE void startFocusBreak(int minutes = 5);
+    Q_INVOKABLE void toggleFocusPause();
+    Q_INVOKABLE void stopFocusTimer();
+    Q_INVOKABLE void dismissFocusComplete();
 
     Q_INVOKABLE void refreshDesktopState();
     Q_INVOKABLE void setIdleConfig(bool enabled, int minutes);
@@ -316,7 +333,7 @@ private:
     QVariantMap m_worldParams; /* worldId -> QVariantMap(paramName -> double) */
     QVariantMap m_desktop;
     QVariantMap m_updateState;
-    QString m_appVersion = QStringLiteral("1.1.1");
+    QString m_appVersion = QStringLiteral("2.0.0");
     void updatePacing();
     QString m_lastWorldError;
     QVariantMap m_engineStatus;
@@ -339,7 +356,11 @@ private:
 
     qint64 m_lastRotateMs = 0;
     qint64 m_focusEndMs = 0;
+    qint64 m_focusPausedRemMs = 0;
+    int m_focusTotalSec = 0;
     int m_focusMinutes = 0;
+    bool m_focusCompleted = false;
+    bool m_focusIsBreak = false;
     QString m_toastText;
     QString m_labNotice;
     QStringList m_history;

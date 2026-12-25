@@ -1087,6 +1087,7 @@ struct AudioEngine::Impl {
 
     std::atomic<bool> enabled{false};
     std::atomic<bool> externalDuck{false};
+    std::atomic<float> masterFade{1.0f};
     std::atomic<int> preset1{static_cast<int>(PresetId::WindowRain)};
     std::atomic<int> preset2{static_cast<int>(PresetId::None)};
     std::atomic<float> volume{0.55f};
@@ -1228,6 +1229,7 @@ struct AudioEngine::Impl {
 
         const bool en = self->enabled.load(std::memory_order_relaxed);
         const bool duck = self->externalDuck.load(std::memory_order_relaxed);
+        const float exitFadeGain = std::clamp(self->masterFade.load(std::memory_order_relaxed), 0.0f, 1.0f);
         const auto wantP1 = static_cast<PresetId>(self->preset1.load(std::memory_order_relaxed));
         const auto p2 = static_cast<PresetId>(self->preset2.load(std::memory_order_relaxed));
         const float vol = std::clamp(self->volume.load(std::memory_order_relaxed), 0.0f, 1.0f);
@@ -1268,7 +1270,7 @@ struct AudioEngine::Impl {
             self->clickPhase = 0.0;
         }
         if (self->chimeReq.exchange(false, std::memory_order_relaxed)) {
-            self->focusBell.triggerBell(329.63f, 0.30f, 0.5f, 6.2f, 2.756f, 5.404f);
+            self->focusBell.triggerBell(523.25f, 0.36f, 0.5f, 5.2f, 2.0f, 3.0f);
         }
 
         const float targetDuck = duck ? 0.08f : 1.0f;
@@ -1323,7 +1325,7 @@ struct AudioEngine::Impl {
                         r += bR;
                     }
 
-                    const float g = self->smoothVol * self->duckGain * 1.15f;
+                    const float g = self->smoothVol * self->duckGain * exitFadeGain * 1.15f;
                     l *= g;
                     r *= g;
 
@@ -1381,7 +1383,7 @@ struct AudioEngine::Impl {
                 // True stereo room reverb
                 float revL = 0.0f, revR = 0.0f;
                 self->reverb.process(l, r, roomSize, roomDamp, roomWet, revL, revR);
-                const float g = self->smoothVol * self->duckGain * 0.92f;
+                const float g = self->smoothVol * self->duckGain * exitFadeGain * 0.92f;
                 l = revL * g;
                 r = revR * g;
             }
@@ -1637,6 +1639,10 @@ void AudioEngine::setEnvironment(const AudioEnvState &env) {
 
 void AudioEngine::setExternalDuck(bool externalMediaPlaying) {
     if (m_impl) m_impl->externalDuck.store(externalMediaPlaying, std::memory_order_relaxed);
+}
+
+void AudioEngine::setMasterFade(float fade01) {
+    if (m_impl) m_impl->masterFade.store(std::clamp(fade01, 0.0f, 1.0f), std::memory_order_relaxed);
 }
 
 void AudioEngine::triggerClick(float freqHz) {
