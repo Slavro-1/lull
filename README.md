@@ -30,11 +30,11 @@ It runs as an automatic idle screensaver, a desktop wallpaper, a standalone wind
 ## What it does
 
 - **24 real-time scenes** rendered live on your GPU (Vulkan on Linux, DirectX 12 on Windows, with automatic OpenGL fallback), from rainy windows and glowing tube amps to fluid ink, sand patterns, clouds, and deep-sea waves. Everything reacts to your mouse and scales cleanly up to 144 Hz.
-- **Turn your own photos or videos into living scenes.** No coding needed — open **Worlds → + Create** in Studio, pick any photo or short video clip, add live rain, snow, fireflies, sunbeams, or stars, pair it with a soundscape, and use it as your screensaver or wallpaper.
+- **Turn your own photos or videos into living scenes.** No coding needed. open **Worlds → + Create** in Studio, pick any photo or short video clip, add live rain, snow, fireflies, sunbeams, or stars, pair it with a soundscape, and use it as your screensaver or wallpaper.
 - **Clocks built into every scene.** Each scene has its own clock style, or you can switch to a simple corner clock or hide it completely.
-- **Built-in musical soundscapes.** 20 real-instrument generative soundscapes (acoustic nylon guitar, felt piano & rain, late-night Rhodes jazz, Japanese koto & flute, cello & ocean swell, wooden kalimba, concert harp, and more) with concert-hall reverb and optional nature beds. They run inside the app or headless in the background (`lull --ambient`), and duck automatically when your music plays.
+- **Built-in musical soundscapes.** 20 real-instrument generative soundscapes (acoustic nylon guitar, felt piano & rain, late-night Rhodes jazz, Japanese koto & flute, cello & ocean swell, wooden kalimba, concert harp, and more). They run inside the app or headless in the background, and duck automatically when your music plays.
 - **Live wallpapers, multi-monitor, and auto-idle.** Sets any scene as your desktop wallpaper on Linux (X11 & Wayland) and Windows, supports multi-monitor setups (mirror, companion pairs, or span), and kicks in automatically when you step away.
-- **One window to tweak everything.** Open `lull --studio` to pick or create scenes, mix audio, adjust per-scene sliders, check live now-playing media, export 4K PNGs / 1080p60 clips, or install updates straight from GitHub.
+- **One window to tweak everything.** Open lull studio to pick or create scenes, mix audio, adjust per-scene sliders, check live now-playing media, export 4K PNGs / 1080p60 clips, or install updates straight from GitHub.
 
 ## Screenshots
 
