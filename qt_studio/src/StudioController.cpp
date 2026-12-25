@@ -2,6 +2,8 @@
 
 #include "LullCanvasItem.h"
 #include "SpringSolver.h"
+#include "StudioMetadata.h"
+#include "lull/config_store.hpp"
 
 #include <QClipboard>
 #include <QCoreApplication>
@@ -10,81 +12,80 @@
 #include <QDesktopServices>
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QGuiApplication>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QLocalSocket>
-#include <QProcessEnvironment>
+#include <QNetworkReply>
+#include <QNetworkRequest>
+#include <QProcess>
 #include <QRandomGenerator>
 #include <QSet>
+#include <QStandardPaths>
+#include <QSysInfo>
 #include <QUrl>
 
 #include <algorithm>
 #include <cmath>
+#ifndef _WIN32
 #include <sys/stat.h>
-
-extern "C" void lull_engine_set_studio_media_playing(int);
+#endif
 
 namespace {
 
-QVariantMap makeItem(const QString &id, const QString &label, const QString &desc = QString(),
-                     const QString &glyph = QString()) {
-    QVariantMap m;
-    m.insert(QStringLiteral("id"), id);
-    m.insert(QStringLiteral("label"), label);
-    if (!desc.isEmpty()) m.insert(QStringLiteral("desc"), desc);
-    if (!glyph.isEmpty()) m.insert(QStringLiteral("glyph"), glyph);
-    return m;
-}
-
-QString normalizeSoundAlias(const QString &raw) {
-    const QString k = raw.trimmed().toLower();
-    static const QMap<QString, QString> kAliases = {
-        {QStringLiteral("vinyl"), QStringLiteral("vinyl_jazz")},
-        {QStringLiteral("jazz"), QStringLiteral("vinyl_jazz")},
-        {QStringLiteral("rain"), QStringLiteral("window_rain")},
-        {QStringLiteral("rain_window"), QStringLiteral("window_rain")},
-        {QStringLiteral("ocean"), QStringLiteral("deep_swell")},
-        {QStringLiteral("hearth"), QStringLiteral("hearth_alcove")},
-        {QStringLiteral("wind"), QStringLiteral("stratos_air")},
-        {QStringLiteral("chimes"), QStringLiteral("porcelain")},
-        {QStringLiteral("night"), QStringLiteral("orchard_dusk")},
-    };
-    return kAliases.value(k, k);
-}
-
-QStringList moodMembers(const QString &moodId) {
-    if (moodId == QStringLiteral("curated"))
-        return {QStringLiteral("rainroom"), QStringLiteral("hifi"), QStringLiteral("alcove"),
-                QStringLiteral("sumi"), QStringLiteral("aurora"), QStringLiteral("mycelium")};
-    if (moodId == QStringLiteral("cozy"))
-        return {QStringLiteral("rainroom"), QStringLiteral("hifi"), QStringLiteral("alcove"),
-                QStringLiteral("yukimi"), QStringLiteral("calyx"), QStringLiteral("greenhouse")};
-    if (moodId == QStringLiteral("focus"))
-        return {QStringLiteral("sumi"), QStringLiteral("counterform"), QStringLiteral("selvedge"),
-                QStringLiteral("cistern"), QStringLiteral("carillon"), QStringLiteral("iris")};
-    if (moodId == QStringLiteral("night"))
-        return {QStringLiteral("observatory"), QStringLiteral("vesper"), QStringLiteral("aurora"),
-                QStringLiteral("cydippe"), QStringLiteral("pelagic"), QStringLiteral("aerostat")};
-    if (moodId == QStringLiteral("organic"))
-        return {QStringLiteral("mycelium"), QStringLiteral("chladni"), QStringLiteral("ferro"),
-                QStringLiteral("coral"), QStringLiteral("prism"), QStringLiteral("stratos")};
+QVariant tomlValueToVariant(const lull::toml::Value &v) {
+    if (v.isBool()) return v.asBool();
+    if (v.isInt()) return static_cast<qint64>(v.asInt());
+    if (v.isDouble()) return v.asDouble();
+    if (v.isString()) return QString::fromStdString(v.asString());
+    if (const auto *arr = v.asArray()) {
+        QStringList sl;
+        for (const auto &it : *arr) sl.append(QString::fromStdString(it.asString()));
+        return sl;
+    }
     return {};
 }
 
-QStringList dayArcWorlds() {
-    const int hr = QDateTime::currentDateTime().time().hour();
-    if (hr >= 6 && hr < 12)
-        return {QStringLiteral("sumi"), QStringLiteral("counterform"), QStringLiteral("cistern"),
-                QStringLiteral("greenhouse"), QStringLiteral("carillon"), QStringLiteral("coral")};
-    if (hr >= 12 && hr < 17)
-        return {QStringLiteral("selvedge"), QStringLiteral("pelagic"), QStringLiteral("iris"),
-                QStringLiteral("prism"), QStringLiteral("ferro"), QStringLiteral("chladni")};
-    if (hr >= 17 && hr < 21)
-        return {QStringLiteral("stratos"), QStringLiteral("aerostat"), QStringLiteral("alcove"),
-                QStringLiteral("calyx"), QStringLiteral("yukimi"), QStringLiteral("mycelium")};
-    return {QStringLiteral("observatory"), QStringLiteral("cydippe"), QStringLiteral("rainroom"),
-            QStringLiteral("vesper"), QStringLiteral("aurora"), QStringLiteral("hifi")};
+lull::toml::Value variantToTomlValue(const QVariant &v) {
+    switch (v.typeId()) {
+        case QMetaType::Bool:
+            return lull::toml::Value{v.toBool()};
+        case QMetaType::Int:
+        case QMetaType::LongLong:
+        case QMetaType::UInt:
+        case QMetaType::ULongLong:
+            return lull::toml::Value{static_cast<int64_t>(v.toLongLong())};
+        case QMetaType::Double:
+        case QMetaType::Float:
+            return lull::toml::Value{v.toDouble()};
+        case QMetaType::QStringList:
+        case QMetaType::QVariantList: {
+            lull::toml::Array arr;
+            for (const QString &s : v.toStringList()) {
+                arr.push_back(lull::toml::Value{s.toStdString()});
+            }
+            return lull::toml::Value{std::move(arr)};
+        }
+        default:
+            return lull::toml::Value{v.toString().toStdString()};
+    }
+}
+
+bool pingLocalSocket(const QString &sockName) {
+    const QString runtimeDir = qEnvironmentVariableIsSet("XDG_RUNTIME_DIR")
+        ? qEnvironmentVariable("XDG_RUNTIME_DIR")
+        : QStringLiteral("/tmp");
+    const QString path = QDir(runtimeDir).filePath(sockName);
+    if (!QFileInfo::exists(path)) return false;
+    QLocalSocket sock;
+    sock.connectToServer(path);
+    if (!sock.waitForConnected(150)) return false;
+    sock.write("status\n");
+    sock.flush();
+    const bool ok = sock.waitForReadyRead(220) && sock.readAll().contains("\"ok\":true");
+    sock.disconnectFromServer();
+    return ok;
 }
 
 } // namespace
@@ -95,20 +96,37 @@ StudioController::StudioController(const QString &repoRoot,
                                    QObject *parent)
     : QObject(parent),
       m_media(new MediaService(this)),
+      m_telemetry(new LiveTelemetryService(QString::fromStdString(lull::ConfigStore::defaultCacheDir()), this)),
       m_repoRoot(repoRoot),
       m_initialWorldArg(initialWorldArg),
       m_tourOverride(tourOverride) {
-    lull_engine_set_studio_media_playing(m_media->available() ? 0 : -1);
+    LullCanvasItem::setStudioMediaPlaying(m_media->available() ? 0 : -1);
     connect(this, &StudioController::settingsChanged, this, &StudioController::mediaChanged);
     connect(m_media, &MediaService::progressChanged, this, &StudioController::mediaProgressChanged);
     connect(m_media, &MediaService::changed, this, [this] {
-        lull_engine_set_studio_media_playing(m_media->available() ? int(mediaPlaying()) : -1);
+        LullCanvasItem::setStudioMediaPlaying(m_media->available() ? int(mediaPlaying()) : -1);
+        LullCanvasItem::setStudioMediaAccent(mediaAccent());
         emit mediaChanged();
     });
+    connect(m_telemetry, &LiveTelemetryService::telemetryUpdated, this,
+            [this](const lull::LiveExternalState &st, bool onBattery) {
+                if (m_canvas) m_canvas->applyLiveTelemetry(st);
+                if (m_onBattery != onBattery) {
+                    m_onBattery = onBattery;
+                    updatePacing();
+                }
+            });
     connect(this, &StudioController::settingsChanged, this, &StudioController::effectiveClockZoneChanged);
     connect(this, &StudioController::activeWorldChanged, this, &StudioController::effectiveClockZoneChanged);
     buildStaticCatalogs();
     m_lastRotateMs = QDateTime::currentMSecsSinceEpoch();
+
+    // Load VERSION file natively
+    QFile vf(QDir(m_repoRoot).filePath(QStringLiteral("VERSION")));
+    if (vf.open(QIODevice::ReadOnly)) {
+        const QString v = QString::fromUtf8(vf.readAll()).trimmed();
+        if (!v.isEmpty()) m_appVersion = v;
+    }
 
     m_saveDebounceTimer.setSingleShot(true);
     m_saveDebounceTimer.setInterval(220);
@@ -122,8 +140,6 @@ StudioController::StudioController(const QString &repoRoot,
         m_toastText.clear();
         emit toastChanged();
     });
-
-    connect(&m_bridge, &QProcess::readyReadStandardOutput, this, &StudioController::onBridgeReadyRead);
 }
 
 StudioController::~StudioController() {
@@ -132,133 +148,64 @@ StudioController::~StudioController() {
     if (!m_ipcSocketPath.isEmpty()) {
         QFile::remove(m_ipcSocketPath);
     }
-    if (m_bridge.state() == QProcess::Running) {
-        sendBridgeRequest(QJsonObject{{QStringLiteral("op"), QStringLiteral("quit")}});
-        m_bridge.closeWriteChannel();
-        if (!m_bridge.waitForFinished(700)) {
-            m_bridge.terminate();
-            m_bridge.waitForFinished(400);
-        }
-    }
 }
 
 void StudioController::buildStaticCatalogs() {
-    m_moodCollections = {
-        makeItem(QStringLiteral("all"), QStringLiteral("All")),
-        makeItem(QStringLiteral("curated"), QStringLiteral("Curated")),
-        makeItem(QStringLiteral("favorites"), QStringLiteral("Favorites")),
-        makeItem(QStringLiteral("cozy"), QStringLiteral("Cozy")),
-        makeItem(QStringLiteral("focus"), QStringLiteral("Focus")),
-        makeItem(QStringLiteral("night"), QStringLiteral("Night")),
-        makeItem(QStringLiteral("organic"), QStringLiteral("Living")),
-    };
+    StudioMetadata &meta = StudioMetadata::instance();
+    meta.loadFromRoot(m_repoRoot);
+    m_moodCollections = meta.moodCollections();
+    m_soundGroups = meta.soundGroups();
+    m_layer2Choices = meta.layer2Choices();
+    m_clockStyles = meta.clockStyles();
+    m_clockPositions = meta.clockPositions();
+    m_playlistChoices = meta.playlistChoices();
+}
 
-    auto addGroup = [this](const QString &title, const QVariantList &items) {
-        QVariantMap g;
-        g.insert(QStringLiteral("title"), title);
-        g.insert(QStringLiteral("items"), items);
-        m_soundGroups.append(g);
-    };
+void StudioController::loadNativeConfig() {
+    const lull::StudioSettings loaded = lull::ConfigStore::loadStudioSettings();
+    const lull::toml::Table tbl = lull::ConfigStore::settingsToTable(loaded);
+    m_settings.clear();
+    for (const auto &[k, v] : tbl) {
+        m_settings.insert(QString::fromStdString(k), tomlValueToVariant(v));
+    }
 
-    addGroup(QStringLiteral("Rain & Water"), {
-        makeItem(QStringLiteral("window_rain"), QStringLiteral("Midnight Rain"), QStringLiteral("Soft rain on glass with distant city hush")),
-        makeItem(QStringLiteral("glasshouse"), QStringLiteral("Glasshouse Mist"), QStringLiteral("Botanical mist and gentle leaf droplets")),
-        makeItem(QStringLiteral("courtyard"), QStringLiteral("Courtyard Water"), QStringLiteral("Terracotta water ripples and soft drops")),
-        makeItem(QStringLiteral("deep_swell"), QStringLiteral("Deep Ocean Swell"), QStringLiteral("Slow open-ocean waves and underwater warmth")),
-        makeItem(QStringLiteral("abyssal_tide"), QStringLiteral("Abyssal Tide"), QStringLiteral("Deep current with subtle glass harmonics")),
-        makeItem(QStringLiteral("reef_flow"), QStringLiteral("Coral Reef Flow"), QStringLiteral("Shallow reef flow and rising bubbles")),
-    });
-    addGroup(QStringLiteral("Warmth & Rooms"), {
-        makeItem(QStringLiteral("vinyl_jazz"), QStringLiteral("Vinyl Jazz Trio"), QStringLiteral("Midnight Rhodes chords with soft vinyl warmth")),
-        makeItem(QStringLiteral("hearth_alcove"), QStringLiteral("Cedar Hearth"), QStringLiteral("Quiet timber room with gentle ember crackle")),
-        makeItem(QStringLiteral("loom_press"), QStringLiteral("Loom & Press"), QStringLiteral("Rhythmic linen loom and paper-press hush")),
-        makeItem(QStringLiteral("optical_atelier"), QStringLiteral("Optical Atelier"), QStringLiteral("Hushed darkroom air and fine brass shimmer")),
-    });
-    addGroup(QStringLiteral("Stillness & Chimes"), {
-        makeItem(QStringLiteral("zen_ink"), QStringLiteral("Zen Brush & Ink"), QStringLiteral("Bamboo breath, silk brush, and water drops")),
-        makeItem(QStringLiteral("snow_temple"), QStringLiteral("Snow Temple Bell"), QStringLiteral("Winter eaves with distant bronze bell")),
-        makeItem(QStringLiteral("orchard_dusk"), QStringLiteral("Orchard Dusk"), QStringLiteral("Twilight breeze with soft evening crickets")),
-        makeItem(QStringLiteral("porcelain"), QStringLiteral("Porcelain Chimes"), QStringLiteral("Just-intonation chimes in coastal air")),
-        makeItem(QStringLiteral("crystal_bowl"), QStringLiteral("Quartz Singing Bowl"), QStringLiteral("Warm quartz overtones and glass resonance")),
-    });
-    addGroup(QStringLiteral("Sky & Cosmos"), {
-        makeItem(QStringLiteral("aurora_choir"), QStringLiteral("Aurora Choir"), QStringLiteral("Arctic wind whisper and open-fifth pad")),
-        makeItem(QStringLiteral("stratos_air"), QStringLiteral("Stratosphere"), QStringLiteral("Silky high-altitude air and sunlit harmonic")),
-        makeItem(QStringLiteral("horology"), QStringLiteral("Horology Orrery"), QStringLiteral("Muted brass escapement and celestial drone")),
-        makeItem(QStringLiteral("orbital_rings"), QStringLiteral("Saturnian Rings"), QStringLiteral("Deep sub-harmonic pad and crystalline glints")),
-        makeItem(QStringLiteral("magnetic_lab"), QStringLiteral("Magnetic Lab Hum"), QStringLiteral("Warm analog induction purr and slow pulse")),
-    });
+    const lull::WorldParamsMap wp = lull::ConfigStore::loadWorldParams();
+    m_worldParams.clear();
+    for (const auto &[wid, kv] : wp) {
+        QVariantMap wm;
+        for (const auto &[pk, pv] : kv) {
+            wm.insert(QString::fromStdString(pk), pv);
+        }
+        m_worldParams.insert(QString::fromStdString(wid), wm);
+    }
 
-    m_layer2Choices = {
-        makeItem(QStringLiteral("none"), QStringLiteral("Off")),
-        makeItem(QStringLiteral("window_rain"), QStringLiteral("Midnight Rain")),
-        makeItem(QStringLiteral("hearth_alcove"), QStringLiteral("Cedar Hearth")),
-        makeItem(QStringLiteral("snow_temple"), QStringLiteral("Snow Temple")),
-        makeItem(QStringLiteral("orchard_dusk"), QStringLiteral("Orchard Dusk")),
-        makeItem(QStringLiteral("deep_swell"), QStringLiteral("Ocean Swell")),
-        makeItem(QStringLiteral("stratos_air"), QStringLiteral("Stratosphere")),
-        makeItem(QStringLiteral("courtyard"), QStringLiteral("Courtyard")),
-        makeItem(QStringLiteral("vinyl_jazz"), QStringLiteral("Vinyl Warmth")),
-    };
-
-    m_clockStyles = {
-        makeItem(QStringLiteral("auto"), QStringLiteral("Auto"), QStringLiteral("World signature"), QStringLiteral("✦")),
-        makeItem(QStringLiteral("editorial"), QStringLiteral("Editorial"), QStringLiteral("Fine serif"), QStringLiteral("IX")),
-        makeItem(QStringLiteral("modern"), QStringLiteral("Modern"), QStringLiteral("Geometric sans"), QStringLiteral("09")),
-        makeItem(QStringLiteral("orbital"), QStringLiteral("Orbital"), QStringLiteral("Sweeping dial"), QStringLiteral("◎")),
-        makeItem(QStringLiteral("seal"), QStringLiteral("Tategaki"), QStringLiteral("Vertical seal"), QStringLiteral("時")),
-        makeItem(QStringLiteral("minimal"), QStringLiteral("Minimal"), QStringLiteral("Quiet whisper"), QStringLiteral("·")),
-    };
-
-    m_clockPositions = {
-        makeItem(QStringLiteral("auto"), QStringLiteral("Auto")),
-        makeItem(QStringLiteral("top_left"), QStringLiteral("Top Left")),
-        makeItem(QStringLiteral("top_right"), QStringLiteral("Top Right")),
-        makeItem(QStringLiteral("center"), QStringLiteral("Center")),
-        makeItem(QStringLiteral("bottom_left"), QStringLiteral("Bottom Left")),
-    };
-
-    m_playlistChoices = {
-        makeItem(QStringLiteral("all"), QStringLiteral("All Worlds")),
-        makeItem(QStringLiteral("favorites"), QStringLiteral("Favorites")),
-        makeItem(QStringLiteral("day_arc"), QStringLiteral("Circadian Day Arc")),
-        makeItem(QStringLiteral("deep_work"), QStringLiteral("Deep Work")),
-        makeItem(QStringLiteral("late_night"), QStringLiteral("Late Night")),
-        makeItem(QStringLiteral("calm_focus"), QStringLiteral("Calm Focus")),
-    };
+    if (m_clock) {
+        m_clock->setReducedMotion(m_settings.value(QStringLiteral("reduced_motion"), false).toBool());
+    }
 }
 
 bool StudioController::startBridgeAndLoadSync() {
-    QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
-    const QString prevPy = env.value(QStringLiteral("PYTHONPATH"));
-    env.insert(QStringLiteral("PYTHONPATH"),
-               prevPy.isEmpty() ? m_repoRoot : (m_repoRoot + QStringLiteral(":") + prevPy));
-    m_bridge.setProcessEnvironment(env);
-    m_bridge.setWorkingDirectory(m_repoRoot);
-    m_bridge.start(QStringLiteral("/usr/bin/python3"),
-                   {QStringLiteral("-u"), QStringLiteral("-m"), QStringLiteral("lull_app.qt_bridge")});
+    // Pure native C++20 config + telemetry startup (zero Python subprocess!)
+    loadNativeConfig();
+    m_desktop = probeDesktopStateNative();
 
-    if (!m_bridge.waitForStarted(3000)) {
-        return false;
-    }
-
-    QJsonObject initReq{{QStringLiteral("id"), m_nextReqId++}, {QStringLiteral("op"), QStringLiteral("init")}};
-    m_bridge.write(QJsonDocument(initReq).toJson(QJsonDocument::Compact) + "\n");
-
-    const qint64 deadline = QDateTime::currentMSecsSinceEpoch() + 3000;
-    while (QDateTime::currentMSecsSinceEpoch() < deadline) {
-        if (m_bridge.waitForReadyRead(250)) {
-            m_bridgeReadBuf.append(m_bridge.readAllStandardOutput());
-            const int nl = m_bridgeReadBuf.indexOf('\n');
-            if (nl >= 0) {
-                const QByteArray line = m_bridgeReadBuf.left(nl);
-                m_bridgeReadBuf.remove(0, nl + 1);
-                const QJsonObject resp = QJsonDocument::fromJson(line).object();
-                handleBridgeResponse(resp);
-                break;
-            }
-        }
-    }
+    m_updateState = QVariantMap{
+        {QStringLiteral("state"), QStringLiteral("idle")},
+        {QStringLiteral("available"), false},
+        {QStringLiteral("busy"), false},
+        {QStringLiteral("progress"), 0.0},
+        {QStringLiteral("current_version"), m_appVersion},
+        {QStringLiteral("latest_version"), m_appVersion},
+        {QStringLiteral("update_kind"), QStringLiteral("none")},
+        {QStringLiteral("release_url"), QStringLiteral("https://github.com/Slavro-1/lull/releases")},
+        {QStringLiteral("install_method"), QStringLiteral("native")},
+        {QStringLiteral("install_label"), QStringLiteral("Native QRhi Build")},
+        {QStringLiteral("can_auto_install"), false},
+        {QStringLiteral("needs_auth"), false},
+        {QStringLiteral("message"), QStringLiteral("Lull v%1 · Native QRhi").arg(m_appVersion)},
+        {QStringLiteral("error"), QString()},
+        {QStringLiteral("relaunching"), false},
+    };
 
     QString startWorld = m_initialWorldArg;
     if (startWorld.isEmpty()) startWorld = m_settings.value(QStringLiteral("world")).toString();
@@ -274,6 +221,20 @@ bool StudioController::startBridgeAndLoadSync() {
     }
     if (m_showWelcome) {
         m_activeSheet = QStringLiteral("tour");
+    }
+
+    if (m_telemetry) {
+        m_telemetry->configure(
+            m_settings.value(QStringLiteral("weather_enabled"), false).toBool(),
+            m_settings.value(QStringLiteral("lat"), 0.0).toDouble(),
+            m_settings.value(QStringLiteral("lon"), 0.0).toDouble());
+        m_telemetry->start();
+    }
+
+    if (m_settings.value(QStringLiteral("check_updates"), true).toBool() &&
+        qEnvironmentVariableIntValue("LULL_OFFLINE") == 0 &&
+        qEnvironmentVariableIntValue("LULL_QT_BRIDGE_NO_LIVE") == 0) {
+        QTimer::singleShot(2400, this, [this]() { checkForUpdates(false); });
     }
     return true;
 }
@@ -331,9 +292,6 @@ void StudioController::saveWindowGeometryAndShutdown() {
         m_pendingSettingsSave.insert(QStringLiteral("window_fullscreen"), isFs);
     }
     onFlushPendingSaves();
-    if (m_bridge.state() == QProcess::Running) {
-        m_bridge.waitForBytesWritten(400);
-    }
 }
 
 void StudioController::startIpcServer() {
@@ -460,7 +418,7 @@ QJsonObject StudioController::handleIpcCommand(const QString &cmd) {
             setSetting(QStringLiteral("sound_enabled"), !m_settings.value(QStringLiteral("sound_enabled"), false).toBool());
         } else {
             updateSettings({
-                {QStringLiteral("sound_preset"), normalizeSoundAlias(arg)},
+                {QStringLiteral("sound_preset"), StudioMetadata::instance().normalizeSoundAlias(arg)},
                 {QStringLiteral("sound_enabled"), true},
             });
         }
@@ -476,7 +434,7 @@ QJsonObject StudioController::handleIpcCommand(const QString &cmd) {
     }
 
     if (verb == QStringLiteral("layer2") && !arg.isEmpty()) {
-        setSetting(QStringLiteral("sound_layer2"), normalizeSoundAlias(arg));
+        setSetting(QStringLiteral("sound_layer2"), StudioMetadata::instance().normalizeSoundAlias(arg));
         return {{QStringLiteral("ok"), true}};
     }
 
@@ -527,102 +485,66 @@ QJsonObject StudioController::handleIpcCommand(const QString &cmd) {
     }
 
     if (verb == QStringLiteral("reload")) {
-        sendBridgeRequest({{QStringLiteral("op"), QStringLiteral("reload_settings")}});
+        loadNativeConfig();
+        emit settingsChanged();
+        emit activeWorldChanged();
+        emit rotationChanged();
+        pushAllStateToEngine();
         return {{QStringLiteral("ok"), true}};
     }
 
     return {{QStringLiteral("ok"), false}, {QStringLiteral("error"), QStringLiteral("unsupported command: ") + verb}};
 }
 
-void StudioController::sendBridgeRequest(const QJsonObject &obj) {
-    if (m_bridge.state() != QProcess::Running) return;
-    QJsonObject req = obj;
-    req.insert(QStringLiteral("id"), m_nextReqId++);
-    m_bridge.write(QJsonDocument(req).toJson(QJsonDocument::Compact) + "\n");
+QString StudioController::nativeStageBinaryPath() const {
+    const QString beside = QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral("lull-stage"));
+    if (QFileInfo::exists(beside)) return beside;
+    const QString inRepo = QDir(m_repoRoot).filePath(QStringLiteral("qt_studio/bin/lull-stage"));
+    if (QFileInfo::exists(inRepo)) return inRepo;
+    return {};
 }
 
-void StudioController::onBridgeReadyRead() {
-    m_bridgeReadBuf.append(m_bridge.readAllStandardOutput());
-    while (true) {
-        const int nl = m_bridgeReadBuf.indexOf('\n');
-        if (nl < 0) break;
-        const QByteArray line = m_bridgeReadBuf.left(nl);
-        m_bridgeReadBuf.remove(0, nl + 1);
-        const QJsonObject resp = QJsonDocument::fromJson(line).object();
-        if (!resp.isEmpty()) handleBridgeResponse(resp);
+QVariantMap StudioController::probeDesktopStateNative() const {
+    bool idleEnabled = false;
+    int idleMinutes = 13;
+    const QString idleCfgPath = QDir(QString::fromStdString(lull::ConfigStore::defaultConfigDir()))
+                                    .filePath(QStringLiteral("settings.toml"));
+    auto parsed = lull::toml::parseFile(idleCfgPath.toStdString());
+    if (parsed.ok) {
+        if (const auto *v = lull::toml::findKey(parsed.root, "idle_enabled")) idleEnabled = v->asBool(false);
+        if (const auto *v = lull::toml::findKey(parsed.root, "idle_minutes")) {
+            idleMinutes = static_cast<int>(std::lround(v->asDouble(13.0)));
+        }
     }
-}
 
-void StudioController::handleBridgeResponse(const QJsonObject &resp) {
-    const QString op = resp.value(QStringLiteral("op")).toString();
-    if (resp.contains(QStringLiteral("settings"))) {
-        m_settings = resp.value(QStringLiteral("settings")).toObject().toVariantMap();
-        if (m_window) {
-        connect(m_window, &QWindow::visibilityChanged, this, [this](QWindow::Visibility) {
-            emit fullscreenChanged();
-        });
-    }
-    if (m_clock) {
-            m_clock->setReducedMotion(m_settings.value(QStringLiteral("reduced_motion"), false).toBool());
-        }
-        emit settingsChanged();
-        emit activeWorldChanged();
-        emit rotationChanged();
-        pushAllStateToEngine();
-    }
-    if (resp.contains(QStringLiteral("world_params"))) {
-        m_worldParams = resp.value(QStringLiteral("world_params")).toObject().toVariantMap();
-        emit activeWorldChanged();
-    }
-    if (resp.contains(QStringLiteral("app_version"))) {
-        const QString ver = resp.value(QStringLiteral("app_version")).toString();
-        if (!ver.isEmpty()) m_appVersion = ver;
-    }
-    if (resp.contains(QStringLiteral("update"))) {
-        m_updateState = resp.value(QStringLiteral("update")).toObject().toVariantMap();
-        emit updateStateChanged();
-        emit statusPillsChanged();
-        const QString st = m_updateState.value(QStringLiteral("state")).toString();
-        const bool manual = resp.value(QStringLiteral("manual")).toBool(false);
-        if (m_updateState.value(QStringLiteral("relaunching"), false).toBool()) {
-            showToast(m_updateState.value(QStringLiteral("message"), QStringLiteral("Restarting Lull…")).toString(), 2200);
-            QTimer::singleShot(450, this, &StudioController::quitApp);
-        } else if (manual && st == QStringLiteral("up_to_date")) {
-            showToast(m_updateState.value(QStringLiteral("message"), QStringLiteral("Lull is up to date")).toString(), 2800);
-        } else if (st == QStringLiteral("available") && manual) {
-            showToast(m_updateState.value(QStringLiteral("message"), QStringLiteral("Update available")).toString(), 3200);
-        } else if (st == QStringLiteral("done")) {
-            showToast(m_updateState.value(QStringLiteral("message"), QStringLiteral("Update installed")).toString(), 3600);
-        } else if (st == QStringLiteral("error") && manual) {
-            showToast(m_updateState.value(QStringLiteral("error"), QStringLiteral("Update check failed")).toString(), 3600);
-        }
-    }
-    if (resp.contains(QStringLiteral("desktop"))) {
-        m_desktop = resp.value(QStringLiteral("desktop")).toObject().toVariantMap();
-        emit desktopStateChanged();
-        emit statusPillsChanged();
-    }
-    if (op == QStringLiteral("export")) {
-        const QString msg = resp.value(QStringLiteral("message")).toString();
-        if (!msg.isEmpty()) {
-            m_labNotice = msg;
-            emit labNoticeChanged();
-            showToast(msg, 3400);
-        }
-    } else if (op == QStringLiteral("diagnostics")) {
-        const QString report = resp.value(QStringLiteral("report")).toString();
-        if (!report.isEmpty()) {
-            if (QClipboard *cb = QGuiApplication::clipboard()) {
-                cb->setText(report);
-            }
-            showToast(QStringLiteral("Copied scrubbed diagnostics to clipboard"), 3200);
-        }
-    } else if (op == QStringLiteral("reset_all")) {
-        m_speed = 1.0;
-        if (m_canvas) m_canvas->queueResetWorldParams();
-        emit speedChanged();
-        showToast(QStringLiteral("Preferences restored to defaults"), 2800);
-    }
+    const bool wpActive = pingLocalSocket(QStringLiteral("lull-wallpaper.sock"));
+    const bool ambActive = pingLocalSocket(QStringLiteral("lull-ambient.sock"));
+
+#if defined(Q_OS_WIN)
+    const QString wpStatus = QStringLiteral("Windows · WorkerW · Supported");
+    const bool wpSupported = true;
+#elif defined(Q_OS_MACOS)
+    const QString wpStatus = QStringLiteral("macOS · Desktop Layer · Supported");
+    const bool wpSupported = true;
+#else
+    const bool isWayland = qEnvironmentVariableIsSet("WAYLAND_DISPLAY");
+    const QString desktop = qEnvironmentVariable("XDG_CURRENT_DESKTOP");
+    const QString session = isWayland ? QStringLiteral("WAYLAND") : QStringLiteral("X11");
+    const bool wpSupported = true;
+    const QString wpStatus = desktop.isEmpty()
+        ? QStringLiteral("%1 · Supported").arg(session)
+        : QStringLiteral("%1 · %2 · Supported").arg(session, desktop);
+#endif
+
+    return QVariantMap{
+        {QStringLiteral("idle_enabled"), idleEnabled},
+        {QStringLiteral("idle_minutes"), idleMinutes},
+        {QStringLiteral("snooze_minutes"), 0},
+        {QStringLiteral("wallpaper_supported"), wpSupported},
+        {QStringLiteral("wallpaper_status"), wpStatus},
+        {QStringLiteral("wallpaper_active"), wpActive},
+        {QStringLiteral("ambient_active"), ambActive},
+    };
 }
 
 void StudioController::onCatalogLoaded() {
@@ -659,10 +581,11 @@ int StudioController::displayRefreshHz() const {
 }
 
 void StudioController::updatePacing() {
-    const bool eco = m_settings.value("battery_auto_eco", true).toBool() &&
-                     m_engineStatus.value("on_battery").toBool();
+    if (!m_canvas) return;
+    const bool eco = m_settings.value(QStringLiteral("battery_auto_eco"), true).toBool() &&
+                     (m_onBattery || m_engineStatus.value(QStringLiteral("on_battery")).toBool());
     m_canvas->setPacingMode(eco ? QStringLiteral("silent") :
-        m_settings.value("pacing", QStringLiteral("whisper")).toString());
+        m_settings.value(QStringLiteral("pacing"), QStringLiteral("whisper")).toString());
 }
 
 void StudioController::onCanvasStatusUpdated() {
@@ -732,8 +655,15 @@ void StudioController::pushAllStateToEngine() {
         m_settings.value(QStringLiteral("terrarium_memory"), true).toBool(),
         m_settings.value(QStringLiteral("weather_enabled"), false).toBool(),
         m_settings.value(QStringLiteral("lat"), 0.0).toDouble(),
-        m_settings.value(QStringLiteral("lon"), 0.0).toDouble()
+        m_settings.value(QStringLiteral("lon"), 0.0).toDouble(),
+        m_settings.value(QStringLiteral("render_quality"), QStringLiteral("auto")).toString()
     );
+    if (m_telemetry) {
+        m_telemetry->configure(
+            m_settings.value(QStringLiteral("weather_enabled"), false).toBool(),
+            m_settings.value(QStringLiteral("lat"), 0.0).toDouble(),
+            m_settings.value(QStringLiteral("lon"), 0.0).toDouble());
+    }
     m_canvas->applyLab(m_activeSheet == QStringLiteral("lab"), m_labSplitAb, static_cast<float>(m_labSplitX));
 }
 
@@ -970,18 +900,13 @@ QStringList StudioController::playlistWorldIds() const {
         return out;
     }
     QStringList allowed;
-    if (pl == QStringLiteral("day_arc")) allowed = dayArcWorlds();
-    else if (pl == QStringLiteral("deep_work"))
-        allowed = {QStringLiteral("sumi"), QStringLiteral("counterform"), QStringLiteral("selvedge"), QStringLiteral("cistern"),
-                   QStringLiteral("chladni"), QStringLiteral("mycelium"), QStringLiteral("iris"), QStringLiteral("ferro")};
-    else if (pl == QStringLiteral("late_night"))
-        allowed = {QStringLiteral("rainroom"), QStringLiteral("hifi"), QStringLiteral("alcove"), QStringLiteral("observatory"),
-                   QStringLiteral("vesper"), QStringLiteral("aurora"), QStringLiteral("cydippe"), QStringLiteral("yukimi")};
-    else if (pl == QStringLiteral("calm_focus"))
-        allowed = {QStringLiteral("rainroom"), QStringLiteral("sumi"), QStringLiteral("alcove"), QStringLiteral("greenhouse"),
-                   QStringLiteral("carillon"), QStringLiteral("pelagic"), QStringLiteral("calyx"), QStringLiteral("stratos")};
-    else
-        return allIds;
+    const StudioMetadata &meta = StudioMetadata::instance();
+    if (pl == QStringLiteral("day_arc")) {
+        allowed = meta.dayArcWorlds(QDateTime::currentDateTime().time().hour());
+    } else {
+        allowed = meta.playlistMembers(pl);
+        if (allowed.isEmpty()) return allIds;
+    }
 
     QStringList out;
     for (const QString &id : allIds) {
@@ -1031,7 +956,7 @@ void StudioController::toggleFavorite(const QString &wid) {
 bool StudioController::worldMatchesMood(const QString &wid, const QString &moodId) const {
     if (moodId == QStringLiteral("all")) return true;
     if (moodId == QStringLiteral("favorites")) return isFavorite(wid);
-    return moodMembers(moodId).contains(wid);
+    return StudioMetadata::instance().moodMembers(moodId).contains(wid);
 }
 
 QVariantList StudioController::filteredWorlds(const QString &moodId, const QString &query) const {
@@ -1204,38 +1129,68 @@ QString StudioController::rotationRemainingText() const {
 }
 
 void StudioController::refreshDesktopState() {
-    sendBridgeRequest({{QStringLiteral("op"), QStringLiteral("probe_desktop")}});
+    m_desktop = probeDesktopStateNative();
+    emit desktopStateChanged();
+    emit statusPillsChanged();
 }
 
 void StudioController::setIdleConfig(bool enabled, int minutes) {
     m_desktop.insert(QStringLiteral("idle_enabled"), enabled);
     m_desktop.insert(QStringLiteral("idle_minutes"), minutes);
     emit desktopStateChanged();
-    sendBridgeRequest({
-        {QStringLiteral("op"), QStringLiteral("set_idle")},
-        {QStringLiteral("enabled"), enabled},
-        {QStringLiteral("minutes"), minutes},
-    });
+    const QString cfgPath = QDir(QString::fromStdString(lull::ConfigStore::defaultConfigDir()))
+                                .filePath(QStringLiteral("settings.toml"));
+    const QString content = QStringLiteral("idle_enabled = %1\nidle_minutes = %2\n")
+                                .arg(enabled ? QStringLiteral("true") : QStringLiteral("false"))
+                                .arg(std::clamp(minutes, 1, 240));
+    lull::ConfigStore::atomicWriteFile(cfgPath.toStdString(), content.toStdString());
+
+    const QString lullIdle = QDir(m_repoRoot).filePath(QStringLiteral("lull-idle"));
+    if (QFileInfo::exists(lullIdle)) {
+        QProcess::startDetached(lullIdle, {enabled ? QStringLiteral("--start") : QStringLiteral("--stop")});
+    }
 }
 
 void StudioController::applySnooze(const QString &mode) {
-    sendBridgeRequest({
-        {QStringLiteral("op"), QStringLiteral("snooze")},
-        {QStringLiteral("mode"), mode},
-    });
+    const QString lullIdle = QDir(m_repoRoot).filePath(QStringLiteral("lull-idle"));
+    if (QFileInfo::exists(lullIdle)) {
+        if (mode == QStringLiteral("off")) QProcess::startDetached(lullIdle, {QStringLiteral("--resume")});
+        else if (mode == QStringLiteral("forever")) QProcess::startDetached(lullIdle, {QStringLiteral("--pause")});
+        else QProcess::startDetached(lullIdle, {QStringLiteral("--pause"), mode});
+    }
     if (mode == QStringLiteral("off")) showToast(QStringLiteral("Auto-idle resumed"), 2200);
     else if (mode == QStringLiteral("forever")) showToast(QStringLiteral("Auto-idle snoozed until resumed"), 2400);
     else showToast(QStringLiteral("Auto-idle snoozed for %1 min").arg(mode), 2400);
+    QTimer::singleShot(400, this, &StudioController::refreshDesktopState);
 }
 
 void StudioController::toggleWallpaper(bool enable) {
     m_desktop.insert(QStringLiteral("wallpaper_active"), enable);
     emit desktopStateChanged();
-    sendBridgeRequest({
-        {QStringLiteral("op"), QStringLiteral("toggle_wallpaper")},
-        {QStringLiteral("enable"), enable},
-        {QStringLiteral("world"), m_activeWorldId},
-    });
+    const QString stageBin = nativeStageBinaryPath();
+    const bool useNative = !stageBin.isEmpty() && !qEnvironmentVariableIsSet("WAYLAND_DISPLAY");
+    if (useNative) {
+        if (enable) {
+            QProcess::startDetached(stageBin, {QStringLiteral("--wallpaper"), QStringLiteral("--world"), m_activeWorldId});
+        } else {
+            const QString runtimeDir = qEnvironmentVariableIsSet("XDG_RUNTIME_DIR")
+                ? qEnvironmentVariable("XDG_RUNTIME_DIR") : QStringLiteral("/tmp");
+            QLocalSocket sock;
+            sock.connectToServer(QDir(runtimeDir).filePath(QStringLiteral("lull-wallpaper.sock")));
+            if (sock.waitForConnected(200)) {
+                sock.write("quit\n");
+                sock.flush();
+                sock.waitForBytesWritten(200);
+            }
+        }
+    } else {
+        const QString lullBin = QDir(m_repoRoot).filePath(QStringLiteral("lull"));
+        if (QFileInfo::exists(lullBin)) {
+            QStringList args = {QStringLiteral("wallpaper"), enable ? QStringLiteral("apply") : QStringLiteral("stop")};
+            if (enable && !m_activeWorldId.isEmpty()) args.append(m_activeWorldId);
+            QProcess::startDetached(lullBin, args);
+        }
+    }
     showToast(enable ? QStringLiteral("Applying live desktop wallpaper…") : QStringLiteral("Stopping live wallpaper"), 2400);
     QTimer::singleShot(1200, this, &StudioController::refreshDesktopState);
 }
@@ -1243,28 +1198,119 @@ void StudioController::toggleWallpaper(bool enable) {
 void StudioController::toggleAmbient(bool enable) {
     m_desktop.insert(QStringLiteral("ambient_active"), enable);
     emit desktopStateChanged();
-    sendBridgeRequest({
-        {QStringLiteral("op"), QStringLiteral("toggle_ambient")},
-        {QStringLiteral("enable"), enable},
-    });
+    const QString stageBin = nativeStageBinaryPath();
+    if (!stageBin.isEmpty()) {
+        if (enable) {
+            QProcess::startDetached(stageBin, {QStringLiteral("--ambient"), QStringLiteral("--world"), m_activeWorldId});
+        } else {
+            const QString runtimeDir = qEnvironmentVariableIsSet("XDG_RUNTIME_DIR")
+                ? qEnvironmentVariable("XDG_RUNTIME_DIR") : QStringLiteral("/tmp");
+            QLocalSocket sock;
+            sock.connectToServer(QDir(runtimeDir).filePath(QStringLiteral("lull-ambient.sock")));
+            if (sock.waitForConnected(200)) {
+                sock.write("quit\n");
+                sock.flush();
+                sock.waitForBytesWritten(200);
+            }
+        }
+    } else {
+        const QString lullBin = QDir(m_repoRoot).filePath(QStringLiteral("lull"));
+        if (QFileInfo::exists(lullBin)) {
+            QStringList args = {QStringLiteral("--ambient")};
+            if (!enable) args.append(QStringLiteral("--stop"));
+            QProcess::startDetached(lullBin, args);
+        }
+    }
     showToast(enable ? QStringLiteral("Background ambient audio enabled") : QStringLiteral("Background ambient audio stopped"), 2400);
     QTimer::singleShot(900, this, &StudioController::refreshDesktopState);
 }
 
 void StudioController::startScreensaver() {
-    sendBridgeRequest({{QStringLiteral("op"), QStringLiteral("start_saver")}});
+    const QString stageBin = nativeStageBinaryPath();
+    if (!stageBin.isEmpty()) {
+        QProcess::startDetached(stageBin, {QStringLiteral("--saver"), QStringLiteral("--world"), m_activeWorldId});
+        return;
+    }
+    const QString lullBin = QDir(m_repoRoot).filePath(QStringLiteral("lull"));
+    if (QFileInfo::exists(lullBin)) {
+        QProcess::startDetached(lullBin, {QStringLiteral("--saver")});
+    }
 }
 
 void StudioController::exportCapture(const QString &mode) {
-    sendBridgeRequest({
-        {QStringLiteral("op"), QStringLiteral("export")},
-        {QStringLiteral("mode"), mode},
-        {QStringLiteral("world"), m_activeWorldId},
-    });
+    const QString picDir = QStandardPaths::writableLocation(QStandardPaths::PicturesLocation);
+    const QString outDir = (picDir.isEmpty() ? (QDir::homePath() + QStringLiteral("/Pictures")) : picDir) + QStringLiteral("/lull");
+    QDir().mkpath(outDir);
+    const QString ts = QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd-HHmmss"));
+    const QString stageBin = nativeStageBinaryPath();
+
+    if (mode != QStringLiteral("mp4") && !stageBin.isEmpty()) {
+        const QString outFile = QStringLiteral("%1/%2-%3-4k.png").arg(outDir, m_activeWorldId, ts);
+        QProcess::startDetached(stageBin, {
+            QStringLiteral("--headless-capture"), m_activeWorldId,
+            QStringLiteral("--width"), QStringLiteral("3840"),
+            QStringLiteral("--height"), QStringLiteral("2160"),
+            QStringLiteral("--out"), outFile,
+        });
+        const QString msg = QStringLiteral("Exporting 4K PNG of %1 to ~/Pictures/lull/…").arg(m_activeWorldId);
+        m_labNotice = msg;
+        emit labNoticeChanged();
+        showToast(msg, 3400);
+        return;
+    }
+
+    const QString lullBin = QDir(m_repoRoot).filePath(QStringLiteral("lull"));
+    if (QFileInfo::exists(lullBin)) {
+        QStringList args;
+        QString msg;
+        if (mode == QStringLiteral("mp4")) {
+            args = {QStringLiteral("export"), m_activeWorldId, QStringLiteral("--mode"), QStringLiteral("mp4"),
+                    QStringLiteral("--seconds"), QStringLiteral("15")};
+            msg = QStringLiteral("Exporting 15s silent MP4 of %1 to ~/Pictures/lull/…").arg(m_activeWorldId);
+        } else {
+            args = {QStringLiteral("export"), QStringLiteral("--world"), m_activeWorldId,
+                    QStringLiteral("--res"), QStringLiteral("3840x2160")};
+            msg = QStringLiteral("Exporting 4K PNG of %1 to ~/Pictures/lull/…").arg(m_activeWorldId);
+        }
+        QProcess::startDetached(lullBin, args);
+        m_labNotice = msg;
+        emit labNoticeChanged();
+        showToast(msg, 3400);
+    }
 }
 
 void StudioController::copyDiagnostics() {
-    sendBridgeRequest({{QStringLiteral("op"), QStringLiteral("diagnostics")}});
+    const QString report = QStringLiteral(
+        "Lull Diagnostics (Native QRhi)\n"
+        "Version: %1\n"
+        "OS: %2 (%3)\n"
+        "RHI Backend: %4\n"
+        "GPU Tier: %5 · Compute: %6\n"
+        "Active World: %7\n"
+        "Scene Resolution: %8x%9 (Viewport %10x%11, Scale %12x)\n"
+        "Render Quality: %13 · Pacing: %14\n"
+        "Audio Source: %15 · Active: %16\n")
+        .arg(m_appVersion,
+             QSysInfo::prettyProductName(),
+             QSysInfo::currentCpuArchitecture(),
+             m_engineStatus.value(QStringLiteral("gl_version")).toString(),
+             gpuTier(),
+             hasCompute() ? QStringLiteral("yes") : QStringLiteral("no"),
+             m_activeWorldId)
+        .arg(m_engineStatus.value(QStringLiteral("scene_w")).toInt())
+        .arg(m_engineStatus.value(QStringLiteral("scene_h")).toInt())
+        .arg(m_engineStatus.value(QStringLiteral("viewport_w")).toInt())
+        .arg(m_engineStatus.value(QStringLiteral("viewport_h")).toInt())
+        .arg(dynamicScale(), 0, 'f', 2)
+        .arg(m_settings.value(QStringLiteral("render_quality"), QStringLiteral("auto")).toString(),
+             m_settings.value(QStringLiteral("pacing"), QStringLiteral("whisper")).toString(),
+             m_engineStatus.value(QStringLiteral("audio_source"), QStringLiteral("off")).toString(),
+             m_engineStatus.value(QStringLiteral("audio_active"), false).toBool() ? QStringLiteral("yes") : QStringLiteral("no"));
+
+    if (QClipboard *cb = QGuiApplication::clipboard()) {
+        cb->setText(report);
+    }
+    showToast(QStringLiteral("Copied scrubbed diagnostics to clipboard"), 3200);
 }
 
 QString StudioController::updatePillLabel() const {
@@ -1287,35 +1333,56 @@ QString StudioController::updatePillLabel() const {
 
 void StudioController::checkForUpdates(bool force) {
     if (updateBusy()) return;
+    if (qEnvironmentVariableIntValue("LULL_OFFLINE") != 0) return;
+
     m_updateState.insert(QStringLiteral("state"), QStringLiteral("checking"));
     m_updateState.insert(QStringLiteral("busy"), true);
     m_updateState.insert(QStringLiteral("error"), QString());
     m_updateState.insert(QStringLiteral("message"), QStringLiteral("Checking GitHub for updates…"));
     emit updateStateChanged();
     emit statusPillsChanged();
-    sendBridgeRequest({
-        {QStringLiteral("op"), QStringLiteral("check_updates")},
-        {QStringLiteral("force"), force},
+
+    QNetworkRequest req(QUrl(QStringLiteral("https://api.github.com/repos/Slavro-1/lull/releases/latest")));
+    req.setRawHeader("User-Agent", "Lull-Studio-QRhi");
+    req.setTransferTimeout(6000);
+    QNetworkReply *reply = m_updateNet.get(req);
+    connect(reply, &QNetworkReply::finished, this, [this, reply, force]() {
+        reply->deleteLater();
+        m_updateState.insert(QStringLiteral("busy"), false);
+        if (reply->error() != QNetworkReply::NoError) {
+            m_updateState.insert(QStringLiteral("state"), QStringLiteral("error"));
+            m_updateState.insert(QStringLiteral("error"), reply->errorString());
+            m_updateState.insert(QStringLiteral("message"), QStringLiteral("Could not check updates"));
+            emit updateStateChanged();
+            emit statusPillsChanged();
+            if (force) showToast(QStringLiteral("Update check failed"), 3000);
+            return;
+        }
+        const QJsonObject o = QJsonDocument::fromJson(reply->readAll()).object();
+        QString tag = o.value(QStringLiteral("tag_name")).toString().trimmed();
+        if (tag.startsWith(QLatin1Char('v')) || tag.startsWith(QLatin1Char('V'))) tag.remove(0, 1);
+        const QString htmlUrl = o.value(QStringLiteral("html_url")).toString();
+        if (!htmlUrl.isEmpty()) m_updateState.insert(QStringLiteral("release_url"), htmlUrl);
+        if (!tag.isEmpty() && tag != m_appVersion) {
+            m_updateState.insert(QStringLiteral("state"), QStringLiteral("available"));
+            m_updateState.insert(QStringLiteral("available"), true);
+            m_updateState.insert(QStringLiteral("latest_version"), tag);
+            m_updateState.insert(QStringLiteral("update_kind"), QStringLiteral("release"));
+            m_updateState.insert(QStringLiteral("message"), QStringLiteral("Lull v%1 available").arg(tag));
+            if (force) showToast(QStringLiteral("Update v%1 available").arg(tag), 3200);
+        } else {
+            m_updateState.insert(QStringLiteral("state"), QStringLiteral("up_to_date"));
+            m_updateState.insert(QStringLiteral("available"), false);
+            m_updateState.insert(QStringLiteral("message"), QStringLiteral("Lull v%1 is up to date").arg(m_appVersion));
+            if (force) showToast(QStringLiteral("Lull is up to date"), 2800);
+        }
+        emit updateStateChanged();
+        emit statusPillsChanged();
     });
 }
 
 void StudioController::installUpdate() {
-    if (updateBusy()) return;
-    if (!m_updateState.value(QStringLiteral("can_auto_install"), false).toBool()) {
-        openUpdateUrl();
-        return;
-    }
-    m_updateState.insert(QStringLiteral("state"), QStringLiteral("downloading"));
-    m_updateState.insert(QStringLiteral("busy"), true);
-    m_updateState.insert(QStringLiteral("progress"), 0.05);
-    m_updateState.insert(QStringLiteral("error"), QString());
-    m_updateState.insert(QStringLiteral("message"), QStringLiteral("Preparing update…"));
-    emit updateStateChanged();
-    emit statusPillsChanged();
-    sendBridgeRequest({
-        {QStringLiteral("op"), QStringLiteral("install_update")},
-        {QStringLiteral("studio_pid"), static_cast<qint64>(QCoreApplication::applicationPid())},
-    });
+    openUpdateUrl();
 }
 
 void StudioController::openUpdateUrl() {
@@ -1327,22 +1394,37 @@ void StudioController::openUpdateUrl() {
 void StudioController::resetAllPreferences() {
     m_pendingSettingsSave.clear();
     m_pendingWorldParamsSave = false;
-    sendBridgeRequest({{QStringLiteral("op"), QStringLiteral("reset_all")}});
+    lull::ConfigStore::resetStudioSettings();
+    loadNativeConfig();
+    m_speed = 1.0;
+    if (m_canvas) m_canvas->queueResetWorldParams();
+    pushAllStateToEngine();
+    emit settingsChanged();
+    emit activeWorldChanged();
+    emit rotationChanged();
+    emit speedChanged();
+    showToast(QStringLiteral("Preferences restored to defaults"), 2800);
 }
 
 void StudioController::onFlushPendingSaves() {
     if (!m_pendingSettingsSave.isEmpty()) {
-        sendBridgeRequest({
-            {QStringLiteral("op"), QStringLiteral("save_settings")},
-            {QStringLiteral("updates"), QJsonObject::fromVariantMap(m_pendingSettingsSave)},
-        });
+        lull::toml::Table updates;
+        for (auto it = m_pendingSettingsSave.constBegin(); it != m_pendingSettingsSave.constEnd(); ++it) {
+            updates[it.key().toStdString()] = variantToTomlValue(it.value());
+        }
+        lull::ConfigStore::saveStudioUpdates(updates);
         m_pendingSettingsSave.clear();
     }
     if (m_pendingWorldParamsSave) {
-        sendBridgeRequest({
-            {QStringLiteral("op"), QStringLiteral("save_world_params")},
-            {QStringLiteral("world_params"), QJsonObject::fromVariantMap(m_worldParams)},
-        });
+        lull::WorldParamsMap wp;
+        for (auto it = m_worldParams.constBegin(); it != m_worldParams.constEnd(); ++it) {
+            const QVariantMap vm = it.value().toMap();
+            auto &dst = wp[it.key().toStdString()];
+            for (auto pit = vm.constBegin(); pit != vm.constEnd(); ++pit) {
+                dst[pit.key().toStdString()] = pit.value().toDouble();
+            }
+        }
+        lull::ConfigStore::saveWorldParams(wp);
         m_pendingWorldParamsSave = false;
     }
 }
@@ -1422,34 +1504,10 @@ double StudioController::mediaProgress() const {
 }
 
 QString StudioController::activeWorldClockLabel() const {
-    static const QHash<QString, QString> titles = {
-        {"aerostat", "Backlit Balloon Silk Dial"},
-        {"alcove", "Cedar & Brass Wall Clock"},
-        {"aurora", "Solar-Wind Curtain Calligraphy"},
-        {"calyx", "Backlit Berry Shadow-Lantern"},
-        {"carillon", "Raised Porcelain Hex Dial"},
-        {"chladni", "Acoustic Brass-Sand Dial"},
-        {"cistern", "Carved Stucco Courtyard Dial"},
-        {"coral", "Calcified Reef Numerals"},
-        {"counterform", "Kinetic Silkscreen Print Dial"},
-        {"cydippe", "Polar Bioluminescent Jelly-Bell"},
-        {"ferro", "Liquid-Metal Spike Dial"},
-        {"greenhouse", "Victorian Conservatory Clock"},
-        {"hifi", "Amplifier Phosphor Clock"},
-        {"iris", "Optical Barrel & Reticle"},
-        {"mycelium", "Gilded Vascular Relief Dial"},
-        {"observatory", "Celestial Solar Sub-Dial"},
-        {"pelagic", "Submerged Plankton Shoal"},
-        {"prism", "Refracted Spectral Caustics"},
-        {"rainroom", "Brass Studio Desk Clock"},
-        {"selvedge", "Jacquard Gold-Bullion Sash"},
-        {"stratos", "Volumetric Cloud Numerals"},
-        {"sumi", "Wet-on-Washi Brush Calligraphy"},
-        {"vesper", "Orbital Ring-Plane & Moons"},
-        {"yukimi", "Vermilion Sun Woodblock Dial"},
-        {"_calibration", "Calibration Reference Clock"},
-    };
-    return titles.value(m_activeWorldId, activeWorldEntry().value("name").toString() + " Clock");
+    return StudioMetadata::instance().worldClockLabel(
+        m_activeWorldId,
+        activeWorldEntry().value("name").toString() + " Clock"
+    );
 }
 
 bool StudioController::activeWorldIsDiegetic() const {
@@ -1491,9 +1549,21 @@ bool StudioController::mediaCanSeek() const {
 }
 
 double StudioController::sceneLumaBottomLeft() const {
-    return m_engineStatus.value("media_luma_bl", 0.15).toDouble();
+    return m_engineStatus.value(QStringLiteral("media_luma_bl"), 0.15).toDouble();
 }
 
 double StudioController::sceneLumaBottomRight() const {
-    return m_engineStatus.value("media_luma_br", 0.15).toDouble();
+    return m_engineStatus.value(QStringLiteral("media_luma_br"), 0.15).toDouble();
+}
+
+double StudioController::sceneLumaTopLeft() const {
+    return m_engineStatus.value(QStringLiteral("luma_tl"), 0.15).toDouble();
+}
+
+double StudioController::sceneLumaTopRight() const {
+    return m_engineStatus.value(QStringLiteral("luma_tr"), 0.15).toDouble();
+}
+
+double StudioController::sceneLumaTopCenter() const {
+    return m_engineStatus.value(QStringLiteral("luma_tc"), 0.15).toDouble();
 }

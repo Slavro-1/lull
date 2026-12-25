@@ -14,45 +14,40 @@ import tempfile
 import tomllib
 from typing import Literal
 
-VALID_PLAYLISTS = ('all', 'favorites', 'day_arc', 'deep_work', 'late_night', 'calm_focus')
+from .paths import ROOT
 
-SOUND_PRESET_ITEMS = (
-    ('vinyl_jazz', 'Vinyl Jazz Trio'),
-    ('window_rain', 'Midnight Rain'),
-    ('glasshouse', 'Glasshouse Mist'),
-    ('zen_ink', 'Zen Brush & Ink'),
-    ('snow_temple', 'Snow Temple Bell'),
-    ('horology', 'Horology Orrery'),
-    ('orbital_rings', 'Saturnian Rings'),
-    ('deep_swell', 'Deep Ocean Swell'),
-    ('abyssal_tide', 'Abyssal Tide'),
-    ('reef_flow', 'Coral Reef Flow'),
-    ('orchard_dusk', 'Orchard Dusk'),
-    ('courtyard', 'Courtyard Water'),
-    ('hearth_alcove', 'Cedar Hearth'),
-    ('aurora_choir', 'Aurora Choir'),
-    ('stratos_air', 'Stratosphere'),
-    ('porcelain', 'Porcelain Chimes'),
-    ('crystal_bowl', 'Quartz Singing Bowl'),
-    ('magnetic_lab', 'Magnetic Lab Hum'),
-    ('optical_atelier', 'Optical Atelier'),
-    ('loom_press', 'Loom & Press'),
+
+def _load_studio_metadata() -> dict:
+    candidates = (
+        ROOT / 'data' / 'studio_metadata.json',
+        Path('/usr/lib/lull/data/studio_metadata.json'),
+        Path('/usr/local/lib/lull/data/studio_metadata.json'),
+    )
+    for cand in candidates:
+        if cand.is_file():
+            return json.loads(cand.read_text(encoding='utf-8'))
+    raise FileNotFoundError('Missing data/studio_metadata.json')
+
+
+STUDIO_METADATA = _load_studio_metadata()
+
+VALID_PLAYLISTS = tuple(p['id'] for p in STUDIO_METADATA['playlists'])
+
+_SOUND_LABELS_BY_ID = {
+    item['id']: item['label']
+    for group in STUDIO_METADATA['sound_groups']
+    for item in group['items']
+}
+SOUND_PRESET_ITEMS = tuple(
+    (pid, _SOUND_LABELS_BY_ID[pid])
+    for pid in STUDIO_METADATA['sound_preset_order']
 )
 SOUND_PRESETS = tuple(pid for pid, _ in SOUND_PRESET_ITEMS)
 SOUND_PRESET_LABELS = dict(SOUND_PRESET_ITEMS)
-SOUND_ALIASES = {
-    'vinyl': 'vinyl_jazz',
-    'jazz': 'vinyl_jazz',
-    'rain': 'window_rain',
-    'rain_window': 'window_rain',
-    'ocean': 'deep_swell',
-    'hearth': 'hearth_alcove',
-    'wind': 'stratos_air',
-    'chimes': 'porcelain',
-    'night': 'orchard_dusk',
-}
-PACING_MODES = ('silent', 'whisper', 'ultra')
-_PACING_ALIASES = {'still': 'silent', 'flow': 'ultra'}
+SOUND_ALIASES = dict(STUDIO_METADATA['sound_aliases'])
+PACING_MODES = tuple(STUDIO_METADATA['pacing_modes'])
+_PACING_ALIASES = dict(STUDIO_METADATA['pacing_aliases'])
+WALLPAPER_ALIASES = dict(STUDIO_METADATA['wallpaper_aliases'])
 
 
 def normalize_sound_preset(name, allow_auto=False, allow_none=False):
@@ -68,7 +63,7 @@ def normalize_sound_preset(name, allow_auto=False, allow_none=False):
     raise ValueError(f'Unknown sound preset: {name!r}')
 
 
-_CLOCK_ALIASES = {'split_tile': 'modern', 'ghost': 'minimal', 'aperture': 'orbital', 'nixie': 'modern', 'swiss': 'modern', 'horizon': 'minimal', 'monument': 'editorial', 'chrono': 'modern'}
+_CLOCK_ALIASES = dict(STUDIO_METADATA['clock_aliases'])
 
 
 def _normalize_clock(settings, source):
@@ -116,6 +111,7 @@ DEFAULT_STUDIO_SETTINGS = {
     'audio_gain': 1.0,
     'multi_monitor': 'mirror',
     'pacing': 'whisper',
+    'render_quality': 'auto',
     'weather_enabled': False,
     'weather_city': '',
     'lat': 0.0,

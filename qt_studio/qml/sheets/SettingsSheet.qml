@@ -375,6 +375,42 @@ Item {
                                     }
                                 }
 
+                                Rectangle { width: parent.width; height: 1; color: Qt.rgba(1.0, 0.97, 0.91, 0.08) }
+
+                                RowLayout {
+                                    width: parent.width
+                                    spacing: 12
+                                    Column {
+                                        Layout.fillWidth: true
+                                        spacing: 2
+                                        Text { text: "Scene sharpness"; color: "#FFFBF2"; font.pixelSize: 14; font.weight: Font.Medium; renderType: Text.NativeRendering }
+                                        Text {
+                                            text: {
+                                                var sw = Number(studio.engineStatus.scene_w || 0)
+                                                var sh = Number(studio.engineStatus.scene_h || 0)
+                                                var res = (sw > 0 && sh > 0) ? (" · Rendering " + sw + "×" + sh) : ""
+                                                return "Auto guarantees ≥1080p SSAA clarity on discrete GPUs" + res
+                                            }
+                                            color: Qt.rgba(0.84, 0.85, 0.88, 0.68)
+                                            font.pixelSize: 12
+                                            wrapMode: Text.WordWrap
+                                            width: parent.width
+                                            renderType: Text.NativeRendering
+                                        }
+                                    }
+                                    GlassSegmentControl {
+                                        implicitWidth: 276
+                                        options: [
+                                            { id: "auto",   label: "Auto" },
+                                            { id: "native", label: "1×" },
+                                            { id: "crisp",  label: "1.25×" },
+                                            { id: "ultra",  label: "1.5×" }
+                                        ]
+                                        currentValue: String(studio.settings.render_quality || "auto")
+                                        onSelected: function(v) { studio.setSetting("render_quality", v) }
+                                    }
+                                }
+
                                 Repeater {
                                     model: [
                                         { key: "battery_auto_eco",     title: "Battery auto-eco",           sub: "Step down world pacing automatically when unplugged", def: true },

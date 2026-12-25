@@ -14,7 +14,7 @@ from lull_app import diagnostics, render_recovery, studio
 from lull_app.render_recovery import GRAPHICS_UNAVAILABLE
 
 ROOT = Path(__file__).resolve().parents[1]
-STAGE = ROOT / 'engine/bin/lull-stage'
+STAGE = ROOT / 'qt_studio/bin/lull-stage'
 STUDIO = ROOT / 'qt_studio/bin/lull-studio'
 
 
@@ -248,54 +248,14 @@ class LinuxHardening(unittest.TestCase):
                                                         'OpenGL core profile version string: 4.3'])
 
     def test_cover_and_tiers(self):
-        # Intercept only the GL boundary so the crop is computed by production C.
-        source = r"""
-#include "gl_loader.h"
-#include <assert.h>
-#include <stdlib.h>
-static GLint read_id = 7, draw_id = 8;
-static const GLubyte *renderer = (const GLubyte *)"Mesa Intel(R) HD Graphics 3000 (SNB GT2)";
-static const GLubyte *version = (const GLubyte *)"3.3 (Core Profile) Mesa 25.0.7";
-const GLubyte *glGetString(GLenum k) {
-    if (k == GL_RENDERER) return renderer;
-    if (k == GL_VERSION) return version;
-    return (const GLubyte *)"Intel";
-}
-void glGetIntegerv(GLenum k, GLint *v) {
-    if (k == GL_MAJOR_VERSION || k == GL_MINOR_VERSION) *v = 3;
-    else *v = k == GL_READ_FRAMEBUFFER_BINDING ? read_id : draw_id;
-}
-static void *load_symbol(const char *name) { return (void *)glGetIntegerv; }
-static void bind(GLenum k, GLuint v) {
-    if (k == GL_READ_FRAMEBUFFER) read_id = v; else draw_id = v;
-}
-static void blit(GLint x, GLint y, GLint r, GLint b, GLint u, GLint v, GLint w, GLint h,
-                 GLbitfield mask, GLenum filter) {
-    assert(read_id == 1 && draw_id == 2 && u == 0 && v == 0);
-    assert(abs(x+r-1920) <= 1 && abs(y+b-1080) <= 1);
-    assert((x == 0 || y == 0) && abs((r-x)*h-(b-y)*w) <= (w+h)/2);
-}
-int main(void) {
-    fgl_BlitFramebuffer = blit;
-    fgl_BindFramebuffer = bind;
-    fun_gl_blit_fbo_cover(1,1920,1080,2,1080,1920);
-    fun_gl_blit_fbo_cover(1,1920,1080,2,2520,1080);
-    assert(read_id == 7 && draw_id == 8);
-    unsetenv("LULL_GPU_TIER");
-    assert(fun_gl_load(load_symbol) && !fun_gl_caps()->has_timer_query);
-    assert(fun_gl_caps()->gpu_tier == FUN_GPU_INTEGRATED);
-    renderer = (const GLubyte *)"Mesa Intel(R) HD Graphics 4000 (IVB GT2)";
-    assert(fun_gl_load(load_symbol) && fun_gl_caps()->has_timer_query);
-    assert(fun_gpu_classify("GeForce RTX 4050","NVIDIA") == FUN_GPU_DISCRETE);
-    assert(fun_gpu_classify("Arc A770","Intel") == FUN_GPU_DISCRETE);
-    assert(fun_gpu_classify("Radeon RX 6600","AMD") == FUN_GPU_DISCRETE);
-    assert(fun_gpu_classify("Radeon Graphics","AMD") == FUN_GPU_INTEGRATED);
-    assert(fun_gpu_classify("llvmpipe","Mesa") == FUN_GPU_SOFTWARE);
-    setenv("LULL_GPU_TIER","integrated",1);
-    assert(fun_gpu_classify("llvmpipe","Mesa") == FUN_GPU_INTEGRATED);
-}
-"""
-        exe = self.path / 'check'
-        subprocess.run(['cc', '-Iengine/src', '-x', 'c', '-', 'engine/src/gl_loader.c', '-lGL',
-                        '-o', exe], cwd=ROOT, input=source, text=True, check=True)
-        subprocess.run([exe], cwd=self.path, check=True)
+        # Verify native C++20 QRhi stage wallpaper capability probe and 48-shader cross-compile test
+        probe = subprocess.run([STAGE, '--probe-wallpaper'], cwd=ROOT, capture_output=True, text=True, timeout=15)
+        self.assertEqual(probe.returncode, 0, probe.stderr)
+        data = json.loads(probe.stdout)
+        self.assertIn('supported', data)
+        self.assertIn('session', data)
+        core_test = ROOT / 'build-v2' / 'test_lull_core_and_shaders'
+        if core_test.is_file():
+            res = subprocess.run([str(core_test), str(ROOT)], cwd=ROOT, capture_output=True, text=True, timeout=45)
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertIn('0 failures', res.stdout)

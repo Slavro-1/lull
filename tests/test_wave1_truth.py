@@ -226,9 +226,9 @@ class Wave1TruthTests(unittest.TestCase):
 
     def test_sound_presets_match_c_engine(self):
         import re
-        src = (Path(__file__).resolve().parent.parent / 'engine/src/audio.c').read_text()
-        m = re.search(r'static const char \*const kNames\[\w+\]\s*=\s*\{(.*?)\};', src, re.S)
+        src = (Path(__file__).resolve().parent.parent / 'lull_core/src/audio_engine.cpp').read_text()
+        m = re.search(r'PresetId parsePreset\(.*?\n(.*?)\n\}', src, re.S)
         self.assertIsNotNone(m)
-        c_names = tuple(re.findall(r'"([^"]+)"', m.group(1)))
-        self.assertEqual(c_names[0], 'none')
-        self.assertEqual(c_names[1:], config_store.SOUND_PRESETS)
+        c_names = tuple(re.findall(r's == "([^"]+)"', m.group(1)))
+        self.assertEqual(set(c_names), set(config_store.SOUND_PRESETS))
+        self.assertEqual(len(c_names), len(config_store.SOUND_PRESETS))

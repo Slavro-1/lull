@@ -505,12 +505,19 @@ Window {
         }
 
         /* =========================================================================
-           1. Full-Bleed OpenGL Living Canvas (liblull_engine.so)
+           1. Full-Bleed Cross-Platform QRhi Living Canvas (Vulkan / D3D12 / Metal / GL)
            ========================================================================= */
         LullCanvas {
             id: lullCanvas
             objectName: "lullCanvas"
             anchors.fill: parent
+        }
+
+        /* Crisp native vector Classic Clock Overlay on diegetic worlds (zero Cairo) */
+        ClassicClockOverlay {
+            id: classicClockOverlay
+            sceneWidth: win.width
+            sceneHeight: win.height
         }
 
         MouseArea {

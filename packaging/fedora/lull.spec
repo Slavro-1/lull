@@ -44,8 +44,6 @@ Requires:       libXrandr
 Requires:       libwayland-client
 Requires:       libwayland-egl
 Requires:       json-glib
-Requires:       gtk4
-Requires:       libadwaita
 Requires:       qt6-qtbase
 Requires:       qt6-qtdeclarative
 Requires:       qt6-qtwayland

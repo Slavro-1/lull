@@ -28,7 +28,13 @@ SPDX-FileCopyrightText = "2026 Slavro-1"
 SPDX-License-Identifier = "CC0-1.0"
 
 [[annotations]]
-path = "engine/protocols/wlr-layer-shell-unstable-v1.xml"
+path = "lull_platform/protocols/wlr-layer-shell-unstable-v1.xml"
 precedence = "override"
 SPDX-FileCopyrightText = "2017 Drew DeVault"
 SPDX-License-Identifier = "HPND-sell-variant"
+
+[[annotations]]
+path = "third_party/miniaudio/**"
+precedence = "override"
+SPDX-FileCopyrightText = "David Reid"
+SPDX-License-Identifier = "MIT-0 OR Unlicense"

@@ -1,4 +1,6 @@
 #include "MediaService.h"
+#include "LullCanvasItem.h"
+#if defined(LULL_HAS_QT_DBUS)
 #include <QtDBus>
 #include <QtConcurrent>
 #include <QNetworkReply>
@@ -6,8 +8,7 @@
 #include <QSaveFile>
 #include <QStandardPaths>
 #include <cmath>
-
-extern "C" void lull_engine_set_studio_art_revision(int);
+#include <climits>
 
 namespace {
 const QString path = "/org/mpris/MediaPlayer2";
@@ -219,7 +220,7 @@ void MediaService::loadArtwork(QString uri) {
     Cover cached;
     {
         QMutexLocker lock(&store->mutex);
-        lull_engine_set_studio_art_revision(0);
+        LullCanvasItem::setStudioArtRevision(0);
         store->generation = generation;
         store->current = {};
         if (auto *hit = store->cache.object(uri)) cached = *hit;
@@ -233,6 +234,7 @@ void MediaService::loadArtwork(QString uri) {
         }
         artwork = QString("image://lull-art/%1").arg(generation);
         accent = cover.color;
+        LullCanvasItem::setStudioMediaAccent(accent);
         (void)QtConcurrent::run([shared=store,generation,image=cover.image]{
             QDir dir(QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation));
             if (!dir.mkpath("lull")) return;
@@ -240,7 +242,7 @@ void MediaService::loadArtwork(QString uri) {
             if (!out.open(QIODevice::WriteOnly) || !image.save(&out,"PNG")) return;
             QMutexLocker lock(&shared->mutex);
             if (generation == shared->generation && out.commit())
-                lull_engine_set_studio_art_revision(int(generation % INT_MAX) + 1);
+                LullCanvasItem::setStudioArtRevision(int(generation % INT_MAX) + 1);
         });
         emit changed();
     };
@@ -279,3 +281,34 @@ void MediaService::loadArtwork(QString uri) {
         reply->deleteLater();
     });
 }
+#else
+// Non-DBus platforms (Windows / macOS): clean lightweight stub keeping QML API intact
+struct ArtworkStore {};
+class NullArtworkProvider : public QQuickImageProvider {
+public:
+    NullArtworkProvider() : QQuickImageProvider(Image) {}
+    QImage requestImage(const QString &, QSize *size, const QSize &) override {
+        if (size) *size = QSize();
+        return {};
+    }
+};
+MediaPlayer::MediaPlayer(QString name, MediaService *parent) : QObject(parent), serviceName(std::move(name)), media(parent) {}
+qint64 MediaPlayer::position() const { return 0; }
+void MediaPlayer::checkPosition() {}
+void MediaPlayer::command(QString, QVariantList) {}
+void MediaPlayer::properties(QString, QVariantMap, QStringList) {}
+void MediaPlayer::seeked(qlonglong) {}
+void MediaPlayer::refresh() {}
+void MediaPlayer::apply(const QVariantMap &) {}
+
+MediaService::MediaService(QObject *parent) : QObject(parent), store(std::make_shared<ArtworkStore>()) { clock.start(); }
+QQuickImageProvider *MediaService::createImageProvider() { return new NullArtworkProvider(); }
+void MediaService::selectPlayer() {}
+void MediaService::playPause() {}
+void MediaService::next() {}
+void MediaService::previous() {}
+void MediaService::seekFraction(double) {}
+void MediaService::ownerChanged(QString, QString, QString) {}
+void MediaService::add(QString) {}
+void MediaService::loadArtwork(QString) {}
+#endif

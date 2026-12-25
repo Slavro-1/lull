@@ -24,8 +24,6 @@ depends=(
   'python-gobject'
   'python-cairo'
   'python-pillow'
-  'gtk4'
-  'libadwaita'
   'qt6-base'
   'qt6-declarative'
   'qt6-wayland'

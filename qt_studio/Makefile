@@ -10,7 +10,7 @@ CXXFLAGS := -std=c++20 -O2 -Wall -Wextra -Wno-unused-parameter -fPIC $(QT_INC) -
 LDFLAGS  := $(QT_LIBS) -L../engine/bin -llull_engine -lGL -Wl,-rpath,'$$ORIGIN/../../engine/bin'
 
 TARGET   := bin/lull-studio
-OBJS     := build/MediaService.o build/moc_MediaService.o build/main.o build/LullCanvasItem.o build/SpringSolver.o build/StudioController.o \
+OBJS     := build/MediaService.o build/moc_MediaService.o build/main.o build/LullCanvasItem.o build/SpringSolver.o build/StudioMetadata.o build/StudioController.o \
             build/moc_LullCanvasItem.o build/moc_SpringSolver.o build/moc_StudioController.o
 QSBS     := shaders/kawase_blur.frag.qsb shaders/liquid_glass.frag.qsb shaders/rounded_card.frag.qsb
 
@@ -22,7 +22,7 @@ $(TARGET): $(OBJS)
 	@mkdir -p bin
 	$(CXX) -o $@ $(OBJS) $(LDFLAGS)
 
-build/%.o: src/%.cpp src/LullCanvasItem.h src/SpringSolver.h src/StudioController.h src/MediaService.h
+build/%.o: src/%.cpp src/LullCanvasItem.h src/SpringSolver.h src/StudioMetadata.h src/StudioController.h src/MediaService.h
 	@mkdir -p build
 	$(CXX) $(CXXFLAGS) -c $< -o $@
 

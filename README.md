@@ -181,8 +181,9 @@ Hybrid GPU laptops can force the discrete GPU with `__NV_PRIME_RENDER_OFFLOAD=1 
 ```text
 engine/       C11 / OpenGL renderer (liblull_engine.so + lull-stage)
 qt_studio/    Qt 6 / C++20 / QML Studio UI (lull-studio)
+data/         Shared studio metadata (moods, playlists, soundscapes, clocks)
 worlds/       24 GLSL scenes + manifests
-lull_app/     CLI, config, audio mixer, idle watcher, tray, updater, GTK4 fallback
+lull_app/     CLI, config, audio mixer, idle watcher, tray, updater
 installer/    Dependency checker and install manifest
 packaging/    Debian, tarball, Arch, and Fedora packaging
 tests/        Unit and integration tests

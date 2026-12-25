@@ -94,12 +94,12 @@ def _snooze_minutes() -> int:
 
 
 def probe_desktop_state() -> dict[str, Any]:
-    from . import studio as legacy_studio
+    from . import studio
 
     idle_cfg = load_idle_settings(quiet=True)
     paused_min = _snooze_minutes()
-    wp_diag = legacy_studio.probe_wallpaper_capabilities()
-    wp_running = legacy_studio.is_wallpaper_active()
+    wp_diag = studio.probe_wallpaper_capabilities()
+    wp_running = studio.is_wallpaper_active()
     amb_running = stage_ipc_detailed('status', ambient=True, timeout=0.35, connect_timeout=0.20).status == 'ok'
     session = str(wp_diag.get('session', 'desktop')).upper()
     comp = str(wp_diag.get('compositor', '') or '').strip()
@@ -352,11 +352,16 @@ def main() -> int:
     bridge_thread: threading.Thread | None = None
 
     if os.environ.get('LULL_QT_BRIDGE_NO_LIVE') != '1':
-        from . import studio as legacy_studio
+        from . import studio
+
+        poll_media = (
+            '--no-media' not in sys.argv[1:]
+            and os.environ.get('LULL_QT_BRIDGE_NO_MEDIA') != '1'
+        )
 
         def _worker() -> None:
             with suppress(Exception):
-                legacy_studio.live_bridge_loop(stop_evt)
+                studio.live_bridge_loop(stop_evt, poll_media=poll_media)
 
         bridge_thread = threading.Thread(target=_worker, name='lull-qt-live-bridge', daemon=True)
         bridge_thread.start()

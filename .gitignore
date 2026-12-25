@@ -1,5 +1,6 @@
 __pycache__/
 *.py[cod]
+build-v2/
 engine/build/
 engine/build-lib/
 engine/build-asan/

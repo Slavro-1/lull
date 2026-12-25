@@ -8,13 +8,14 @@ permissions:
   contents: write
 
 jobs:
-  build-linux-packages:
+  build-linux:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/checkout@v4
         with:
           persist-credentials: false
+
       - name: Verify tag matches VERSION
         if: startsWith(github.ref, 'refs/tags/v')
         run: |
@@ -23,52 +24,106 @@ jobs:
             echo "ERROR: tag ${GITHUB_REF_NAME} does not match VERSION (${EXPECTED})" >&2
             exit 1
           fi
-      - name: Install build dependencies
+
+      - name: Install Linux build dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            build-essential pkg-config libsdl2-dev libgl-dev libegl-dev libgbm-dev \
-            libcairo2-dev libpango1.0-dev libpulse-dev libx11-dev libxext-dev libxrandr-dev \
-            libwayland-dev wayland-protocols libjson-glib-dev zlib1g-dev \
-            python3 python3-gi python3-cairo python3-pil \
-            qt6-base-dev libqt6opengl6-dev qt6-declarative-dev qt6-shader-baker \
-            qml6-module-qtquick qml6-module-qtquick-layouts qml6-module-qtqml-workerscript \
+            build-essential ninja-build pkg-config libgl-dev libegl-dev libvulkan-dev \
+            libpulse-dev libx11-dev libxext-dev libxkbcommon-dev \
+            libwayland-dev wayland-protocols libwayland-bin \
+            python3 python3-gi python3-pil \
             xvfb xauth libgl1-mesa-dri libxcb-cursor0 desktop-file-utils appstream
-      - name: Build native engine and verify tests
+
+      - name: Install Qt 6.8.3 LTS
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.8.3'
+          host: 'linux'
+          target: 'desktop'
+          modules: 'qtshadertools qtwayland'
+          cache: 'true'
+
+      - name: Build and verify
         run: |
-          make -C engine all
-          make -C qt_studio all
+          cmake -B build-v2 -G Ninja \
+            -DCMAKE_PREFIX_PATH="${Qt6_DIR}" \
+            -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-v2
+          ./build-v2/test_lull_core_and_shaders .
           /usr/bin/python3 installer/install_files.py validate
-          # Run the windowed Qt smoke test on the headless runner.
           QT_QPA_PLATFORM=xcb LIBGL_ALWAYS_SOFTWARE=1 MESA_GL_VERSION_OVERRIDE=4.6 MESA_GLSL_VERSION_OVERRIDE=460 \
             xvfb-run -a /usr/bin/python3 -m unittest discover -s tests -p 'test_*.py'
-      - name: Build reproducible .deb and portable .tar.xz
+
+      - name: Build Linux tarball
         run: |
           export SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"
-          bash packaging/build-deb.sh dist
           bash packaging/build-tarball.sh dist
-          (cd dist && sha256sum lull_* lull-* > SHA256SUMS)
-          cat dist/SHA256SUMS
-      - name: Smoke-test built .deb
-        run: |
-          sudo apt-get install -y ./dist/lull_*.deb
-          desktop-file-validate /usr/share/applications/lull.desktop
-          appstreamcli validate --no-net /usr/share/metainfo/io.github.slavro_1.lull.metainfo.xml
-          /usr/bin/lull --version
-          /usr/bin/lull-tray --check
-      - name: Upload workflow artifacts
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+          (cd dist && sha256sum lull-* > SHA256SUMS-linux)
+
+      - name: Upload Linux release artifact
+        uses: actions/upload-artifact@v4
         with:
-          name: lull-linux-x86_64
-          path: dist/*
-      - name: Attach assets to GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v')
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          name: Lull-Linux-x64
+          path: dist/
+
+  build-windows:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up MSVC 2022 environment
+        uses: ilammy/msvc-dev-cmd@v1
+
+      - name: Setup Ninja
+        uses: lukka/get-ninja@v5
+
+      - name: Install Qt 6.8.3 LTS (Windows MSVC x64)
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.8.3'
+          host: 'windows'
+          target: 'desktop'
+          arch: 'win64_msvc2022_64'
+          modules: 'qtshadertools'
+          cache: 'true'
+
+      - name: Configure, build, and test Windows release
+        shell: pwsh
         run: |
-          TAG="${GITHUB_REF_NAME}"
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" dist/* --clobber
-          else
-            gh release create "$TAG" dist/* --title "Lull ${TAG}" --generate-notes
-          fi
+          cmake -B build-win -G Ninja `
+            -DCMAKE_PREFIX_PATH="$env:Qt6_DIR" `
+            -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-win
+          .\build-win\test_lull_core_and_shaders.exe .
+
+      - name: Package Lull-Windows-x64.zip (Studio + Stage + Lull.scr screensaver)
+        shell: pwsh
+        run: |
+          $Ver = (Get-Content VERSION -Raw).Trim()
+          $Out = "dist\Lull-$Ver-Windows-x64"
+          New-Item -ItemType Directory -Force -Path "$Out\qt_studio\bin" | Out-Null
+          Copy-Item "qt_studio\bin\lull-studio.exe" "$Out\qt_studio\bin\lull-studio.exe"
+          Copy-Item "qt_studio\bin\lull-stage.exe"  "$Out\qt_studio\bin\lull-stage.exe"
+          Copy-Item "qt_studio\bin\lull-stage.exe"  "$Out\Lull.scr"
+          Copy-Item -Recurse "worlds" "$Out\worlds"
+          Copy-Item -Recurse "data" "$Out\data"
+          Copy-Item -Recurse "lull_rhi\shaders" "$Out\lull_rhi\shaders"
+          Copy-Item -Recurse "qt_studio\qml" "$Out\qt_studio\qml"
+          New-Item -ItemType Directory -Force -Path "$Out\qt_studio\shaders" | Out-Null
+          Copy-Item "qt_studio\shaders\*.qsb" "$Out\qt_studio\shaders\"
+          Copy-Item "VERSION" "$Out\VERSION"
+          Copy-Item "LICENSE" "$Out\LICENSE"
+          & "$env:Qt6_DIR\bin\windeployqt.exe" --release --no-translations --qmldir "$Out\qt_studio\qml" "$Out\qt_studio\bin\lull-studio.exe"
+          & "$env:Qt6_DIR\bin\windeployqt.exe" --release --no-translations "$Out\qt_studio\bin\lull-stage.exe"
+          Copy-Item "$Out\qt_studio\bin\*.dll" "$Out\" -ErrorAction SilentlyContinue
+          Compress-Archive -Path "$Out\*" -DestinationPath "dist\Lull-$Ver-Windows-x64.zip" -Force
+
+      - name: Upload Windows release artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Lull-Windows-x64
+          path: dist/*.zip

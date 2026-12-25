@@ -15,10 +15,19 @@
 #include <QSurfaceFormat>
 #include <QTimer>
 #include <QUrl>
+#if QT_CONFIG(vulkan)
+#include <QVulkanInstance>
+#endif
 
 #include <algorithm>
 #include <cstdio>
+#ifndef _WIN32
 #include <sysexits.h>
+#else
+#ifndef EX_CONFIG
+#define EX_CONFIG 78
+#endif
+#endif
 
 namespace {
 
@@ -81,10 +90,18 @@ int main(int argc, char *argv[]) {
     if (parser.isSet(tourOpt)) tourOverride = 1;
     else if (parser.isSet(noTourOpt)) tourOverride = 0;
 
-    // NVIDIA GLX can return exactly 3.3 even on a 4.6 GPU. Probe before
-    // creating the Quick window, keeping the baseline for older drivers.
-    bool useOpenGL = false;
-    if (qgetenv("QT_QUICK_BACKEND") != "software") {
+    /* Select modern native QRhi backend per OS:
+     *   - Windows: Direct3D 12 (fallback OpenGL/Software)
+     *   - macOS:   Metal
+     *   - Linux:   Vulkan when available (fallback OpenGL/Software)
+     * Override with LULL_RHI_BACKEND=vulkan|d3d12|metal|opengl|software.
+     */
+    const QString forcedBackend = qEnvironmentVariable("LULL_RHI_BACKEND").trimmed().toLower();
+    const bool wantSoftware = (qgetenv("QT_QUICK_BACKEND") == "software") || (forcedBackend == QStringLiteral("software"));
+    const bool forceMesaGl = qEnvironmentVariableIsSet("LIBGL_ALWAYS_SOFTWARE") ||
+                             qEnvironmentVariableIsSet("MESA_GL_VERSION_OVERRIDE");
+
+    auto probeDesktopOpenGL = [&]() -> bool {
         for (int version : {46, 45, 43, 33}) {
             QOpenGLContext probe;
             QSurfaceFormat requested = fmt;
@@ -93,13 +110,43 @@ int main(int argc, char *argv[]) {
             if (probe.create() && !probe.isOpenGLES() &&
                 probe.format().version() >= requested.version()) {
                 QSurfaceFormat::setDefaultFormat(requested);
-                useOpenGL = true;
-                break;
+                return true;
             }
         }
-    }
+        return false;
+    };
 
-    QQuickWindow::setGraphicsApi(useOpenGL ? QSGRendererInterface::OpenGL : QSGRendererInterface::Software);
+    if (wantSoftware) {
+        QQuickWindow::setGraphicsApi(QSGRendererInterface::Software);
+    } else if (forcedBackend == QStringLiteral("opengl") || (forcedBackend.isEmpty() && forceMesaGl)) {
+        const bool glOk = probeDesktopOpenGL();
+        QQuickWindow::setGraphicsApi(glOk ? QSGRendererInterface::OpenGL : QSGRendererInterface::Software);
+    } else if (forcedBackend == QStringLiteral("vulkan")) {
+        QQuickWindow::setGraphicsApi(QSGRendererInterface::Vulkan);
+#if defined(Q_OS_WIN)
+    } else if (forcedBackend.isEmpty() || forcedBackend == QStringLiteral("d3d12")) {
+        QQuickWindow::setGraphicsApi(QSGRendererInterface::Direct3D12);
+#elif defined(Q_OS_MACOS)
+    } else if (forcedBackend.isEmpty() || forcedBackend == QStringLiteral("metal")) {
+        QQuickWindow::setGraphicsApi(QSGRendererInterface::Metal);
+#else
+    } else {
+        bool vulkanOk = false;
+#if QT_CONFIG(vulkan)
+        QVulkanInstance probeVk;
+        if (probeVk.create()) {
+            vulkanOk = true;
+            probeVk.destroy();
+        }
+#endif
+        if (vulkanOk) {
+            QQuickWindow::setGraphicsApi(QSGRendererInterface::Vulkan);
+        } else {
+            const bool glOk = probeDesktopOpenGL();
+            QQuickWindow::setGraphicsApi(glOk ? QSGRendererInterface::OpenGL : QSGRendererInterface::Software);
+        }
+#endif
+    }
 
     qmlRegisterType<LullCanvasItem>("LullStudio", 1, 0, "LullCanvas");
     qmlRegisterType<SpringValue>("LullStudio", 1, 0, "SpringValue");
@@ -128,7 +175,7 @@ int main(int argc, char *argv[]) {
     engine.rootContext()->setContextProperty(QStringLiteral("shaderDirUrl"), QUrl::fromLocalFile(shaderRoot).toString());
     engine.rootContext()->setContextProperty(QStringLiteral("initialWidth"), initW);
     engine.rootContext()->setContextProperty(QStringLiteral("initialHeight"), initH);
-    engine.rootContext()->setContextProperty(QStringLiteral("studioSoftwareFallback"), !useOpenGL);
+    engine.rootContext()->setContextProperty(QStringLiteral("studioSoftwareFallback"), wantSoftware);
     engine.rootContext()->setContextProperty(QStringLiteral("initialShowMetrics"), parser.isSet(metricsOpt));
 
     const QUrl mainUrl = QUrl::fromLocalFile(qmlRoot + QStringLiteral("/main.qml"));
@@ -150,9 +197,9 @@ int main(int argc, char *argv[]) {
                      }, Qt::QueuedConnection);
 
     auto *canvas = window->findChild<LullCanvasItem *>(QStringLiteral("lullCanvas"));
-    if (useOpenGL) springClock.attachWindow(window);
+    if (!wantSoftware) springClock.attachWindow(window);
     activityFilter.attachTo(window);
-    studio.attachRuntime(window, useOpenGL ? canvas : nullptr, &springClock);
+    studio.attachRuntime(window, !wantSoftware ? canvas : nullptr, &springClock);
 
     if (initFs) window->showFullScreen();
     else if (initMax) window->showMaximized();
@@ -171,7 +218,7 @@ int main(int argc, char *argv[]) {
     if (benchSec > 0.0) {
         QTimer::singleShot(static_cast<int>(benchSec * 1000.0), &app, [&]() {
             const QVariantMap st = studio.engineStatus();
-            std::printf("BENCH present_fps=%.1f p50_ms=%.2f p95_ms=%.2f p99_ms=%.2f spring_steps_s=%.1f world_fps=%.1f gpu_ms=%.2f gl=\"%s\"\n",
+            std::printf("BENCH present_fps=%.1f p50_ms=%.2f p95_ms=%.2f p99_ms=%.2f spring_steps_s=%.1f world_fps=%.1f cpu_ms=%.2f scene=%dx%d viewport=%dx%d scale=%.2f audio=%s gl=\"%s\"\n",
                         springClock.presentFps(),
                         springClock.p50Ms(),
                         springClock.p95Ms(),
@@ -179,6 +226,12 @@ int main(int argc, char *argv[]) {
                         springClock.springStepsPerSec(),
                         canvas ? canvas->worldFps() : 0.0,
                         st.value(QStringLiteral("gpu_ms"), 0.0).toDouble(),
+                        st.value(QStringLiteral("scene_w"), 0).toInt(),
+                        st.value(QStringLiteral("scene_h"), 0).toInt(),
+                        st.value(QStringLiteral("viewport_w"), 0).toInt(),
+                        st.value(QStringLiteral("viewport_h"), 0).toInt(),
+                        st.value(QStringLiteral("dynamic_scale"), 1.0).toDouble(),
+                        st.value(QStringLiteral("audio_source"), QStringLiteral("off")).toString().toUtf8().constData(),
                         st.value(QStringLiteral("gl_version")).toString().toUtf8().constData());
             std::fflush(stdout);
             app.quit();

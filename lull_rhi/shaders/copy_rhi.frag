@@ -1,0 +1,10 @@
+#version 450
+
+layout(location = 0) in vec2 v_UV;
+layout(location = 0) out vec4 FragColor;
+
+layout(binding = 1) uniform sampler2D u_Src;
+
+void main() {
+    FragColor = texture(u_Src, v_UV);
+}

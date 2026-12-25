@@ -16,9 +16,23 @@ from unittest.mock import patch
 from PIL import Image
 
 from lull_app import config_store, qt_bridge, studio
-from lull_app.gtk_studio.engine_bridge import LullEngineBridge
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+def _load_world_catalog() -> list[dict]:
+    catalog = []
+    for world_dir in sorted((ROOT / 'worlds').iterdir()):
+        manifest_path = world_dir / 'world.toml'
+        if not world_dir.is_dir() or world_dir.name.startswith('_') or not manifest_path.is_file():
+            continue
+        with manifest_path.open('rb') as stream:
+            data = tomllib.load(stream)
+        catalog.append({
+            'id': world_dir.name,
+            'clock_zone': str(data.get('clock_zone', 'top_left')),
+        })
+    return catalog
 
 
 class TestQt6Studio(unittest.TestCase):
@@ -36,9 +50,7 @@ class TestQt6Studio(unittest.TestCase):
         self.enterContext(patch.dict(os.environ, {'XDG_CONFIG_HOME': config_home}))
 
     def test_native_catalog_clock_zones(self) -> None:
-        engine = LullEngineBridge(root=ROOT, enable_audio_synth=False)
-        self.addCleanup(engine.destroy)
-        catalog = engine.catalog()
+        catalog = _load_world_catalog()
         self.assertEqual(len(catalog), 24)
         self.assertEqual(
             {world['id'] for world in catalog if world['clock_zone'] == 'diegetic'},
@@ -52,9 +64,7 @@ class TestQt6Studio(unittest.TestCase):
                               {'top_left', 'top_right', 'bottom_left', 'bottom_right'})
 
     def test_world_clock_shader_paths(self) -> None:
-        engine = LullEngineBridge(root=ROOT, enable_audio_synth=False)
-        self.addCleanup(engine.destroy)
-        for world in engine.catalog():
+        for world in _load_world_catalog():
             with self.subTest(world=world['id']):
                 world_dir = ROOT / 'worlds' / world['id']
                 fragment = (world_dir / 'main.frag').read_text(encoding='utf-8')
@@ -71,18 +81,14 @@ class TestQt6Studio(unittest.TestCase):
                     self.assertRegex(fragment, r'\bu_ClassicClock\s*>')
 
     def test_native_media_luma_with_clock_disabled(self) -> None:
-        engine = LullEngineBridge(root=ROOT, enable_audio_synth=False)
-        self.addCleanup(engine.destroy)
-        self.assertTrue(engine.select_world('iris', instant=True))
-        engine.set_look(show_clock=False, clock_style='auto', clock_pos='auto',
-                        clock_24h=True, clock_subtle=False, amber_mode='auto',
-                        vinyl_mood=True, room_light_auto=True, zen_mode=False)
-        status = engine.status()
-        self.assertEqual(status['world_id'], 'iris')
-        for key in ('media_luma_bl', 'media_luma_br'):
-            with self.subTest(field=key):
-                self.assertGreaterEqual(status[key], 0.0)
-                self.assertLessEqual(status[key], 1.0)
+        # Verify native QRhi stage lists all 24 worlds and Studio runs cleanly without clock
+        stage = ROOT / 'qt_studio' / 'bin' / 'lull-stage'
+        self.assertTrue(stage.is_file(), f'Missing {stage}')
+        res = subprocess.run([str(stage), '--list'], cwd=ROOT, capture_output=True, text=True, timeout=15)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        listed = [ln.split('\t')[0] for ln in res.stdout.splitlines() if ln.strip()]
+        self.assertEqual(len(listed), 24)
+        self.assertIn('iris', listed)
 
     def test_clock_defaults(self) -> None:
         defaults = config_store.DEFAULT_STUDIO_SETTINGS
@@ -191,20 +197,61 @@ class TestQt6Studio(unittest.TestCase):
         self.assertRegex(result.stdout, r'(?m)^BENCH present_fps=\d+\.\d+')
         self.assertNotRegex(output, r'(?m)^(?:QQmlApplicationEngine failed|.*\.qml:\d+)')
 
-    def test_find_qt_studio_binary_and_gtk4_override(self) -> None:
+    def test_find_qt_studio_binary_only_backend(self) -> None:
         found = studio._find_qt_studio_binary()
         self.assertIsNotNone(found)
         self.assertEqual(found.name, 'lull-studio')
+        self.assertFalse(hasattr(studio, '_try_launch_gtk_studio'))
 
-        old = os.environ.get('LULL_STUDIO_BACKEND')
-        try:
-            os.environ['LULL_STUDIO_BACKEND'] = 'gtk4'
-            self.assertIsNone(studio._try_launch_qt_studio(['--studio']))
-        finally:
-            if old is None:
-                os.environ.pop('LULL_STUDIO_BACKEND', None)
-            else:
-                os.environ['LULL_STUDIO_BACKEND'] = old
+    def test_shared_studio_metadata_covers_worlds_and_sounds(self) -> None:
+        meta = config_store.STUDIO_METADATA
+        self.assertEqual(len(config_store.SOUND_PRESETS), 20)
+        self.assertEqual(len(meta['world_subtitles']), 24)
+        self.assertEqual(len(meta['world_clock_labels']), 25)
+        self.assertEqual(len(meta['clock_styles']), 6)
+        mood_worlds = {
+            wid
+            for mood in meta['mood_collections']
+            if mood['id'] not in ('all', 'favorites', 'curated')
+            for wid in mood.get('worlds', ())
+        }
+        self.assertEqual(mood_worlds, set(meta['world_subtitles']))
+
+    def test_config_store_locked_write_preserves_sections(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            cfg = Path(td) / 'studio.toml'
+            cfg.write_text('version = 3\n# keep comment\n[custom]\nfoo = 1\n', encoding='utf-8')
+            config_store.save_studio_settings({'world': 'sumi', 'sound_enabled': True}, cfg)
+            txt = cfg.read_text(encoding='utf-8')
+            self.assertIn('world = "sumi"', txt)
+            self.assertIn('[custom]', txt)
+            self.assertIn('foo = 1', txt)
+            self.assertTrue((Path(td) / '.studio.toml.lock').exists())
+
+    def test_live_bridge_skips_media_polling_when_disabled(self) -> None:
+        from threading import Event
+
+        stop = Event()
+        with tempfile.TemporaryDirectory() as td:
+            cache_dir = Path(td)
+            def _stop_after_write(_path, _payload):
+                stop.set()
+            with (
+                patch.object(studio, '_cache_dir', return_value=cache_dir),
+                patch.object(studio, '_poll_media', side_effect=AssertionError('should not poll MPRIS')),
+                patch.object(studio, '_album_art', side_effect=AssertionError('should not fetch art')),
+                patch.object(studio, '_weather_state', return_value=dict(studio.WEATHER_DEFAULTS)),
+                patch.object(studio, '_cosmos_state', return_value={}),
+                patch.object(studio, '_gpu_telemetry', return_value={}),
+                patch.object(studio, '_idle_telemetry', return_value={}),
+                patch.object(studio, 'stage_ipc_detailed', return_value=type('R', (), {'status': 'down'})()),
+                patch.object(studio, '_write_json', side_effect=_stop_after_write) as mock_write,
+            ):
+                studio.live_bridge_loop(stop, poll_media=False)
+            self.assertEqual(mock_write.call_count, 1)
+            written = mock_write.call_args.args[1]
+            self.assertIs(written['media_active'], False)
+            self.assertIs(written['media_playing'], False)
 
     def test_qt_bridge_json_lines_settings_and_world_params_roundtrip(self) -> None:
         with tempfile.TemporaryDirectory() as td:

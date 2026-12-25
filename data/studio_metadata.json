@@ -1,0 +1,247 @@
+{
+  "schema_version": 1,
+  "curated_worlds": [
+    "rainroom",
+    "hifi",
+    "alcove",
+    "sumi",
+    "aurora",
+    "mycelium"
+  ],
+  "mood_collections": [
+    { "id": "all", "label": "All" },
+    {
+      "id": "curated",
+      "label": "Curated",
+      "worlds": ["rainroom", "hifi", "alcove", "sumi", "aurora", "mycelium"]
+    },
+    { "id": "favorites", "label": "Favorites" },
+    {
+      "id": "cozy",
+      "label": "Cozy",
+      "worlds": ["rainroom", "hifi", "alcove", "yukimi", "calyx", "greenhouse"]
+    },
+    {
+      "id": "focus",
+      "label": "Focus",
+      "worlds": ["sumi", "counterform", "selvedge", "cistern", "carillon", "iris"]
+    },
+    {
+      "id": "night",
+      "label": "Night",
+      "worlds": ["observatory", "vesper", "aurora", "cydippe", "pelagic", "aerostat"]
+    },
+    {
+      "id": "organic",
+      "label": "Living",
+      "worlds": ["mycelium", "chladni", "ferro", "coral", "prism", "stratos"]
+    }
+  ],
+  "day_arc": {
+    "morning": ["sumi", "counterform", "cistern", "greenhouse", "carillon", "coral"],
+    "afternoon": ["selvedge", "pelagic", "iris", "prism", "ferro", "chladni"],
+    "evening": ["stratos", "aerostat", "alcove", "calyx", "yukimi", "mycelium"],
+    "night": ["observatory", "cydippe", "rainroom", "vesper", "aurora", "hifi"]
+  },
+  "playlists": [
+    { "id": "all", "label": "All Worlds" },
+    { "id": "favorites", "label": "Favorites" },
+    { "id": "day_arc", "label": "Circadian Day Arc" },
+    {
+      "id": "deep_work",
+      "label": "Deep Work",
+      "worlds": ["sumi", "counterform", "selvedge", "cistern", "chladni", "mycelium", "iris", "ferro"]
+    },
+    {
+      "id": "late_night",
+      "label": "Late Night",
+      "worlds": ["rainroom", "hifi", "alcove", "observatory", "vesper", "aurora", "cydippe", "yukimi"]
+    },
+    {
+      "id": "calm_focus",
+      "label": "Calm Focus",
+      "worlds": ["rainroom", "sumi", "alcove", "greenhouse", "carillon", "pelagic", "calyx", "stratos"]
+    }
+  ],
+  "sound_preset_order": [
+    "vinyl_jazz",
+    "window_rain",
+    "glasshouse",
+    "zen_ink",
+    "snow_temple",
+    "horology",
+    "orbital_rings",
+    "deep_swell",
+    "abyssal_tide",
+    "reef_flow",
+    "orchard_dusk",
+    "courtyard",
+    "hearth_alcove",
+    "aurora_choir",
+    "stratos_air",
+    "porcelain",
+    "crystal_bowl",
+    "magnetic_lab",
+    "optical_atelier",
+    "loom_press"
+  ],
+  "sound_groups": [
+    {
+      "title": "Rain & Water",
+      "items": [
+        { "id": "window_rain", "label": "Midnight Rain", "desc": "Soft rain on glass with distant city hush" },
+        { "id": "glasshouse", "label": "Glasshouse Mist", "desc": "Botanical mist and gentle leaf droplets" },
+        { "id": "courtyard", "label": "Courtyard Water", "desc": "Terracotta water ripples and soft drops" },
+        { "id": "deep_swell", "label": "Deep Ocean Swell", "desc": "Slow open-ocean waves and underwater warmth" },
+        { "id": "abyssal_tide", "label": "Abyssal Tide", "desc": "Deep current with subtle glass harmonics" },
+        { "id": "reef_flow", "label": "Coral Reef Flow", "desc": "Shallow reef flow and rising bubbles" }
+      ]
+    },
+    {
+      "title": "Warmth & Rooms",
+      "items": [
+        { "id": "vinyl_jazz", "label": "Vinyl Jazz Trio", "desc": "Midnight Rhodes chords with soft vinyl warmth" },
+        { "id": "hearth_alcove", "label": "Cedar Hearth", "desc": "Quiet timber room with gentle ember crackle" },
+        { "id": "loom_press", "label": "Loom & Press", "desc": "Rhythmic linen loom and paper-press hush" },
+        { "id": "optical_atelier", "label": "Optical Atelier", "desc": "Hushed darkroom air and fine brass shimmer" }
+      ]
+    },
+    {
+      "title": "Stillness & Chimes",
+      "items": [
+        { "id": "zen_ink", "label": "Zen Brush & Ink", "desc": "Bamboo breath, silk brush, and water drops" },
+        { "id": "snow_temple", "label": "Snow Temple Bell", "desc": "Winter eaves with distant bronze bell" },
+        { "id": "orchard_dusk", "label": "Orchard Dusk", "desc": "Twilight breeze with soft evening crickets" },
+        { "id": "porcelain", "label": "Porcelain Chimes", "desc": "Just-intonation chimes in coastal air" },
+        { "id": "crystal_bowl", "label": "Quartz Singing Bowl", "desc": "Warm quartz overtones and glass resonance" }
+      ]
+    },
+    {
+      "title": "Sky & Cosmos",
+      "items": [
+        { "id": "aurora_choir", "label": "Aurora Choir", "desc": "Arctic wind whisper and open-fifth pad" },
+        { "id": "stratos_air", "label": "Stratosphere", "desc": "Silky high-altitude air and sunlit harmonic" },
+        { "id": "horology", "label": "Horology Orrery", "desc": "Muted brass escapement and celestial drone" },
+        { "id": "orbital_rings", "label": "Saturnian Rings", "desc": "Deep sub-harmonic pad and crystalline glints" },
+        { "id": "magnetic_lab", "label": "Magnetic Lab Hum", "desc": "Warm analog induction purr and slow pulse" }
+      ]
+    }
+  ],
+  "sound_aliases": {
+    "vinyl": "vinyl_jazz",
+    "jazz": "vinyl_jazz",
+    "rain": "window_rain",
+    "rain_window": "window_rain",
+    "ocean": "deep_swell",
+    "hearth": "hearth_alcove",
+    "wind": "stratos_air",
+    "chimes": "porcelain",
+    "night": "orchard_dusk"
+  },
+  "layer2_beds": [
+    { "id": "none", "label": "Off" },
+    { "id": "window_rain", "label": "Midnight Rain" },
+    { "id": "hearth_alcove", "label": "Cedar Hearth" },
+    { "id": "snow_temple", "label": "Snow Temple" },
+    { "id": "orchard_dusk", "label": "Orchard Dusk" },
+    { "id": "deep_swell", "label": "Ocean Swell" },
+    { "id": "stratos_air", "label": "Stratosphere" },
+    { "id": "courtyard", "label": "Courtyard" },
+    { "id": "vinyl_jazz", "label": "Vinyl Warmth" }
+  ],
+  "clock_styles": [
+    { "id": "auto", "label": "Auto", "desc": "World signature", "glyph": "✦" },
+    { "id": "editorial", "label": "Editorial", "desc": "Fine serif", "glyph": "IX" },
+    { "id": "modern", "label": "Modern", "desc": "Geometric sans", "glyph": "09" },
+    { "id": "orbital", "label": "Orbital", "desc": "Sweeping dial", "glyph": "◎" },
+    { "id": "seal", "label": "Tategaki", "desc": "Vertical seal", "glyph": "時" },
+    { "id": "minimal", "label": "Minimal", "desc": "Quiet whisper", "glyph": "·" }
+  ],
+  "clock_positions": [
+    { "id": "auto", "label": "Auto" },
+    { "id": "top_left", "label": "Top Left" },
+    { "id": "top_right", "label": "Top Right" },
+    { "id": "center", "label": "Center" },
+    { "id": "bottom_left", "label": "Bottom Left" }
+  ],
+  "clock_aliases": {
+    "split_tile": "modern",
+    "ghost": "minimal",
+    "aperture": "orbital",
+    "nixie": "modern",
+    "swiss": "modern",
+    "horizon": "minimal",
+    "monument": "editorial",
+    "chrono": "modern"
+  },
+  "pacing_modes": ["silent", "whisper", "ultra"],
+  "pacing_aliases": {
+    "still": "silent",
+    "flow": "ultra"
+  },
+  "wallpaper_aliases": {
+    "clouds": "stratos",
+    "clouddeck": "stratos",
+    "ocean": "pelagic",
+    "swell": "pelagic",
+    "caustic": "prism",
+    "slate": "prism",
+    "hearth": "alcove",
+    "nebula": "observatory",
+    "cosmos": "observatory",
+    "stars": "observatory"
+  },
+  "world_subtitles": {
+    "rainroom": "Lamplight and city rain",
+    "hifi": "Warm vinyl and walnut",
+    "alcove": "Paper lanterns at dusk",
+    "sumi": "Indigo ink and drifting gold",
+    "aurora": "Polar light over quiet snow",
+    "mycelium": "A living network of gold",
+    "aerostat": "Silk lanterns adrift at dusk",
+    "calyx": "Twilight breeze and fireflies",
+    "carillon": "Porcelain chimes in sea air",
+    "chladni": "Resonant brass and sand",
+    "cistern": "Water light on warm stone",
+    "coral": "Slow tide over living reef",
+    "counterform": "Quiet Swiss ink geometry",
+    "cydippe": "Bioluminescent deep current",
+    "ferro": "Sculpted magnetic horizon",
+    "greenhouse": "Morning mist and glass roof",
+    "iris": "Precision aperture and light",
+    "observatory": "Brass celestial planisphere",
+    "pelagic": "Open-ocean twilight swell",
+    "prism": "Refracted light through glass",
+    "selvedge": "Woven linen and quiet rhythm",
+    "stratos": "Sunlit clouds above the horizon",
+    "vesper": "Saturnian rings in stillness",
+    "yukimi": "Snowfall past winter eaves"
+  },
+  "world_clock_labels": {
+    "aerostat": "Backlit Balloon Silk Dial",
+    "alcove": "Cedar & Brass Wall Clock",
+    "aurora": "Solar-Wind Curtain Calligraphy",
+    "calyx": "Backlit Berry Shadow-Lantern",
+    "carillon": "Raised Porcelain Hex Dial",
+    "chladni": "Acoustic Brass-Sand Dial",
+    "cistern": "Carved Stucco Courtyard Dial",
+    "coral": "Calcified Reef Numerals",
+    "counterform": "Kinetic Silkscreen Print Dial",
+    "cydippe": "Polar Bioluminescent Jelly-Bell",
+    "ferro": "Liquid-Metal Spike Dial",
+    "greenhouse": "Victorian Conservatory Clock",
+    "hifi": "Amplifier Phosphor Clock",
+    "iris": "Optical Barrel & Reticle",
+    "mycelium": "Gilded Vascular Relief Dial",
+    "observatory": "Celestial Solar Sub-Dial",
+    "pelagic": "Submerged Plankton Shoal",
+    "prism": "Refracted Spectral Caustics",
+    "rainroom": "Brass Studio Desk Clock",
+    "selvedge": "Jacquard Gold-Bullion Sash",
+    "stratos": "Volumetric Cloud Numerals",
+    "sumi": "Wet-on-Washi Brush Calligraphy",
+    "vesper": "Orbital Ring-Plane & Moons",
+    "yukimi": "Vermilion Sun Woodblock Dial",
+    "_calibration": "Calibration Reference Clock"
+  }
+}

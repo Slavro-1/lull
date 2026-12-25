@@ -31,10 +31,7 @@ while (( $# )); do
 done
 
 while IFS=$'\t' read -r file _; do
-  if [[ "$file" == "engine/bin/"* && -f "$HERE/engine/Makefile" ]]; then
-    continue
-  fi
-  if [[ ( "$file" == "qt_studio/bin/"* || "$file" == "qt_studio/shaders/"*.qsb ) && -f "$HERE/qt_studio/Makefile" ]]; then
+  if [[ ( "$file" == "qt_studio/bin/"* || "$file" == "qt_studio/shaders/"*.qsb ) && -f "$HERE/CMakeLists.txt" ]]; then
     continue
   fi
   require_source "$file"
@@ -60,29 +57,19 @@ if (( ! user_mode )); then
   source "$HERE/installer/dependencies.sh"
   DISTRO_ID="$(installer_distro /etc/os-release /usr/lib/os-release)"
   check_dependencies "$PYTHON" "$DISTRO_ID" "${admin[@]}"
-  if [[ -f "$HERE/engine/Makefile" ]] && ! ( (( prebuilt_mode )) && [[ -x "$HERE/engine/bin/lull-stage" ]] ) && declare -F check_native_engine_dependencies >/dev/null; then
-    check_native_engine_dependencies "$PYTHON" "$DISTRO_ID" "${admin[@]}"
-  fi
 fi
 
-if [[ -f "$HERE/engine/Makefile" ]]; then
-  if (( prebuilt_mode )) && [[ -x "$HERE/engine/bin/lull-stage" ]]; then
-    printf 'Using prebuilt native OpenGL 4.6 stage (lull-stage).\n'
-  else
-    printf 'Building native OpenGL 4.6 stage (lull-stage)...\n'
-    make -C "$HERE/engine" all
-  fi
-fi
-require_source "engine/bin/lull-stage"
-if [[ -f "$HERE/qt_studio/Makefile" ]]; then
-  if (( prebuilt_mode )) && [[ -x "$HERE/qt_studio/bin/lull-studio" ]]; then
-    printf 'Using prebuilt native Qt 6 Quick Studio (lull-studio).\n'
-  else
-    printf 'Building native Qt 6 Quick Studio (lull-studio)...\n'
-    make -C "$HERE/qt_studio" all
+if [[ -f "$HERE/CMakeLists.txt" ]]; then
+  if (( prebuilt_mode )) && [[ -x "$HERE/qt_studio/bin/lull-studio" && -x "$HERE/qt_studio/bin/lull-stage" ]]; then
+    printf 'Using prebuilt native Qt 6.8 QRhi Studio and Stage binaries.\n'
+  elif [[ -d "$HERE/build-v2" ]]; then
+    CMAKE_BIN="$(command -v cmake || printf '%s' "$HOME/.local/opt/Qt/Tools/CMake/bin/cmake")"
+    printf 'Building native Qt 6.8 QRhi Studio and Stage binaries...\n'
+    "$CMAKE_BIN" --build "$HERE/build-v2"
   fi
 fi
 require_source "qt_studio/bin/lull-studio"
+require_source "qt_studio/bin/lull-stage"
 
 printf '\nChecking the source files...\n'
 if ! "$PYTHON" -I "$HERE/installer/install_files.py" validate; then

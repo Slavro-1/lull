@@ -28,6 +28,7 @@ from urllib.request import urlopen
 from .config_store import (
     DEFAULT_STUDIO_SETTINGS,
     VALID_PLAYLISTS,
+    WALLPAPER_ALIASES,
     atomic_write as _atomic_write,
     ensure_studio_settings,
     ipc_socket_path,
@@ -43,13 +44,6 @@ from .paths import COMMANDS, ROOT
 from .render_recovery import mesa_software_environment, retryable_renderer_exit
 
 DEFAULTS = DEFAULT_STUDIO_SETTINGS
-WALLPAPER_ALIASES = {
-    'clouds': 'stratos', 'clouddeck': 'stratos',
-    'ocean': 'pelagic', 'swell': 'pelagic',
-    'caustic': 'prism', 'slate': 'prism',
-    'hearth': 'alcove',
-    'nebula': 'observatory', 'cosmos': 'observatory', 'stars': 'observatory',
-}
 WEATHER_DEFAULTS = dict(
     weather_valid=False, weather_kind='clear', weather_temp_c=0.0,
     weather_wind_kmh=0.0, weather_precip=0.0, weather_label='', weather_city='',
@@ -134,24 +128,22 @@ def _is_offline() -> bool:
 
 def ensure_engine_built(root: Path) -> Path:
     root = root.resolve()
-    engine = root / 'engine'
-    binary = engine / 'bin/lull-stage'
-    makefile = engine / 'Makefile'
-    if not makefile.is_file():
-        if binary.is_file():
-            return binary
+    binary = root / 'qt_studio' / 'bin' / 'lull-stage'
+    if binary.is_file():
+        return binary
+    cmake_lists = root / 'CMakeLists.txt'
+    build_dir = root / 'build-v2'
+    if not cmake_lists.is_file():
         raise FileNotFoundError(
-            f'Prebuilt engine binary not found at {binary} and no Makefile is present; '
-            'reinstall the Lull package.'
+            f'Prebuilt stage binary not found at {binary}; reinstall the Lull package.'
         )
     checkout = hashlib.sha256(os.fsencode(root)).hexdigest()
     with _cache_lock(_cache_dir() / f'engine-{checkout}.lock'):
-        mtime = binary.stat().st_mtime_ns if binary.is_file() else -1
-        sources = [*engine.glob('src/*.c'), *engine.glob('src/*.h')]
-        if mtime < 0 or any(source.stat().st_mtime_ns > mtime for source in sources):
-            subprocess.run(['make', '-C', str(engine)], check=True)
         if not binary.is_file():
-            raise FileNotFoundError(f'Engine build did not produce {binary}')
+            cmake_bin = shutil.which('cmake') or str(Path.home() / '.local/opt/Qt/Tools/CMake/bin/cmake')
+            subprocess.run([cmake_bin, '--build', str(build_dir), '--target', 'lull-stage'], check=True)
+        if not binary.is_file():
+            raise FileNotFoundError(f'Stage build did not produce {binary}')
     return binary
 
 
@@ -719,8 +711,12 @@ def _cosmos_state(cache, settings):
     return state
 
 
-def live_bridge_loop(stop_event=None):
-    """Publish one flat snapshot every two seconds, until stopped."""
+def live_bridge_loop(stop_event=None, *, poll_media: bool = True):
+    """Publish one flat snapshot every two seconds, until stopped.
+
+    When Qt Studio's native QtDBus MediaService is active, pass ``poll_media=False``
+    to skip redundant ``gdbus`` MPRIS subprocesses and avoid racing on ``album_art.png``.
+    """
     stop = stop_event if stop_event is not None else Event()
     cache = _cache_dir().resolve()
     failed_art = {}
@@ -729,9 +725,12 @@ def live_bridge_loop(stop_event=None):
         # within one polling interval if the first stage closes.
         with _cache_lock(cache / '.live-bridge.lock', blocking=False) as acquired:
             while acquired and not stop.is_set():
-                media, url = _poll_media()
-                with suppress(OSError):
-                    media.update(_album_art(cache, url, failed_art))
+                if poll_media:
+                    media, url = _poll_media()
+                    with suppress(OSError):
+                        media.update(_album_art(cache, url, failed_art))
+                else:
+                    media = dict(MEDIA_DEFAULTS)
                 settings = load_settings()
                 state = (
                     _weather_state(cache, settings)
@@ -916,8 +915,6 @@ def _find_qt_studio_binary() -> Path | None:
 
 def _try_launch_qt_studio(args: list[str]) -> int | None:
     """Launch the native 144 Hz Qt 6 Quick / Liquid Glass Studio when built."""
-    if os.environ.get('LULL_STUDIO_BACKEND', '').strip().lower() == 'gtk4':
-        return None
     studio_bin = _find_qt_studio_binary()
     if studio_bin is None:
         return None
@@ -955,46 +952,6 @@ def _try_launch_qt_studio(args: list[str]) -> int | None:
               file=sys.stderr)
         status = _wait_renderer(command, env=os.environ | {'QT_QUICK_BACKEND': 'software'})
     return status if status >= 0 else 128 - status
-
-
-def _try_launch_gtk_studio(args: list[str]) -> int | None:
-    """Launch the Canvas-First GTK4 + libadwaita Studio when runtime bindings & liblull_engine.so exist."""
-    try:
-        from .gtk_studio import ensure_gl_env, run_studio
-        from .gtk_studio.engine_bridge import find_engine_library
-
-        find_engine_library(ROOT)
-        ensure_gl_env()
-        import gi
-
-        gi.require_version('Gtk', '4.0')
-        gi.require_version('Adw', '1')
-    except Exception as exc:
-        print(f'Lull: GTK4 Studio unavailable ({exc}); falling back to legacy SDL2 stage.', file=sys.stderr)
-        return None
-
-    initial_world = ''
-    show_tour: bool | None = None
-    i = 0
-    while i < len(args):
-        tok = args[i]
-        if tok == '--world' and i + 1 < len(args):
-            initial_world = args[i + 1]
-            i += 2
-            continue
-        if tok.startswith('--world='):
-            initial_world = tok.split('=', 1)[1]
-        elif tok == '--tour':
-            show_tour = True
-        elif tok == '--no-tour':
-            show_tour = False
-        i += 1
-
-    worlds_dir = ROOT / 'worlds'
-    ensure_studio_settings()
-    ensure_world_plates(worlds_dir, initial_world or 'rainroom', progress=False)
-    _spawn_cache_warmer(worlds_dir)
-    return run_studio(args, initial_world=initial_world, show_tour=show_tour)
 
 
 def launch_stage(args):
@@ -1727,7 +1684,6 @@ def main(argv=None):
             return existing
         if (
             '--studio' in args
-            and '--legacy-studio' not in args
             and '--saver' not in args
             and '--headless-capture' not in args
             and '--gen-thumbs' not in args
@@ -1735,10 +1691,12 @@ def main(argv=None):
             rc = _try_launch_qt_studio(args)
             if rc is not None:
                 return rc
-            rc = _try_launch_gtk_studio(args)
-            if rc is not None:
-                return rc
-        return launch_stage([a for a in args if a != '--legacy-studio'])
+            print(
+                "lull: Qt 6 Studio binary (lull-studio) not found; build it with 'make -C qt_studio'.",
+                file=sys.stderr,
+            )
+            return 1
+        return launch_stage(args)
     except (OSError, ValueError, RuntimeError, subprocess.CalledProcessError) as exc:
         print(f'lull: {exc}', file=sys.stderr)
         return 1

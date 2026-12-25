@@ -201,7 +201,7 @@ class TestWave3Release(unittest.TestCase):
     def test_ensure_engine_built_without_makefile(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            binary = root / 'engine' / 'bin' / 'lull-stage'
+            binary = root / 'qt_studio' / 'bin' / 'lull-stage'
             with self.assertRaisesRegex(FileNotFoundError, 'package'):
                 studio.ensure_engine_built(root)
             binary.parent.mkdir(parents=True, exist_ok=True)

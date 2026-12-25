@@ -1,5 +1,7 @@
 #pragma once
+#if defined(LULL_HAS_QT_DBUS)
 #include <QtDBus/QDBusConnection>
+#endif
 #include <QElapsedTimer>
 #include <QNetworkAccessManager>
 #include <QQuickImageProvider>
@@ -36,7 +38,11 @@ class MediaService : public QObject {
 public:
     explicit MediaService(QObject *parent);
     QQuickImageProvider *createImageProvider();
+#if defined(LULL_HAS_QT_DBUS)
     bool available() const { return bus.isConnected(); }
+#else
+    bool available() const { return false; }
+#endif
     MediaPlayer *active = nullptr;
     QString artwork;
     QColor accent = QColor("#b7b5ac");
@@ -45,7 +51,9 @@ public:
     void next();
     void previous();
     void seekFraction(double fraction);
+#if defined(LULL_HAS_QT_DBUS)
     QDBusConnection bus = QDBusConnection::sessionBus();
+#endif
     QElapsedTimer clock;
 signals:
     void changed();

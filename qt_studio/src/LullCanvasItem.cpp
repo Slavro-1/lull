@@ -1,287 +1,432 @@
 #include "LullCanvasItem.h"
+#include "StudioMetadata.h"
 
-#include "../../engine/src/lull_engine.h"
+#include "lull/audio_engine.hpp"
+#include "lull/rhi_pipeline.hpp"
 
 #include <QCoreApplication>
 #include <QDir>
+#include <QFile>
 #include <QFileInfo>
-#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QMutexLocker>
-#include <QOpenGLContext>
-#include <QOpenGLFramebufferObject>
-#include <QOpenGLFramebufferObjectFormat>
-#include <QQuickOpenGLUtils>
+#include <QPointer>
 #include <QQuickWindow>
 #include <QScreen>
+#include <QStandardPaths>
 #include <QUrl>
 
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
-#include <unordered_map>
+#include <memory>
 
 namespace {
 
-/* Concise, evocative sensory subtitles — zero truncation on desktop world cards. */
-QString sensorySubtitle(const QString &id, const QString &fallback) {
-    static const std::unordered_map<std::string, const char *> kSub = {
-        {"rainroom",    "Lamplight and city rain"},
-        {"hifi",        "Warm vinyl and walnut"},
-        {"alcove",      "Paper lanterns at dusk"},
-        {"sumi",        "Indigo ink and drifting gold"},
-        {"aurora",      "Polar light over quiet snow"},
-        {"mycelium",    "A living network of gold"},
-        {"aerostat",    "Silk lanterns adrift at dusk"},
-        {"calyx",       "Twilight breeze and fireflies"},
-        {"carillon",    "Porcelain chimes in sea air"},
-        {"chladni",     "Resonant brass and sand"},
-        {"cistern",     "Water light on warm stone"},
-        {"coral",       "Slow tide over living reef"},
-        {"counterform", "Quiet Swiss ink geometry"},
-        {"cydippe",     "Bioluminescent deep current"},
-        {"ferro",       "Sculpted magnetic horizon"},
-        {"greenhouse",  "Morning mist and glass roof"},
-        {"iris",        "Precision aperture and light"},
-        {"observatory", "Brass celestial planisphere"},
-        {"pelagic",     "Open-ocean twilight swell"},
-        {"prism",       "Refracted light through glass"},
-        {"selvedge",    "Woven linen and quiet rhythm"},
-        {"stratos",     "Sunlit clouds above the horizon"},
-        {"vesper",      "Saturnian rings in stillness"},
-        {"yukimi",      "Snowfall past winter eaves"},
-    };
-    auto it = kSub.find(id.toStdString());
-    return (it != kSub.end()) ? QString::fromUtf8(it->second) : fallback;
+std::atomic<int> g_studioMediaPlaying{-1};
+std::atomic<int> g_studioArtRevision{0};
+std::atomic<uint32_t> g_studioAccentRgb{0xFFB7B5ACu};
+
+QString cacheBaseDir() {
+    if (qEnvironmentVariableIsSet("XDG_CACHE_HOME")) {
+        return qEnvironmentVariable("XDG_CACHE_HOME") + QStringLiteral("/lull");
+    }
+    const QString base = QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation);
+    return base.isEmpty() ? (QDir::homePath() + QStringLiteral("/.cache/lull")) : (base + QStringLiteral("/lull"));
 }
 
-int curatedRank(const QString &id) {
-    static const QStringList kCurated = {
-        QStringLiteral("rainroom"), QStringLiteral("hifi"), QStringLiteral("alcove"),
-        QStringLiteral("sumi"), QStringLiteral("aurora"), QStringLiteral("mycelium"),
+QVariantList buildCatalogVariant(const lull::WorldCatalog &catalog, bool hasCompute) {
+    const QString thumbDir = cacheBaseDir() + QStringLiteral("/thumbs/");
+    StudioMetadata &meta = StudioMetadata::instance();
+    meta.ensureLoaded();
+
+    // Map sound preset id -> human label from StudioMetadata sound groups
+    QHash<QString, QString> soundLabels;
+    for (const QVariant &gv : meta.soundGroups()) {
+        for (const QVariant &iv : gv.toMap().value(QStringLiteral("items")).toList()) {
+            const QVariantMap im = iv.toMap();
+            soundLabels.insert(im.value(QStringLiteral("id")).toString(),
+                               im.value(QStringLiteral("label")).toString());
+        }
+    }
+
+    struct Item {
+        int rank;
+        QString name;
+        QVariantMap map;
     };
-    const int idx = kCurated.indexOf(id);
-    return idx >= 0 ? idx : 999;
+    std::vector<Item> items;
+    items.reserve(catalog.worlds().size());
+
+    for (const auto &w : catalog.worlds()) {
+        if (w.hidden) continue;
+        const QString id = QString::fromStdString(w.id);
+        const QString name = QString::fromStdString(w.name);
+        const QString rawSub = QString::fromStdString(w.subtitle);
+        const QString soundId = QString::fromStdString(w.soundPreset);
+        const QString soundLabel = soundLabels.value(soundId, soundId);
+        const QString thumbPath = thumbDir + id + QStringLiteral(".png");
+
+        QVariantList paramsList;
+        for (const auto &p : w.params) {
+            QVariantMap pm;
+            pm.insert(QStringLiteral("name"), QString::fromStdString(p.name));
+            pm.insert(QStringLiteral("label"), QString::fromStdString(p.label));
+            pm.insert(QStringLiteral("min"), p.minVal);
+            pm.insert(QStringLiteral("max"), p.maxVal);
+            pm.insert(QStringLiteral("default"), p.defaultVal);
+            pm.insert(QStringLiteral("value"), p.value);
+            paramsList.append(pm);
+        }
+
+        const bool supported = !w.usesCompute() || hasCompute;
+        QVariantMap m;
+        m.insert(QStringLiteral("id"), id);
+        m.insert(QStringLiteral("name"), name);
+        m.insert(QStringLiteral("subtitle"), meta.sensorySubtitle(id, rawSub));
+        m.insert(QStringLiteral("category"), QString::fromStdString(w.category));
+        m.insert(QStringLiteral("tags"), QString::fromStdString(w.tags));
+        m.insert(QStringLiteral("sound"), soundId);
+        m.insert(QStringLiteral("sound_label"), soundLabel);
+        m.insert(QStringLiteral("soundLabel"), soundLabel);
+        m.insert(QStringLiteral("clock_zone"), QString::fromStdString(w.clockZoneStr));
+        m.insert(QStringLiteral("clockZone"), QString::fromStdString(w.clockZoneStr));
+        m.insert(QStringLiteral("has_passes"), !w.passes.empty());
+        m.insert(QStringLiteral("hasPasses"), !w.passes.empty());
+        m.insert(QStringLiteral("uses_compute"), w.usesCompute());
+        m.insert(QStringLiteral("supported"), supported);
+        m.insert(QStringLiteral("favorite"), w.favorite);
+        m.insert(QStringLiteral("params"), paramsList);
+        m.insert(QStringLiteral("thumbUrl"),
+                 QFileInfo::exists(thumbPath) ? QUrl::fromLocalFile(thumbPath).toString() : QString());
+        items.push_back({meta.curatedRank(id), name, m});
+    }
+
+    std::sort(items.begin(), items.end(), [](const Item &a, const Item &b) {
+        if (a.rank != b.rank) return a.rank < b.rank;
+        return a.name.compare(b.name, Qt::CaseInsensitive) < 0;
+    });
+
+    QVariantList out;
+    out.reserve(static_cast<int>(items.size()));
+    for (const Item &it : items) out.append(it.map);
+    return out;
 }
 
-class LullFboRenderer : public QQuickFramebufferObject::Renderer {
+QVariantMap telemetryToVariant(const lull::TelemetrySnapshot &t) {
+    QVariantMap m;
+    m.insert(QStringLiteral("gl_ready"), t.rhiReady);
+    m.insert(QStringLiteral("rhi_ready"), t.rhiReady);
+    m.insert(QStringLiteral("rhi_backend"), QString::fromStdString(t.backendName));
+    m.insert(QStringLiteral("gpu_name"), QString::fromStdString(t.gpuName));
+    m.insert(QStringLiteral("gl_version"),
+             QStringLiteral("%1 (%2)").arg(QString::fromStdString(t.backendName), QString::fromStdString(t.gpuName)));
+    m.insert(QStringLiteral("gpu_ms"), t.frameMs);
+    m.insert(QStringLiteral("gpu_tier"), QString::fromStdString(t.gpuTier));
+    m.insert(QStringLiteral("has_compute"), t.hasCompute);
+    m.insert(QStringLiteral("last_error"), QString::fromStdString(t.lastError));
+    m.insert(QStringLiteral("world_id"), QString::fromStdString(t.worldId));
+    m.insert(QStringLiteral("world_name"), QString::fromStdString(t.worldName));
+    m.insert(QStringLiteral("dynamic_scale"), t.dynamicScale);
+    m.insert(QStringLiteral("frame_ms"), t.frameMs);
+    m.insert(QStringLiteral("fps"), t.fps);
+    m.insert(QStringLiteral("media_luma_bl"), t.mediaLumaBl);
+    m.insert(QStringLiteral("media_luma_br"), t.mediaLumaBr);
+    m.insert(QStringLiteral("luma_tl"), t.lumaTopLeft);
+    m.insert(QStringLiteral("luma_tr"), t.lumaTopRight);
+    m.insert(QStringLiteral("luma_tc"), t.lumaTopCenter);
+    m.insert(QStringLiteral("scene_w"), t.sceneWidth);
+    m.insert(QStringLiteral("scene_h"), t.sceneHeight);
+    m.insert(QStringLiteral("viewport_w"), t.viewportWidth);
+    m.insert(QStringLiteral("viewport_h"), t.viewportHeight);
+    m.insert(QStringLiteral("audio_active"), t.audioActive);
+    m.insert(QStringLiteral("audio_ducked"), t.audioDucked);
+    m.insert(QStringLiteral("audio_source"), QString::fromStdString(t.audioSource));
+    m.insert(QStringLiteral("audio_energy"), t.audioEnergy);
+    m.insert(QStringLiteral("gpu_temp_c"), t.gpuTempC);
+    m.insert(QStringLiteral("gpu_power_w"), t.gpuPowerW);
+    m.insert(QStringLiteral("pass_count"), t.passCount);
+    return m;
+}
+
+class LullRhiRenderer : public QQuickRhiItemRenderer {
 public:
-    LullFboRenderer(const QString &worldsDir, const QString &shadersDir,
-                    const QString &themePath, bool enableAudio)
-        : m_worldsDir(worldsDir), m_shadersDir(shadersDir), m_themePath(themePath) {
-        m_engine = lull_engine_create(
-            m_worldsDir.toUtf8().constData(),
-            m_shadersDir.toUtf8().constData(),
-            m_themePath.toUtf8().constData(),
-            enableAudio
-        );
+    LullRhiRenderer(const QString &worldsDir, const QString &rhiShadersDir, bool enableAudio)
+        : m_cacheDir(cacheBaseDir()),
+          m_pipeline(worldsDir, rhiShadersDir, m_cacheDir),
+          m_audio(enableAudio) {}
+
+    ~LullRhiRenderer() override {
+        m_pipeline.releaseResources();
     }
 
-    ~LullFboRenderer() override {
-        if (m_engine) {
-            if (m_glReady && QOpenGLContext::currentContext()) {
-                lull_engine_gl_unrealize(m_engine);
-            }
-            lull_engine_destroy(m_engine);
-            m_engine = nullptr;
+    void initialize(QRhiCommandBuffer *cb) override {
+        (void)cb;
+        QRhi *r = rhi();
+        if (!r) return;
+        if (!m_pipeline.isInitialized() || m_rhi != r) {
+            m_rhi = r;
+            m_pipeline.initialize(r, renderTarget());
+            m_catalogSent = false;
         }
     }
 
-    QOpenGLFramebufferObject *createFramebufferObject(const QSize &size) override {
-        QOpenGLFramebufferObjectFormat fmt;
-        fmt.setAttachment(QOpenGLFramebufferObject::NoAttachment);
-        fmt.setTextureTarget(GL_TEXTURE_2D);
-        fmt.setInternalTextureFormat(GL_RGBA8);
-        auto *fbo = new QOpenGLFramebufferObject(size, fmt);
-        if (m_engine && m_glReady) {
-            lull_engine_gl_resize(m_engine, size.width(), size.height());
-        }
-        return fbo;
-    }
-
-    void synchronize(QQuickFramebufferObject *item) override {
+    void synchronize(QQuickRhiItem *item) override {
         auto *canvas = static_cast<LullCanvasItem *>(item);
         m_canvas = canvas;
         m_payload = canvas->takeSyncPayload();
-    }
-
-    void render() override {
-        if (!m_engine || m_glInitFailed || m_payload.state.paused) return;
-        QOpenGLFramebufferObject *fbo = framebufferObject();
-        if (!fbo) return;
-
-        const QSize sz = fbo->size();
-        if (sz.width() < 64 || sz.height() < 64) return;
 
         const auto &st = m_payload.state;
-
-        if (!m_glInitAttempted) {
-            m_glInitAttempted = true;
-            lull_engine_select_world(m_engine, st.worldId.toUtf8().constData(), true);
-            m_curWorldId = st.worldId;
-            m_glReady = lull_engine_gl_init_with_loader(m_engine, sz.width(), sz.height(),
-                [](const char *name) -> void * {
-                    auto *ctx = QOpenGLContext::currentContext();
-                    return ctx ? reinterpret_cast<void *>(ctx->getProcAddress(name)) : nullptr;
-                });
-            m_glInitFailed = !m_glReady;
-            if (m_canvas) {
-                QByteArray status(lull_engine_get_status_json(m_engine));
-                QByteArray catalog(lull_engine_get_catalog_json(m_engine));
-                QPointer<LullCanvasItem> target = m_canvas;
-                QMetaObject::invokeMethod(target, [target, status, catalog]() {
-                    if (!target) return;
-                    target->updateStatusFromJson(status, 0);
-                    target->setCatalogFromJson(catalog);
-                }, Qt::QueuedConnection);
-            }
-            m_lastTelemetry = std::chrono::steady_clock::now();
-            if (!m_glReady) return;
-        }
-
-        if (st.worldId != m_curWorldId && !st.worldId.isEmpty()) {
-            m_curWorldId = st.worldId;
-            lull_engine_select_world(m_engine, m_curWorldId.toUtf8().constData(), st.instantSwitch);
+        const std::string wantWorld = st.worldId.toStdString();
+        bool worldSwitched = false;
+        if (!wantWorld.empty() && wantWorld != m_curWorldId) {
+            m_curWorldId = wantWorld;
+            m_pipeline.selectWorld(m_curWorldId, st.instantSwitch);
+            worldSwitched = true;
         }
 
         for (const auto &fav : m_payload.favorites) {
-            lull_engine_set_world_favorite(m_engine, fav.worldId.toUtf8().constData(), fav.favorite);
+            m_pipeline.setWorldFavorite(fav.worldId.toStdString(), fav.favorite);
         }
-        if (m_payload.resetWorldParams) {
-            lull_engine_reset_world_params(m_engine);
-        }
+        if (m_payload.resetWorldParams) m_pipeline.resetWorldParams();
         for (const auto &p : m_payload.params) {
-            lull_engine_set_world_param(m_engine, p.name.toUtf8().constData(), p.value);
+            m_pipeline.setWorldParam(p.name.toStdString(), p.value);
         }
-        if (m_payload.freshSeed) {
-            lull_engine_fresh_seed(m_engine);
-        }
-        if (m_payload.reloadShaders) {
-            lull_engine_reload_shaders(m_engine);
+        if (m_payload.freshSeed) m_pipeline.requestFreshSeed();
+        if (m_payload.reloadShaders) m_pipeline.requestReloadShaders();
+
+        if (m_payload.audioDirty || worldSwitched) {
+            lull::AudioSettings as;
+            as.enabled = st.soundEnabled;
+            as.preset = st.soundPreset.toStdString();
+            as.autoFollow = (st.soundPreset.isEmpty() || st.soundPreset == QStringLiteral("auto"));
+            as.volume = st.soundVolume;
+            as.layer2 = st.soundLayer2.toStdString();
+            as.layer2Volume = st.soundLayer2Volume;
+            as.captureReactive = st.audioReactive;
+            const auto *w = m_pipeline.activeWorld();
+            m_audio.configure(as, w ? w->soundPreset : std::string("window_rain"));
         }
 
-        lull_engine_set_audio(
-            m_engine,
-            st.soundEnabled,
-            st.soundPreset.toUtf8().constData(),
-            st.soundPreset == QStringLiteral("auto"),
-            st.soundVolume,
-            st.soundLayer2.toUtf8().constData(),
-            st.soundLayer2Volume,
-            st.audioReactive
-        );
-        lull_engine_set_look(
-            m_engine,
-            st.showClock,
-            st.clockStyle.toUtf8().constData(),
-            st.clockPos.toUtf8().constData(),
-            st.clock24h,
-            st.clockSubtle,
-            st.amberMode.toUtf8().constData(),
-            st.vinylMood,
-            st.roomLightAuto,
-            st.zenMode
-        );
-        lull_engine_set_clock_mode(m_engine, st.clockMode.toUtf8().constData());
-        lull_engine_set_scene_tuning(
-            m_engine,
-            st.speed,
-            st.bloom,
-            st.audioGain,
-            false,
-            0.0f,
-            st.touchCanvas,
-            st.terrariumMemory,
-            st.weatherEnabled
-        );
-        if (st.lat != 0.0 || st.lon != 0.0) {
-            lull_engine_set_location(m_engine, st.lat, st.lon);
+        if (m_payload.lookDirty) {
+            lull::LookSettings ls;
+            ls.showClock = st.showClock;
+            ls.clockMode = lull::clockModeFromString(st.clockMode.toStdString());
+            ls.clockStyle = st.clockStyle.toStdString();
+            ls.clockPos = st.clockPos.toStdString();
+            ls.clock24h = st.clock24h;
+            ls.clockSubtle = st.clockSubtle;
+            ls.amberMode = lull::amberModeFromString(st.amberMode.toStdString());
+            ls.vinylMood = st.vinylMood;
+            ls.roomLightAuto = st.roomLightAuto;
+            ls.zenMode = st.zenMode;
+            m_pipeline.setLook(ls);
         }
-        lull_engine_set_lab(m_engine, st.labProfilePasses, st.labSplitAb, st.labSplitX);
-        lull_engine_set_pointer(m_engine, st.pointerU, st.pointerV);
+
+        if (m_payload.tuningDirty) {
+            lull::SceneTuning ts;
+            ts.speed = st.speed;
+            ts.bloomMul = st.bloom;
+            ts.audioGain = st.audioGain;
+            ts.touchCanvas = st.touchCanvas;
+            ts.terrariumMemory = st.terrariumMemory;
+            ts.weatherEnabled = st.weatherEnabled;
+            m_pipeline.setSceneTuning(ts);
+            m_pipeline.setRenderQuality(lull::renderQualityFromString(st.renderQuality.toStdString()));
+            if (st.lat != 0.0 || st.lon != 0.0) {
+                m_pipeline.setLocation(st.lat, st.lon);
+            }
+        }
+
+        if (m_payload.liveDirty) {
+            m_live = m_payload.live;
+            m_hasDirectLive = true;
+        }
+
+        if (m_payload.labDirty) {
+            lull::LabSettings lab;
+            lab.profilePasses = st.labProfilePasses;
+            lab.splitAb = st.labSplitAb;
+            lab.splitX = st.labSplitX;
+            m_pipeline.setLab(lab);
+        }
+
+        m_pipeline.setPointer(st.pointerU, st.pointerV);
         if (st.hasTouch) {
-            lull_engine_touch(m_engine, st.touchU, st.touchV, st.touchStrength, st.touchDown);
+            m_pipeline.triggerTouch(st.touchU, st.touchV, st.touchStrength, st.touchDown);
+            if (st.touchDown && st.touchStrength >= 0.8f) {
+                m_audio.triggerTouchSound(st.touchU, st.touchV);
+            }
         }
-        if (m_payload.clickHz > 0.0f) {
-            lull_engine_trigger_click(m_engine, m_payload.clickHz);
-        }
-        if (m_payload.chime) {
-            lull_engine_trigger_chime(m_engine);
-        }
+        if (m_payload.clickHz > 0.0f) m_audio.triggerClick(m_payload.clickHz);
+        if (m_payload.chime) m_audio.triggerChime();
+        m_pipeline.setTargetHz(st.targetHz);
+    }
 
-        /* Clear one-shot actions in local payload copy so they aren't replayed if synchronize isn't re-run */
-        m_payload.favorites.clear();
-        m_payload.params.clear();
-        m_payload.resetWorldParams = false;
-        m_payload.freshSeed = false;
-        m_payload.reloadShaders = false;
-        m_payload.clickHz = 0.0f;
-        m_payload.chime = false;
-        m_payload.state.hasTouch = false;
+    void render(QRhiCommandBuffer *cb) override {
+        if (!m_pipeline.isInitialized()) return;
 
         const auto now = std::chrono::steady_clock::now();
-        double dt = 1.0 / 72.0;
+        double dt = 1.0 / 60.0;
         if (m_drawCount > 0) {
             const double elapsed = std::chrono::duration<double>(now - m_lastRender).count();
             dt = std::clamp(elapsed, 0.001, 0.06);
-            m_worldFpsEma = m_worldFpsEma > 0 ? 1.0 / (0.90 / m_worldFpsEma + 0.10 * elapsed)
-                                              : 1.0 / elapsed;
+            m_worldFpsEma = m_worldFpsEma > 0.0 ? 1.0 / (0.90 / m_worldFpsEma + 0.10 * elapsed)
+                                                : 1.0 / elapsed;
         }
         m_lastRender = now;
-        lull_engine_set_target_hz(m_engine, st.targetHz);
 
-        lull_engine_gl_render(m_engine, fbo->handle(), sz.width(), sz.height(), dt);
-        m_drawCount++;
-        if (m_logLifecycle && (m_drawCount % 60 == 0 || m_drawCount == 1)) {
-            std::fprintf(stderr, "[RENDER] draws=%lld paused=%d\n",
-                         static_cast<long long>(m_drawCount), st.paused ? 1 : 0);
-            std::fflush(stderr);
+        if (!m_hasDirectLive) {
+            pollLiveExternal(now);
         }
 
-        QQuickOpenGLUtils::resetOpenGLState();
+        const int studioPlaying = LullCanvasItem::studioMediaPlaying();
+        if (studioPlaying >= 0) {
+            m_live.mediaPlaying = (studioPlaying > 0);
+            m_live.mediaActive = m_live.mediaPlaying;
+            LullCanvasItem::studioMediaAccent(m_live.mediaAccent);
+        }
+        m_live.mediaArtRevision = LullCanvasItem::studioArtRevision();
+        m_audio.setExternalDuck(m_live.mediaPlaying);
+        m_pipeline.setLiveExternal(m_live);
+
+        const QSize sz = colorTexture() ? colorTexture()->pixelSize() : QSize(1280, 720);
+        const lull::AudioSnapshot audioSnap = m_audio.snapshot();
+        m_pipeline.renderFrame(cb, renderTarget(), sz, dt, audioSnap);
+        m_audio.setEnvironment(m_pipeline.audioEnvironment());
+        ++m_drawCount;
+
+        if (!m_catalogSent && m_canvas) {
+            m_catalogSent = true;
+            const auto tel = m_pipeline.telemetry();
+            const QVariantList cat = buildCatalogVariant(m_pipeline.catalog(), tel.hasCompute);
+            const QVariantMap stMap = telemetryToVariant(tel);
+            QPointer<LullCanvasItem> target = m_canvas;
+            QMetaObject::invokeMethod(
+                m_canvas,
+                [target, cat, stMap]() {
+                    if (!target) return;
+                    target->setCatalogFromVariant(cat);
+                    target->updateTelemetry(stMap, 60.0);
+                },
+                Qt::QueuedConnection);
+        }
 
         const double sinceTel = std::chrono::duration<double>(now - m_lastTelemetry).count();
         if (sinceTel >= 0.35 && m_canvas) {
             m_lastTelemetry = now;
-            const char *stRaw = lull_engine_get_status_json(m_engine);
-            if (stRaw) {
-                QByteArray copy(stRaw);
-                const double wfps = m_worldFpsEma;
-                QPointer<LullCanvasItem> target = m_canvas;
-                QMetaObject::invokeMethod(
-                    m_canvas,
-                    [target, copy, wfps]() {
-                        if (target) target->updateStatusFromJson(copy, wfps);
-                    },
-                    Qt::QueuedConnection);
-            }
+            const QVariantMap stMap = telemetryToVariant(m_pipeline.telemetry());
+            const double wfps = m_worldFpsEma;
+            QPointer<LullCanvasItem> target = m_canvas;
+            QMetaObject::invokeMethod(
+                m_canvas,
+                [target, stMap, wfps]() {
+                    if (target) target->updateTelemetry(stMap, wfps);
+                },
+                Qt::QueuedConnection);
         }
     }
 
 private:
-    QString m_worldsDir;
-    QString m_shadersDir;
-    QString m_themePath;
-    LullEngine *m_engine = nullptr;
-    bool m_glReady = false;
-    bool m_glInitAttempted = false;
-    bool m_glInitFailed = false;
-    QString m_curWorldId;
-    LullCanvasItem::SyncPayload m_payload;
+    void pollLiveExternal(std::chrono::steady_clock::time_point now) {
+        const double since = std::chrono::duration<double>(now - m_lastLivePoll).count();
+        if (m_lastLivePoll.time_since_epoch().count() != 0 && since < 1.0) return;
+        m_lastLivePoll = now;
+
+        const QString path = m_cacheDir + QStringLiteral("/live_state.json");
+        QFileInfo fi(path);
+        if (!fi.exists()) return;
+        const qint64 mtime = fi.lastModified().toMSecsSinceEpoch();
+        if (mtime == m_liveMtime) return;
+        m_liveMtime = mtime;
+
+        QFile f(path);
+        if (!f.open(QIODevice::ReadOnly)) return;
+        const QJsonObject o = QJsonDocument::fromJson(f.readAll()).object();
+        if (o.isEmpty()) return;
+
+        m_live.weatherValid = o.value(QStringLiteral("weather_valid")).toBool();
+        m_live.weatherTempC = static_cast<float>(o.value(QStringLiteral("weather_temp_c")).toDouble(20.0));
+        m_live.weatherWindKmh = static_cast<float>(o.value(QStringLiteral("weather_wind_kmh")).toDouble(0.0));
+        m_live.weatherPrecip = static_cast<float>(o.value(QStringLiteral("weather_precip")).toDouble(0.0));
+        const QString wk = o.value(QStringLiteral("weather_kind")).toString();
+        m_live.weatherKind = (wk == QStringLiteral("rain")) ? 2 : (wk == QStringLiteral("snow") ? 3 : (wk == QStringLiteral("clouds") ? 1 : 0));
+
+        m_live.cosmosValid = o.value(QStringLiteral("cosmos_valid")).toBool();
+        m_live.kpNorm = static_cast<float>(o.value(QStringLiteral("kp_norm")).toDouble(0.0));
+        m_live.solarBz = static_cast<float>(o.value(QStringLiteral("solar_bz")).toDouble(0.0));
+        m_live.issProx = static_cast<float>(o.value(QStringLiteral("iss_prox")).toDouble(0.0));
+        m_live.meteorPeak = static_cast<float>(o.value(QStringLiteral("meteor_peak")).toDouble(0.0));
+
+        m_live.gpuTempC = static_cast<float>(o.value(QStringLiteral("gpu_temp_c")).toDouble(0.0));
+        m_live.gpuPowerW = static_cast<float>(o.value(QStringLiteral("gpu_power_w")).toDouble(0.0));
+
+        if (LullCanvasItem::studioMediaPlaying() < 0) {
+            m_live.mediaActive = o.value(QStringLiteral("media_active")).toBool();
+            m_live.mediaPlaying = o.value(QStringLiteral("media_playing")).toBool();
+            m_live.mediaProgress = static_cast<float>(o.value(QStringLiteral("media_progress")).toDouble(0.0));
+            m_live.mediaAccent[0] = static_cast<float>(o.value(QStringLiteral("media_accent_r")).toDouble(0.0));
+            m_live.mediaAccent[1] = static_cast<float>(o.value(QStringLiteral("media_accent_g")).toDouble(0.0));
+            m_live.mediaAccent[2] = static_cast<float>(o.value(QStringLiteral("media_accent_b")).toDouble(0.0));
+            m_live.mediaArtPath = o.value(QStringLiteral("media_art_path")).toString().toStdString();
+        }
+    }
+
+    QString m_cacheDir;
+    lull::RhiPipeline m_pipeline;
+    lull::AudioEngine m_audio;
+    QRhi *m_rhi = nullptr;
     QPointer<LullCanvasItem> m_canvas;
-    std::chrono::steady_clock::time_point m_lastRender;
-    std::chrono::steady_clock::time_point m_lastTelemetry;
+    LullCanvasItem::SyncPayload m_payload;
+    lull::LiveExternalState m_live;
+    std::string m_curWorldId;
+    bool m_catalogSent = false;
+    bool m_hasDirectLive = false;
+    qint64 m_liveMtime = -1;
+    std::chrono::steady_clock::time_point m_lastRender{};
+    std::chrono::steady_clock::time_point m_lastTelemetry{};
+    std::chrono::steady_clock::time_point m_lastLivePoll{};
     double m_worldFpsEma = 0.0;
     qint64 m_drawCount = 0;
-    bool m_logLifecycle = (std::getenv("LULL_STUDIO_LOG_LIFECYCLE") != nullptr);
 };
 
 } // namespace
 
-LullCanvasItem::LullCanvasItem(QQuickItem *parent) : QQuickFramebufferObject(parent) {
-    setMirrorVertically(true);
+void LullCanvasItem::setStudioMediaPlaying(int state) {
+    g_studioMediaPlaying.store(state, std::memory_order_relaxed);
+}
+
+void LullCanvasItem::setStudioArtRevision(int rev) {
+    g_studioArtRevision.store(rev, std::memory_order_relaxed);
+}
+
+void LullCanvasItem::setStudioMediaAccent(const QColor &accent) {
+    if (accent.isValid()) {
+        g_studioAccentRgb.store(accent.rgb(), std::memory_order_relaxed);
+    }
+}
+
+int LullCanvasItem::studioMediaPlaying() {
+    return g_studioMediaPlaying.load(std::memory_order_relaxed);
+}
+
+int LullCanvasItem::studioArtRevision() {
+    return g_studioArtRevision.load(std::memory_order_relaxed);
+}
+
+void LullCanvasItem::studioMediaAccent(float outRgb[3]) {
+    const uint32_t rgb = g_studioAccentRgb.load(std::memory_order_relaxed);
+    outRgb[0] = ((rgb >> 16) & 0xFF) / 255.0f;
+    outRgb[1] = ((rgb >> 8) & 0xFF) / 255.0f;
+    outRgb[2] = (rgb & 0xFF) / 255.0f;
+}
+
+LullCanvasItem::LullCanvasItem(QQuickItem *parent) : QQuickRhiItem(parent) {
+    setAlphaBlending(false);
+    setSmooth(false);
+    setColorBufferFormat(QQuickRhiItem::TextureFormat::RGBA8);
     m_enableAudio = (std::getenv("LULL_STUDIO_NO_AUDIO") == nullptr);
     resolvePaths();
 }
@@ -290,22 +435,20 @@ LullCanvasItem::~LullCanvasItem() = default;
 
 void LullCanvasItem::resolvePaths() {
     QDir dir(QCoreApplication::applicationDirPath());
-    for (int i = 0; i < 5; ++i) {
-        if (dir.exists(QStringLiteral("worlds")) && dir.exists(QStringLiteral("engine/shaders"))) {
+    for (int i = 0; i < 6; ++i) {
+        if (dir.exists(QStringLiteral("worlds")) && dir.exists(QStringLiteral("lull_rhi/shaders"))) {
             m_worldsDir = dir.filePath(QStringLiteral("worlds"));
-            m_shadersDir = dir.filePath(QStringLiteral("engine/shaders"));
-            m_themePath = dir.filePath(QStringLiteral("engine/ui_theme.toml"));
+            m_rhiShadersDir = dir.filePath(QStringLiteral("lull_rhi/shaders"));
             return;
         }
         dir.cdUp();
     }
     m_worldsDir = QStringLiteral("/usr/lib/lull/worlds");
-    m_shadersDir = QStringLiteral("/usr/lib/lull/engine/shaders");
-    m_themePath = QStringLiteral("/usr/lib/lull/engine/ui_theme.toml");
+    m_rhiShadersDir = QStringLiteral("/usr/lib/lull/lull_rhi/shaders");
 }
 
-QQuickFramebufferObject::Renderer *LullCanvasItem::createRenderer() const {
-    return new LullFboRenderer(m_worldsDir, m_shadersDir, m_themePath, m_enableAudio);
+QQuickRhiItemRenderer *LullCanvasItem::createRenderer() {
+    return new LullRhiRenderer(m_worldsDir, m_rhiShadersDir, m_enableAudio);
 }
 
 void LullCanvasItem::setWorldId(const QString &id) {
@@ -340,7 +483,6 @@ void LullCanvasItem::setPaused(bool p) {
     if (p == m_paused) return;
     m_paused = p;
     emit pausedChanged();
-    if (!m_paused) update();
 }
 
 void LullCanvasItem::applyAudio(bool enabled, const QString &preset, float volume,
@@ -352,6 +494,7 @@ void LullCanvasItem::applyAudio(bool enabled, const QString &preset, float volum
     m_state.soundLayer2 = layer2;
     m_state.soundLayer2Volume = layer2Volume;
     m_state.audioReactive = reactive;
+    m_audioDirty = true;
     update();
 }
 
@@ -369,12 +512,13 @@ void LullCanvasItem::applyLook(bool showClock, const QString &style, const QStri
     m_state.vinylMood = vinylMood;
     m_state.roomLightAuto = roomLightAuto;
     m_state.zenMode = zenMode;
+    m_lookDirty = true;
     update();
 }
 
 void LullCanvasItem::applySceneTuning(float speed, float bloom, float audioGain,
                                       bool touchCanvas, bool terrariumMemory, bool weatherEnabled,
-                                      double lat, double lon) {
+                                      double lat, double lon, const QString &renderQuality) {
     QMutexLocker lk(&m_mutex);
     m_state.speed = speed;
     m_state.bloom = bloom;
@@ -384,7 +528,15 @@ void LullCanvasItem::applySceneTuning(float speed, float bloom, float audioGain,
     m_state.weatherEnabled = weatherEnabled;
     m_state.lat = lat;
     m_state.lon = lon;
+    m_state.renderQuality = renderQuality;
+    m_tuningDirty = true;
     update();
+}
+
+void LullCanvasItem::applyLiveTelemetry(const lull::LiveExternalState &live) {
+    QMutexLocker lk(&m_mutex);
+    m_liveState = live;
+    m_liveDirty = true;
 }
 
 void LullCanvasItem::applyLab(bool profilePasses, bool splitAb, float splitX) {
@@ -392,6 +544,7 @@ void LullCanvasItem::applyLab(bool profilePasses, bool splitAb, float splitX) {
     m_state.labProfilePasses = profilePasses;
     m_state.labSplitAb = splitAb;
     m_state.labSplitX = splitX;
+    m_labDirty = true;
     update();
 }
 
@@ -463,13 +616,12 @@ void LullCanvasItem::tickFrame(qint64 frameIndex) {
         emit displayRefreshHzChanged();
     }
     int divisor = 1;
-    if (m_status.value("gpu_tier").toString() == "software") {
+    if (m_status.value(QStringLiteral("gpu_tier")).toString() == QStringLiteral("software")) {
         divisor = qMax(1, qRound(hz / 23.0));
-        // Virtual outputs can run the scene graph without vsync.
         if (frameIndex % divisor || (m_softwareFrame.isValid() && m_softwareFrame.elapsed() < 38)) return;
         m_softwareFrame.start();
-    } else if (m_pacingMode == "silent") divisor = hz >= 80 ? 3 : 2;
-    else if (m_pacingMode == "whisper" && hz >= 80) divisor = 2;
+    } else if (m_pacingMode == QStringLiteral("silent")) divisor = hz >= 80 ? 3 : 2;
+    else if (m_pacingMode == QStringLiteral("whisper") && hz >= 80) divisor = 2;
     if (frameIndex % divisor == 0) {
         QMutexLocker lk(&m_mutex);
         m_state.targetHz = hz / divisor;
@@ -477,53 +629,13 @@ void LullCanvasItem::tickFrame(qint64 frameIndex) {
     }
 }
 
-void LullCanvasItem::setCatalogFromJson(const QByteArray &json) {
-    const QJsonArray arr = QJsonDocument::fromJson(json).array();
-    const QString cacheBase = qEnvironmentVariableIsSet("XDG_CACHE_HOME")
-        ? qEnvironmentVariable("XDG_CACHE_HOME")
-        : (QDir::homePath() + QStringLiteral("/.cache"));
-    const QString thumbDir = cacheBase + QStringLiteral("/lull/thumbs/");
-
-    struct Item {
-        int rank;
-        QString name;
-        QVariantMap map;
-    };
-    std::vector<Item> items;
-    items.reserve(arr.size());
-
-    for (const QJsonValue &v : arr) {
-        const QJsonObject o = v.toObject();
-        const QString id = o.value(QStringLiteral("id")).toString();
-        const QString name = o.value(QStringLiteral("name")).toString();
-        const QString rawSub = o.value(QStringLiteral("subtitle")).toString();
-        const QString thumbPath = thumbDir + id + QStringLiteral(".png");
-        QVariantMap m = o.toVariantMap();
-        m.insert(QStringLiteral("id"), id);
-        m.insert(QStringLiteral("name"), name);
-        m.insert(QStringLiteral("subtitle"), sensorySubtitle(id, rawSub));
-        m.insert(QStringLiteral("clockZone"), o.value(QStringLiteral("clock_zone")).toString());
-        m.insert(QStringLiteral("soundLabel"), o.value(QStringLiteral("sound_label")).toString());
-        m.insert(QStringLiteral("hasPasses"), o.value(QStringLiteral("has_passes")).toBool());
-        m.insert(QStringLiteral("thumbUrl"),
-                 QFileInfo::exists(thumbPath) ? QUrl::fromLocalFile(thumbPath).toString() : QString());
-        items.push_back({curatedRank(id), name, m});
-    }
-
-    std::sort(items.begin(), items.end(), [](const Item &a, const Item &b) {
-        if (a.rank != b.rank) return a.rank < b.rank;
-        return a.name.compare(b.name, Qt::CaseInsensitive) < 0;
-    });
-
-    QVariantList out;
-    out.reserve(static_cast<int>(items.size()));
-    for (const Item &it : items) out.append(it.map);
-    m_catalog = out;
+void LullCanvasItem::setCatalogFromVariant(const QVariantList &catalog) {
+    m_catalog = catalog;
     emit catalogChanged();
 }
 
-void LullCanvasItem::updateStatusFromJson(const QByteArray &json, double worldFps) {
-    m_status = QJsonDocument::fromJson(json).object().toVariantMap();
+void LullCanvasItem::updateTelemetry(const QVariantMap &status, double worldFps) {
+    m_status = status;
     m_worldFps = worldFps;
     emit statusChanged();
 }
@@ -534,12 +646,23 @@ LullCanvasItem::SyncPayload LullCanvasItem::takeSyncPayload() {
     out.state = m_state;
     out.params.swap(m_pendingParams);
     out.favorites.swap(m_pendingFavs);
+    out.live = m_liveState;
+    out.liveDirty = m_liveDirty;
+    out.audioDirty = m_audioDirty;
+    out.lookDirty = m_lookDirty;
+    out.tuningDirty = m_tuningDirty;
+    out.labDirty = m_labDirty;
     out.resetWorldParams = m_pendingResetParams;
     out.freshSeed = m_pendingFreshSeed;
     out.reloadShaders = m_pendingReloadShaders;
     out.clickHz = m_pendingClickHz;
     out.chime = m_pendingChime;
 
+    m_liveDirty = false;
+    m_audioDirty = false;
+    m_lookDirty = false;
+    m_tuningDirty = false;
+    m_labDirty = false;
     m_state.hasTouch = false;
     m_pendingResetParams = false;
     m_pendingFreshSeed = false;

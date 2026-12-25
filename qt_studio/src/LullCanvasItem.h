@@ -1,15 +1,23 @@
 #pragma once
 
-#include <QMutex>
-#include <QQuickFramebufferObject>
+#include "lull/types.hpp"
+
+#include <QColor>
 #include <QElapsedTimer>
+#include <QMutex>
+#include <QQuickRhiItem>
 #include <QString>
 #include <QVariantList>
 #include <QVariantMap>
 
+#include <atomic>
 #include <vector>
 
-class LullCanvasItem : public QQuickFramebufferObject {
+namespace lull {
+class WorldCatalog;
+} // namespace lull
+
+class LullCanvasItem : public QQuickRhiItem {
     Q_OBJECT
     Q_PROPERTY(QString worldId READ worldId WRITE setWorldId NOTIFY worldIdChanged)
     Q_PROPERTY(QString pacingMode READ pacingMode WRITE setPacingMode NOTIFY pacingModeChanged)
@@ -22,7 +30,15 @@ public:
     explicit LullCanvasItem(QQuickItem *parent = nullptr);
     ~LullCanvasItem() override;
 
-    Renderer *createRenderer() const override;
+    QQuickRhiItemRenderer *createRenderer() override;
+
+    /* Lock-free media state bridge from MediaService / StudioController (zero C11 engine deps). */
+    static void setStudioMediaPlaying(int state);
+    static void setStudioArtRevision(int rev);
+    static void setStudioMediaAccent(const QColor &accent);
+    static int studioMediaPlaying();
+    static int studioArtRevision();
+    static void studioMediaAccent(float outRgb[3]);
 
     QString worldId() const { return m_worldId; }
     void setWorldId(const QString &id);
@@ -39,7 +55,7 @@ public:
     int displayRefreshHz() const { return m_displayRefreshHz; }
     double worldFps() const { return m_worldFps; }
 
-    /* Full engine state pushed from StudioController (applied cleanly on GL render thread). */
+    /* Full engine state pushed from StudioController (synchronized cleanly on RHI render thread). */
     struct EngineState {
         QString worldId = QStringLiteral("rainroom");
         int targetHz = 60;
@@ -72,6 +88,7 @@ public:
         bool weatherEnabled = false;
         double lat = 0.0;
         double lon = 0.0;
+        QString renderQuality = QStringLiteral("auto");
 
         bool labProfilePasses = false;
         bool labSplitAb = false;
@@ -100,6 +117,12 @@ public:
         EngineState state;
         std::vector<PendingParam> params;
         std::vector<PendingFav> favorites;
+        lull::LiveExternalState live;
+        bool liveDirty = false;
+        bool audioDirty = false;
+        bool lookDirty = false;
+        bool tuningDirty = false;
+        bool labDirty = false;
         bool resetWorldParams = false;
         bool freshSeed = false;
         bool reloadShaders = false;
@@ -114,7 +137,8 @@ public:
                    bool vinylMood, bool roomLightAuto, bool zenMode, const QString &clockMode);
     void applySceneTuning(float speed, float bloom, float audioGain,
                           bool touchCanvas, bool terrariumMemory, bool weatherEnabled,
-                          double lat, double lon);
+                          double lat, double lon, const QString &renderQuality = QStringLiteral("auto"));
+    void applyLiveTelemetry(const lull::LiveExternalState &live);
     void applyLab(bool profilePasses, bool splitAb, float splitX);
     void queueWorldParam(const QString &name, float value);
     void queueResetWorldParams();
@@ -128,10 +152,14 @@ public:
     Q_INVOKABLE void touchCanvas(qreal u, qreal v, qreal strength, bool down);
     Q_INVOKABLE void tickFrame(qint64 frameIndex);
 
-    /* Internal bridge callbacks from Renderer */
-    void setCatalogFromJson(const QByteArray &json);
-    void updateStatusFromJson(const QByteArray &json, double worldFps);
+    /* Internal bridge callbacks from RHI Renderer */
+    void setCatalogFromVariant(const QVariantList &catalog);
+    void updateTelemetry(const QVariantMap &status, double worldFps);
     SyncPayload takeSyncPayload();
+
+    QString worldsDir() const { return m_worldsDir; }
+    QString rhiShadersDir() const { return m_rhiShadersDir; }
+    bool audioEnabled() const { return m_enableAudio; }
 
 signals:
     void worldIdChanged();
@@ -145,14 +173,19 @@ private:
     void resolvePaths();
 
     QString m_worldsDir;
-    QString m_shadersDir;
-    QString m_themePath;
+    QString m_rhiShadersDir;
     bool m_enableAudio = true;
 
     mutable QMutex m_mutex;
     EngineState m_state;
+    lull::LiveExternalState m_liveState;
+    bool m_liveDirty = false;
     std::vector<PendingParam> m_pendingParams;
     std::vector<PendingFav> m_pendingFavs;
+    bool m_audioDirty = true;
+    bool m_lookDirty = true;
+    bool m_tuningDirty = true;
+    bool m_labDirty = true;
     bool m_pendingResetParams = false;
     bool m_pendingFreshSeed = false;
     bool m_pendingReloadShaders = false;

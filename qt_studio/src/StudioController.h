@@ -1,11 +1,12 @@
 #pragma once
 
+#include "LiveTelemetryService.h"
 #include "MediaService.h"
 #include <QJsonObject>
 #include <QLocalServer>
+#include <QNetworkAccessManager>
 #include <QObject>
 #include <QPointer>
-#include <QProcess>
 #include <QQuickWindow>
 #include <QStringList>
 #include <QTimer>
@@ -59,6 +60,9 @@ class StudioController : public QObject {
     Q_PROPERTY(QString activeWorldClockLabel READ activeWorldClockLabel NOTIFY activeWorldChanged)
     Q_PROPERTY(double sceneLumaBottomLeft READ sceneLumaBottomLeft NOTIFY engineStatusChanged)
     Q_PROPERTY(double sceneLumaBottomRight READ sceneLumaBottomRight NOTIFY engineStatusChanged)
+    Q_PROPERTY(double sceneLumaTopLeft READ sceneLumaTopLeft NOTIFY engineStatusChanged)
+    Q_PROPERTY(double sceneLumaTopRight READ sceneLumaTopRight NOTIFY engineStatusChanged)
+    Q_PROPERTY(double sceneLumaTopCenter READ sceneLumaTopCenter NOTIFY engineStatusChanged)
     Q_PROPERTY(bool mediaActive READ mediaActive NOTIFY mediaChanged)
     Q_PROPERTY(bool mediaPlaying READ mediaPlaying NOTIFY mediaChanged)
     Q_PROPERTY(bool mediaHasArt READ mediaHasArt NOTIFY mediaChanged)
@@ -158,6 +162,9 @@ public:
     QString activeWorldClockLabel() const;
     double sceneLumaBottomLeft() const;
     double sceneLumaBottomRight() const;
+    double sceneLumaTopLeft() const;
+    double sceneLumaTopRight() const;
+    double sceneLumaTopCenter() const;
     bool mediaActive() const;
     bool mediaPlaying() const;
     bool mediaHasArt() const;
@@ -263,17 +270,17 @@ signals:
 private slots:
     void onCatalogLoaded();
     void onCanvasStatusUpdated();
-    void onBridgeReadyRead();
     void onPeriodicTick();
     void onFlushPendingSaves();
     void onIpcNewConnection();
 
 private:
     void buildStaticCatalogs();
+    void loadNativeConfig();
     void pushAllStateToEngine();
     void applySavedWorldParams(const QString &wid);
-    void sendBridgeRequest(const QJsonObject &obj);
-    void handleBridgeResponse(const QJsonObject &resp);
+    QVariantMap probeDesktopStateNative() const;
+    QString nativeStageBinaryPath() const;
     void startIpcServer();
     QJsonObject handleIpcCommand(const QString &cmd);
     QStringList supportedWorldIds() const;
@@ -284,6 +291,9 @@ private:
     double rotationRemainingSec() const;
 
     MediaService *m_media;
+    LiveTelemetryService *m_telemetry = nullptr;
+    QNetworkAccessManager m_updateNet;
+    bool m_onBattery = false;
     QString m_repoRoot;
     QString m_initialWorldArg;
     int m_tourOverride = -1;
@@ -291,10 +301,6 @@ private:
     QPointer<QQuickWindow> m_window;
     QPointer<LullCanvasItem> m_canvas;
     QPointer<SpringClock> m_clock;
-
-    QProcess m_bridge;
-    QByteArray m_bridgeReadBuf;
-    int m_nextReqId = 1;
 
     QLocalServer m_ipcServer;
     QString m_ipcSocketPath;
