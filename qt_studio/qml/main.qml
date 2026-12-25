@@ -37,7 +37,7 @@ Window {
         || (worldsSheet.visible && worldsSheet.hovered)
         || (soundSheet.visible && soundSheet.hovered)
         || (lookSheet.visible && lookSheet.hovered)
-        || (focusSheet.visible && focusSheet.hovered)
+        || (timingSheet.visible && timingSheet.hovered)
         || (settingsSheet.visible && settingsSheet.hovered)
         || (labSheet.visible && labSheet.hovered)
         || (paletteSheet.visible && paletteSheet.hovered)
@@ -74,7 +74,7 @@ Window {
         || worldsSheet.visible
         || soundSheet.visible
         || lookSheet.visible
-        || focusSheet.visible
+        || timingSheet.visible
         || settingsSheet.visible
         || labSheet.visible
         || paletteSheet.visible
@@ -754,7 +754,7 @@ Window {
             dockWidth: dockShell.fullW
             dockTopY: dockShell.y
             leftSheetOpen: lookSheet.visible || soundSheet.visible
-            rightSheetOpen: labSheet.visible || focusSheet.visible
+            rightSheetOpen: labSheet.visible || timingSheet.visible
         }
 
         /* =========================================================================
@@ -1055,14 +1055,14 @@ Window {
                         iconSize: 17
                         tooltipText: "Timing & Auto-Idle"
                         tooltipShortcut: ""
-                        active: studio.activeSheet === "focus" || studio.snoozeActive
+                        active: studio.activeSheet === "timing" || studio.snoozeActive
                         onHoveredChanged: {
                             if (hovered) win.requestTooltip(btnTimer, dockShell, tooltipText, tooltipShortcut, "above")
                             else win.clearTooltip(btnTimer)
                         }
                         onClicked: {
                             win.dismissTooltip()
-                            studio.toggleSheet("focus")
+                            studio.toggleSheet("timing")
                         }
                     }
 
@@ -1161,13 +1161,13 @@ Window {
             reducedTransparency: win.reducedTrans
         }
 
-        FocusSheet {
-            id: focusSheet
+        TimingSheet {
+            id: timingSheet
             blurSource: sharedBlurTex
             sharpSource: sharpSceneTex
             sceneWidth: win.width
             sceneHeight: win.height
-            isOpen: studio.activeSheet === "focus"
+            isOpen: studio.activeSheet === "timing"
             reducedTransparency: win.reducedTrans
         }
 

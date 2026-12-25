@@ -3,9 +3,7 @@ import QtQuick.Layouts
 import LullStudio 1.0
 import "../components"
 
-/* Bespoke Warm Optical Liquid Glass Soundscape Mixer:
-   Now-Sounding hero card, glowing volume fader, 4 mood groups (20 procedural soundscapes),
-   and progressive Layer 2 ambient bed disclosure. */
+/* Soundscape mixer sheet. */
 Item {
     id: sheet
 

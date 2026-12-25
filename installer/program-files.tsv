@@ -53,7 +53,7 @@ qt_studio/qml/components/GlassStarButton.qml	lib/lull/qt_studio/qml/components/G
 qt_studio/qml/sheets/WorldsSheet.qml	lib/lull/qt_studio/qml/sheets/WorldsSheet.qml
 qt_studio/qml/sheets/SoundSheet.qml	lib/lull/qt_studio/qml/sheets/SoundSheet.qml
 qt_studio/qml/sheets/LookSheet.qml	lib/lull/qt_studio/qml/sheets/LookSheet.qml
-qt_studio/qml/sheets/FocusSheet.qml	lib/lull/qt_studio/qml/sheets/FocusSheet.qml
+qt_studio/qml/sheets/TimingSheet.qml	lib/lull/qt_studio/qml/sheets/TimingSheet.qml
 qt_studio/qml/sheets/SettingsSheet.qml	lib/lull/qt_studio/qml/sheets/SettingsSheet.qml
 qt_studio/qml/sheets/LabSheet.qml	lib/lull/qt_studio/qml/sheets/LabSheet.qml
 qt_studio/qml/sheets/PaletteSheet.qml	lib/lull/qt_studio/qml/sheets/PaletteSheet.qml

@@ -2,7 +2,7 @@ Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
 Upstream-Name: Lull
 Source: https://github.com/Slavro-1/lull
 
-Files: .github/* .gitignore AGENTS.md CMakeLists.txt CONTRIBUTING.md LICENSE README.md SECURITY.md
+Files: .github/* .gitignore CMakeLists.txt CONTRIBUTING.md LICENSE README.md SECURITY.md
  VERSION REUSE.toml data/* docs/* install.sh installer/* lull lull-config
  lull-idle lull-tray lull_app/* lull_core/* lull_platform/* lull_rhi/* lull_stage/* packaging/* qt_studio/* tests/* uninstall.sh
 Copyright: 2026 Slavro-1

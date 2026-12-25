@@ -3,9 +3,7 @@ import QtQuick.Layouts
 import LullStudio 1.0
 import "../components"
 
-/* Bespoke In-Canvas Warm Optical Liquid Glass Settings Sheet (ZERO stock GNOME/Adwaita look!):
-   Centered 700 px floating glass sheet with gliding 3-tab capsule (Playback · Desktop · Tools),
-   live current-world hero banner, custom champagne switches/selectors, and inline reset confirmation. */
+/* Settings sheet (Scenes, Desktop, Tools). */
 Item {
     id: sheet
 
@@ -30,12 +28,6 @@ Item {
         stiffness: sheet.isOpen ? 320 : 400
         dampingRatio: sheet.isOpen ? 0.90 : 1.00
     }
-
-    readonly property bool idleEnabled: Boolean(studio.desktopState.idle_enabled)
-    readonly property int idleMinutes: Number(studio.desktopState.idle_minutes || 13)
-    readonly property int snoozeMinutes: Number(studio.desktopState.snooze_minutes || 0)
-    readonly property string curSnoozeId: snoozeMinutes < 0 ? "forever"
-        : (snoozeMinutes >= 90 ? "120" : (snoozeMinutes >= 45 ? "60" : (snoozeMinutes > 0 ? "30" : "off")))
 
     anchors.fill: parent
     visible: openSpring.value > 0.01
@@ -150,9 +142,7 @@ Item {
                     width: parent.width
                     spacing: 14
 
-                    /* =========================================================
-                       TAB 1: SCENES, MOTION & APPEARANCE
-                       ========================================================= */
+                    /* Tab 1: Scenes, sync & appearance */
                     Column {
                         width: parent.width
                         spacing: 14
@@ -370,92 +360,6 @@ Item {
                             }
                         }
 
-                        /* Card: World Rotation */
-                        Rectangle {
-                            width: parent.width
-                            implicitHeight: rotCol.implicitHeight + 28
-                            radius: 18
-                            color: Qt.rgba(1.0, 0.98, 0.94, 0.04)
-                            border.width: 1
-                            border.color: Qt.rgba(1.0, 0.97, 0.91, 0.11)
-
-                            Column {
-                                id: rotCol
-                                anchors.fill: parent
-                                anchors.margins: 14
-                                spacing: 12
-
-                                Text {
-                                    text: "SCENE ROTATION"
-                                    color: Qt.rgba(0.965, 0.808, 0.569, 0.82)
-                                    font.pixelSize: 11
-                                    font.weight: Font.Bold
-                                    font.letterSpacing: 1.1
-                                    renderType: Text.NativeRendering
-                                }
-
-                                RowLayout {
-                                    width: parent.width
-                                    spacing: 12
-                                    Column {
-                                        Layout.fillWidth: true
-                                        spacing: 2
-                                        Text { text: "Mood playlist"; color: "#FFFBF2"; font.pixelSize: 14; font.weight: Font.Medium; renderType: Text.NativeRendering }
-                                        Text { text: "Automatically drifts between scenes in this mood"; color: Qt.rgba(0.84, 0.85, 0.88, 0.68); font.pixelSize: 12; renderType: Text.NativeRendering }
-                                    }
-                                    GlassSelect {
-                                        implicitWidth: 215
-                                        options: studio.playlistChoices
-                                        currentValue: String(studio.settings.playlist || "all")
-                                        onSelected: function(v) { studio.updateSettings({ playlist: v, day_arc: v === "day_arc" }) }
-                                    }
-                                }
-
-                                Rectangle { width: parent.width; height: 1; color: Qt.rgba(1.0, 0.97, 0.91, 0.08) }
-
-                                RowLayout {
-                                    width: parent.width
-                                    spacing: 12
-                                    Column {
-                                        Layout.fillWidth: true
-                                        spacing: 2
-                                        Text { text: "Change scene every"; color: "#FFFBF2"; font.pixelSize: 14; font.weight: Font.Medium; renderType: Text.NativeRendering }
-                                        Text { text: "How often Lull gently fades to the next scene"; color: Qt.rgba(0.84, 0.85, 0.88, 0.68); font.pixelSize: 12; renderType: Text.NativeRendering }
-                                    }
-                                    GlassSelect {
-                                        implicitWidth: 215
-                                        options: [
-                                            { id: 0,  label: "Off" },
-                                            { id: 5,  label: "Every 5 minutes" },
-                                            { id: 10, label: "Every 10 minutes" },
-                                            { id: 20, label: "Every 20 minutes" },
-                                            { id: 30, label: "Every 30 minutes" }
-                                        ]
-                                        currentValue: Number(studio.settings.minutes !== undefined ? studio.settings.minutes : 10)
-                                        onSelected: function(v) { studio.setSetting("minutes", Number(v)) }
-                                    }
-                                }
-
-                                Rectangle { width: parent.width; height: 1; color: Qt.rgba(1.0, 0.97, 0.91, 0.08) }
-
-                                RowLayout {
-                                    width: parent.width
-                                    spacing: 12
-                                    Text { text: "Scene order"; color: "#FFFBF2"; font.pixelSize: 14; font.weight: Font.Medium; Layout.fillWidth: true; renderType: Text.NativeRendering }
-                                    GlassSegmentControl {
-                                        implicitWidth: 290
-                                        options: [
-                                            { id: "random",     label: "Shuffle" },
-                                            { id: "sequential", label: "In Order" },
-                                            { id: "day_arc",    label: "Time of Day" }
-                                        ]
-                                        currentValue: String(studio.settings.order || "random")
-                                        onSelected: function(v) { studio.setSetting("order", v) }
-                                    }
-                                }
-                            }
-                        }
-
                         /* Card: Pacing & Comfort */
                         Rectangle {
                             width: parent.width
@@ -576,105 +480,11 @@ Item {
                         }
                     }
 
-                    /* =========================================================
-                       TAB 2: DESKTOP, AUTO-IDLE & BACKGROUND SURFACES
-                       ========================================================= */
+                    /* Tab 2: Desktop & background surfaces */
                     Column {
                         width: parent.width
                         spacing: 14
                         visible: sheet.activeTab === "desktop"
-
-                        Rectangle {
-                            width: parent.width
-                            implicitHeight: idleCol.implicitHeight + 28
-                            radius: 18
-                            color: Qt.rgba(1.0, 0.98, 0.94, 0.04)
-                            border.width: 1
-                            border.color: Qt.rgba(1.0, 0.97, 0.91, 0.11)
-
-                            Column {
-                                id: idleCol
-                                anchors.fill: parent
-                                anchors.margins: 14
-                                spacing: 12
-
-                                Text {
-                                    text: "AUTO-IDLE SCREENSAVER"
-                                    color: Qt.rgba(0.965, 0.808, 0.569, 0.82)
-                                    font.pixelSize: 11
-                                    font.weight: Font.Bold
-                                    font.letterSpacing: 1.1
-                                    renderType: Text.NativeRendering
-                                }
-
-                                RowLayout {
-                                    width: parent.width
-                                    spacing: 12
-                                    Column {
-                                        Layout.fillWidth: true
-                                        spacing: 2
-                                        Text { text: "Enable auto-idle screensaver"; color: "#FFFBF2"; font.pixelSize: 14; font.weight: Font.Medium; renderType: Text.NativeRendering }
-                                        Text { text: "Starts fullscreen Lull when you step away — pauses during videos and games"; color: Qt.rgba(0.84, 0.85, 0.88, 0.68); font.pixelSize: 12; renderType: Text.NativeRendering }
-                                    }
-                                    GlassSwitch {
-                                        checked: sheet.idleEnabled
-                                        onToggled: function(v) { studio.setIdleConfig(v, sheet.idleMinutes) }
-                                    }
-                                }
-
-                                Column {
-                                    width: parent.width
-                                    spacing: 12
-                                    visible: sheet.idleEnabled
-
-                                    Rectangle { width: parent.width; height: 1; color: Qt.rgba(1.0, 0.97, 0.91, 0.08) }
-
-                                    RowLayout {
-                                        width: parent.width
-                                        spacing: 12
-                                        Text { text: "Idle delay"; color: "#FFFBF2"; font.pixelSize: 14; font.weight: Font.Medium; Layout.fillWidth: true; renderType: Text.NativeRendering }
-                                        GlassSelect {
-                                            implicitWidth: 215
-                                            options: [
-                                                { id: 1,  label: "1 minute" },
-                                                { id: 3,  label: "3 minutes" },
-                                                { id: 5,  label: "5 minutes" },
-                                                { id: 10, label: "10 minutes" },
-                                                { id: 15, label: "15 minutes" },
-                                                { id: 30, label: "30 minutes" }
-                                            ]
-                                            currentValue: sheet.idleMinutes
-                                            onSelected: function(v) { studio.setIdleConfig(true, Number(v)) }
-                                        }
-                                    }
-
-                                    Rectangle { width: parent.width; height: 1; color: Qt.rgba(1.0, 0.97, 0.91, 0.08) }
-
-                                    RowLayout {
-                                        width: parent.width
-                                        spacing: 12
-                                        Column {
-                                            Layout.fillWidth: true
-                                            spacing: 2
-                                            Text { text: "Pause auto-idle"; color: "#FFFBF2"; font.pixelSize: 14; font.weight: Font.Medium; renderType: Text.NativeRendering }
-                                            Text { text: "Temporarily stop the screensaver from starting on its own"; color: Qt.rgba(0.84, 0.85, 0.88, 0.68); font.pixelSize: 12; renderType: Text.NativeRendering }
-                                        }
-                                        GlassSelect {
-                                            implicitWidth: 215
-                                            options: [
-                                                { id: "off",     label: "Active (not snoozed)" },
-                                                { id: "30",      label: "Snooze 30 minutes" },
-                                                { id: "60",      label: "Snooze 1 hour" },
-                                                { id: "120",     label: "Snooze 2 hours" },
-                                                { id: "forever", label: "Snooze until resumed" }
-                                            ]
-                                            currentValue: sheet.curSnoozeId
-                                            onSelected: function(v) { studio.applySnooze(String(v)) }
-                                        }
-                                    }
-                                }
-                            }
-                        }
 
                         Rectangle {
                             width: parent.width
@@ -775,9 +585,7 @@ Item {
                         }
                     }
 
-                    /* =========================================================
-                       TAB 3: UPDATES, CREATIVE TOOLS, DIAGNOSTICS & FACTORY RESET
-                       ========================================================= */
+                    /* Tab 3: Updates, exports & help */
                     Column {
                         width: parent.width
                         spacing: 14

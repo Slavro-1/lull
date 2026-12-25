@@ -1,7 +1,7 @@
 import QtQuick
 import LullStudio 1.0
 
-/* Bespoke 46x26 glowing champagne switch with velocity-squishing pearl thumb. */
+/* Toggle switch component. */
 Item {
     id: sw
     property bool checked: false

@@ -1,7 +1,7 @@
 import QtQuick
 import LullStudio 1.0
 
-/* Bespoke glowing champagne fader with expanding pearl thumb & instant click-to-seek. */
+/* Slider component. */
 Item {
     id: slider
 

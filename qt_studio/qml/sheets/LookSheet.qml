@@ -3,12 +3,7 @@ import QtQuick.Layouts
 import LullStudio 1.0
 import "../components"
 
-/* Bespoke Warm Optical Liquid Glass Look & Clocks Sheet:
-   - Anchors steadily on the left edge (matching Sound sheet) so controls
-     never jump out from under the cursor when switching clock mode or placement
-   - Diegetic-aware Timepiece section: honors built-in world clocks cleanly and
-     curates a razor-sharp 6-face fallback grid for abstract & atmospheric worlds
-   - Interactive 5-point Spatial Placement Pad + Atmosphere + Per-World Scene Tuning */
+/* Look & Clocks sheet (clock style, position, tint, per-scene sliders). */
 Item {
     id: sheet
 

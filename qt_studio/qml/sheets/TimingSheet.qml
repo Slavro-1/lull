@@ -3,9 +3,7 @@ import QtQuick.Layouts
 import LullStudio 1.0
 import "../components"
 
-/* Quick Timing & Auto-Idle Popover Sheet:
-   Opens from the clock/timer icon on the right side of the dock.
-   One-click access to Auto-Idle screensaver delay, temporary pause, and scene rotation timing. */
+/* Timing & Auto-Idle popover opened from the clock icon on the dock. */
 Item {
     id: sheet
 
@@ -65,7 +63,6 @@ Item {
         anchors.margins: 18
         spacing: 14
 
-        /* Header */
         RowLayout {
             width: parent.width
             spacing: 8
@@ -96,7 +93,6 @@ Item {
             }
         }
 
-        /* Section 1: Auto-Idle Screensaver */
         Rectangle {
             width: parent.width
             implicitHeight: idleCol.implicitHeight + 24
@@ -182,7 +178,6 @@ Item {
             }
         }
 
-        /* Section 2: Scene Rotation */
         Rectangle {
             width: parent.width
             implicitHeight: rotCol.implicitHeight + 24
@@ -216,6 +211,18 @@ Item {
                         horizontalPadding: 10
                         subtle: true
                         onClicked: studio.rotatePlaylistWorld()
+                    }
+                }
+
+                RowLayout {
+                    width: parent.width
+                    spacing: 10
+                    Text { text: "Mood playlist"; color: "#FFFBF2"; font.pixelSize: 13; font.weight: Font.Medium; Layout.fillWidth: true; renderType: Text.NativeRendering }
+                    GlassSelect {
+                        implicitWidth: 168
+                        options: studio.playlistChoices
+                        currentValue: String(studio.settings.playlist || "all")
+                        onSelected: function(v) { studio.updateSettings({ playlist: v, day_arc: v === "day_arc" }) }
                     }
                 }
 
