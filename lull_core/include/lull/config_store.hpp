@@ -74,6 +74,7 @@ class ConfigStore {
 public:
     static std::string defaultConfigDir();
     static std::string defaultCacheDir();
+    static std::string defaultUserWorldsDir();
     static std::string studioConfigPath(const std::string &configDirOverride = {});
     static std::string worldParamsPath(const std::string &configDirOverride = {});
 

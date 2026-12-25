@@ -216,6 +216,11 @@ public:
     Q_INVOKABLE void dismissWelcome();
 
     Q_INVOKABLE void selectWorld(const QString &wid, bool closeDrawer = false);
+    Q_INVOKABLE QVariantMap createCustomWorld(const QString &name,
+                                              const QString &sourceUrlOrPath,
+                                              const QString &atmosphere,
+                                              const QString &soundPreset);
+    Q_INVOKABLE bool deleteCustomWorld(const QString &worldId);
     Q_INVOKABLE void stepWorld(int delta);
     Q_INVOKABLE void rotatePlaylistWorld();
     Q_INVOKABLE void toggleFavorite(const QString &wid);

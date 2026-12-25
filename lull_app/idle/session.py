@@ -42,8 +42,12 @@ def resolve_session():
     # A user-manager process often has no "self". Never take the first seat
     # or the display manager's greeter in an ambiguous multi-session login.
     ids = output('loginctl', 'show-user', str(os.getuid()), '-p', 'Sessions', '--value')
-    candidates = [sid for sid in (ids or '').split() if matches(properties(sid))]
-    return candidates[0] if len(candidates) == 1 else None
+    candidates = [(sid, properties(sid)) for sid in (ids or '').split()]
+    matched = [(sid, p) for sid, p in candidates if matches(p)]
+    if len(matched) == 1:
+        return matched[0][0]
+    active = [sid for sid, p in matched if p.get('Active') == 'yes' and p.get('State') == 'active']
+    return active[0] if len(active) == 1 else None
 
 
 def recover_login_display():
@@ -113,11 +117,21 @@ def kde_inhibition_detail(interface, path):
 
 def active_audio_stream():
     """Return True if an external app is actively playing unmuted, uncorked audio via PipeWire/Pulse."""
+    sinks = output('pactl', 'list', 'sinks', 'short')
+    if sinks is not None and 'RUNNING' not in sinks:
+        return False
     raw = output('pactl', 'list', 'sink-inputs')
     if not raw:
         return False
     for block in raw.split('Sink Input #')[1:]:
-        if 'lull-soundscape' in block or 'application.name = "lull-stage"' in block:
+        lower = block.lower()
+        if any(tok in lower for tok in (
+            'lull-soundscape',
+            'application.name = "lull-stage"',
+            'application.name = "lull-studio"',
+            'application.process.binary = "lull-stage"',
+            'application.process.binary = "lull-studio"',
+        )):
             continue
         if 'Corked: yes' in block or 'Mute: yes' in block:
             continue

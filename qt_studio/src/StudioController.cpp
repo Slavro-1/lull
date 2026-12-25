@@ -7,6 +7,7 @@
 
 #include <QClipboard>
 #include <QCoreApplication>
+#include <QCryptographicHash>
 #include <QCursor>
 #include <QDateTime>
 #include <QDesktopServices>
@@ -14,6 +15,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QGuiApplication>
+#include <QImage>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QLocalSocket>
@@ -21,6 +23,7 @@
 #include <QNetworkRequest>
 #include <QProcess>
 #include <QRandomGenerator>
+#include <QRegularExpression>
 #include <QSet>
 #include <QStandardPaths>
 #include <QSysInfo>
@@ -86,6 +89,47 @@ bool pingLocalSocket(const QString &sockName) {
     const bool ok = sock.waitForReadyRead(220) && sock.readAll().contains("\"ok\":true");
     sock.disconnectFromServer();
     return ok;
+}
+
+QString resolveLullIdleBinary(const QString &repoRoot) {
+    const QString inPath = QStandardPaths::findExecutable(QStringLiteral("lull-idle"));
+    if (!inPath.isEmpty()) return inPath;
+    const QString localBin = QDir::homePath() + QStringLiteral("/.local/bin/lull-idle");
+    if (QFileInfo::exists(localBin)) return localBin;
+    const QString inRepo = QDir(repoRoot).filePath(QStringLiteral("lull-idle"));
+    if (QFileInfo::exists(inRepo)) return inRepo;
+    return {};
+}
+
+int readIdleSnoozeMinutes() {
+#if defined(Q_OS_LINUX)
+    const QString kind = qEnvironmentVariableIsSet("XDG_SESSION_TYPE")
+        ? qEnvironmentVariable("XDG_SESSION_TYPE")
+        : (qEnvironmentVariableIsSet("WAYLAND_DISPLAY") ? QStringLiteral("wayland")
+           : (qEnvironmentVariableIsSet("DISPLAY") ? QStringLiteral("x11") : QStringLiteral("unknown")));
+    const QString display = (kind == QStringLiteral("wayland"))
+        ? qEnvironmentVariable("WAYLAND_DISPLAY")
+        : qEnvironmentVariable("DISPLAY");
+    const QByteArray key = (kind + QLatin1Char('/') + display).toUtf8();
+    const QString hash = QString::fromLatin1(
+        QCryptographicHash::hash(key, QCryptographicHash::Sha256).toHex().left(12));
+    const QString runtimeDir = qEnvironmentVariableIsSet("XDG_RUNTIME_DIR")
+        ? qEnvironmentVariable("XDG_RUNTIME_DIR")
+        : QStringLiteral("/tmp");
+    const QString pausePath = QDir(runtimeDir).filePath(QStringLiteral("lull-idle-%1/paused_until").arg(hash));
+    QFile pf(pausePath);
+    if (!pf.open(QIODevice::ReadOnly)) return 0;
+    const QString raw = QString::fromUtf8(pf.readAll()).trimmed();
+    if (raw == QStringLiteral("forever") || raw == QStringLiteral("indefinite")) return -1;
+    bool ok = false;
+    const double untilEpoch = raw.toDouble(&ok);
+    if (!ok) return 0;
+    const double remSec = untilEpoch - static_cast<double>(QDateTime::currentSecsSinceEpoch());
+    if (remSec <= 0.0) return 0;
+    return std::max(1, static_cast<int>(std::ceil(remSec / 60.0)));
+#else
+    return 0;
+#endif
 }
 
 } // namespace
@@ -577,7 +621,7 @@ QVariantMap StudioController::probeDesktopStateNative() const {
     return QVariantMap{
         {QStringLiteral("idle_enabled"), idleEnabled},
         {QStringLiteral("idle_minutes"), idleMinutes},
-        {QStringLiteral("snooze_minutes"), 0},
+        {QStringLiteral("snooze_minutes"), readIdleSnoozeMinutes()},
         {QStringLiteral("wallpaper_supported"), wpSupported},
         {QStringLiteral("wallpaper_status"), wpStatus},
         {QStringLiteral("wallpaper_active"), wpActive},
@@ -908,6 +952,331 @@ void StudioController::selectWorld(const QString &wid, bool closeDrawer) {
     }
 }
 
+QVariantMap StudioController::createCustomWorld(const QString &name,
+                                                const QString &sourceUrlOrPath,
+                                                const QString &atmosphere,
+                                                const QString &soundPreset) {
+    auto fail = [this](const QString &msg) -> QVariantMap {
+        showToast(msg, 3400);
+        return {{QStringLiteral("ok"), false}, {QStringLiteral("error"), msg}};
+    };
+
+    QString srcPath = sourceUrlOrPath.trimmed();
+    if (srcPath.startsWith(QStringLiteral("file://"))) {
+        srcPath = QUrl(srcPath).toLocalFile();
+    }
+    QFileInfo srcInfo(srcPath);
+    if (!srcInfo.exists() || !srcInfo.isFile()) {
+        return fail(QStringLiteral("Please choose a photo or video file first."));
+    }
+
+    QString displayName = name.trimmed();
+    if (displayName.isEmpty()) displayName = srcInfo.completeBaseName();
+    if (displayName.isEmpty()) displayName = QStringLiteral("Custom Scene");
+    if (displayName.size() > 48) displayName = displayName.left(48).trimmed();
+
+    QString slug = displayName.toLower();
+    slug.replace(QRegularExpression(QStringLiteral("[^a-z0-9]+")), QStringLiteral("_"));
+    slug.remove(QRegularExpression(QStringLiteral("^_+|_+$")));
+    if (slug.isEmpty()) slug = QStringLiteral("custom_world");
+    slug = QStringLiteral("custom_") + slug;
+
+    const QString userRoot = QString::fromStdString(lull::ConfigStore::defaultUserWorldsDir());
+    QDir rootDir(userRoot);
+    if (!rootDir.mkpath(QStringLiteral("."))) {
+        return fail(QStringLiteral("Could not create custom worlds folder."));
+    }
+
+    // Ensure unique slug
+    QString finalSlug = slug;
+    int suffix = 2;
+    while (QFileInfo::exists(rootDir.filePath(finalSlug))) {
+        finalSlug = QStringLiteral("%1_%2").arg(slug).arg(suffix++);
+    }
+
+    const QString worldDirPath = rootDir.filePath(finalSlug);
+    if (!QDir().mkpath(worldDirPath)) {
+        return fail(QStringLiteral("Could not create world directory."));
+    }
+
+    const QString ext = srcInfo.suffix().toLower();
+    const bool isVideo = (ext == QStringLiteral("mp4") || ext == QStringLiteral("webm") ||
+                          ext == QStringLiteral("mkv") || ext == QStringLiteral("mov") ||
+                          ext == QStringLiteral("gif") || ext == QStringLiteral("m4v"));
+
+    const QString platePath = QDir(worldDirPath).filePath(QStringLiteral("plate_bg.png"));
+    const QString thumbPath = QDir(worldDirPath).filePath(QStringLiteral("thumb.png"));
+
+    if (isVideo) {
+        const QString ffmpeg = QStandardPaths::findExecutable(QStringLiteral("ffmpeg"));
+        if (ffmpeg.isEmpty()) {
+            QDir(worldDirPath).removeRecursively();
+            return fail(QStringLiteral("Install ffmpeg to import video clips, or pick a photo instead."));
+        }
+        // Extract a crisp 4x4 (16-frame) animated loop atlas (960x540 per tile -> 3840x2160)
+        QProcess ff;
+        ff.start(ffmpeg, {
+            QStringLiteral("-y"),
+            QStringLiteral("-i"), srcPath,
+            QStringLiteral("-vf"),
+            QStringLiteral("fps=4,scale=960:540:force_original_aspect_ratio=increase,crop=960:540,tile=4x4"),
+            QStringLiteral("-frames:v"), QStringLiteral("1"),
+            platePath
+        });
+        if (!ff.waitForFinished(25000) || ff.exitCode() != 0 || !QFileInfo::exists(platePath)) {
+            QDir(worldDirPath).removeRecursively();
+            return fail(QStringLiteral("Could not import that video clip (try a shorter MP4/WebM)."));
+        }
+        QProcess ffThumb;
+        ffThumb.start(ffmpeg, {
+            QStringLiteral("-y"),
+            QStringLiteral("-i"), srcPath,
+            QStringLiteral("-vf"),
+            QStringLiteral("scale=512:288:force_original_aspect_ratio=increase,crop=512:288"),
+            QStringLiteral("-frames:v"), QStringLiteral("1"),
+            thumbPath
+        });
+        ffThumb.waitForFinished(10000);
+    } else {
+        QImage img(srcPath);
+        if (img.isNull()) {
+            QDir(worldDirPath).removeRecursively();
+            return fail(QStringLiteral("Could not read that image file."));
+        }
+        // Crisp 16:9 cover crop up to 1920x1080 (never blurs smaller images)
+        const int targetW = std::min(1920, std::max(img.width(), 1280));
+        const int targetH = (targetW * 9) / 16;
+        QImage scaled = img.scaled(targetW, targetH, Qt::KeepAspectRatioByExpanding, Qt::SmoothTransformation);
+        const int cx = std::max(0, (scaled.width() - targetW) / 2);
+        const int cy = std::max(0, (scaled.height() - targetH) / 2);
+        QImage plate = scaled.copy(cx, cy, std::min(targetW, scaled.width()), std::min(targetH, scaled.height()));
+        if (!plate.save(platePath, "PNG")) {
+            QDir(worldDirPath).removeRecursively();
+            return fail(QStringLiteral("Failed to save custom world image."));
+        }
+        QImage thumb = plate.scaled(512, 288, Qt::KeepAspectRatioByExpanding, Qt::SmoothTransformation);
+        thumb.save(thumbPath, "PNG");
+    }
+
+    int atmoMode = 1; // rain
+    QString atmoLabel = QStringLiteral("Rain on glass");
+    if (atmosphere == QStringLiteral("clean")) { atmoMode = 0; atmoLabel = QStringLiteral("Calm breathing"); }
+    else if (atmosphere == QStringLiteral("rain")) { atmoMode = 1; atmoLabel = QStringLiteral("Rain on glass"); }
+    else if (atmosphere == QStringLiteral("snow")) { atmoMode = 2; atmoLabel = QStringLiteral("Drifting snow"); }
+    else if (atmosphere == QStringLiteral("fireflies")) { atmoMode = 3; atmoLabel = QStringLiteral("Warm fireflies"); }
+    else if (atmosphere == QStringLiteral("sunbeams")) { atmoMode = 4; atmoLabel = QStringLiteral("Golden sunbeams"); }
+    else if (atmosphere == QStringLiteral("stars")) { atmoMode = 5; atmoLabel = QStringLiteral("Starry shimmer"); }
+
+    const QString sound = soundPreset.trimmed().isEmpty() ? QStringLiteral("window_rain") : soundPreset.trimmed();
+    QString safeName = displayName;
+    safeName.replace(QLatin1Char('"'), QLatin1Char('\''));
+
+    const QString subtitle = isVideo
+        ? QStringLiteral("Living video · %1").arg(atmoLabel)
+        : QStringLiteral("Living photo · %1").arg(atmoLabel);
+
+    const QString tomlText = QStringLiteral(
+        "name = \"%1\"\n"
+        "subtitle = \"%2\"\n"
+        "category = \"Custom\"\n"
+        "tags = \"custom,living,photo,video,%3\"\n"
+        "sound = \"%4\"\n"
+        "main_shader = \"main.frag\"\n"
+        "clock_zone = \"top_left\"\n"
+        "exposure = 1.02\n"
+        "bloom_threshold = 0.82\n"
+        "bloom_intensity = 0.24\n"
+        "vignette = 0.14\n"
+        "grain = 0.004\n"
+        "render_scale = 1.0\n"
+        "solar_reactive = true\n\n"
+        "[plates]\n"
+        "albedo = \"plate_bg.png\"\n\n"
+        "[[param]]\n"
+        "name = \"intensity\"\n"
+        "label = \"Atmosphere\"\n"
+        "min = 0.0\n"
+        "max = 1.0\n"
+        "default = 0.65\n\n"
+        "[[param]]\n"
+        "name = \"motion\"\n"
+        "label = \"Motion\"\n"
+        "min = 0.0\n"
+        "max = 1.0\n"
+        "default = 0.50\n\n"
+        "[[param]]\n"
+        "name = \"warmth\"\n"
+        "label = \"Warmth\"\n"
+        "min = 0.0\n"
+        "max = 1.0\n"
+        "default = 0.50\n\n"
+        "[[param]]\n"
+        "name = \"night_tint\"\n"
+        "label = \"Day/Night Sync\"\n"
+        "min = 0.0\n"
+        "max = 1.0\n"
+        "default = 0.45\n"
+    ).arg(safeName, subtitle, atmosphere, sound);
+
+    const QString fragText = QStringLiteral(
+        "#version 460 core\n"
+        "const int ATMO_MODE = %1;\n"
+        "const int IS_VIDEO = %2;\n\n"
+        "vec3 sampleBase(vec2 uv, float t, float motion) {\n"
+        "    if (IS_VIDEO == 1) {\n"
+        "        float speed = mix(2.2, 6.5, motion);\n"
+        "        float f = mod(t * speed, 16.0);\n"
+        "        int i0 = int(floor(f));\n"
+        "        int i1 = (i0 + 1) % 16;\n"
+        "        float blend = smoothstep(0.0, 1.0, fract(f));\n"
+        "        vec2 c0 = vec2(float(i0 % 4), float(i0 / 4));\n"
+        "        vec2 c1 = vec2(float(i1 % 4), float(i1 / 4));\n"
+        "        vec2 padUv = clamp(uv, 0.008, 0.992);\n"
+        "        vec3 a = texture(u_PlateAlbedo, (c0 + padUv) * 0.25).rgb;\n"
+        "        vec3 b = texture(u_PlateAlbedo, (c1 + padUv) * 0.25).rgb;\n"
+        "        return mix(a, b, blend);\n"
+        "    }\n"
+        "    return texture(u_PlateAlbedo, clamp(uv, 0.002, 0.998)).rgb;\n"
+        "}\n\n"
+        "void main() {\n"
+        "    float intensity = clamp(u_Param0.x, 0.0, 1.0);\n"
+        "    float motion = clamp(u_Param0.y, 0.0, 1.0);\n"
+        "    float warmth = clamp(u_Param0.z, 0.0, 1.0);\n"
+        "    float daySync = clamp(u_Param0.w, 0.0, 1.0);\n"
+        "    float t = u_Time;\n"
+        "    vec2 uv = vec2(v_UV.x, 1.0 - v_UV.y);\n"
+        "    float aspect = u_Resolution.x / max(u_Resolution.y, 1.0);\n\n"
+        "    // Gentle breathing zoom + smooth parallax drift\n"
+        "    float breath = 1.0 + (0.018 * motion) * sin(t * 0.22);\n"
+        "    vec2 drift = vec2(sin(t * 0.13), cos(t * 0.11)) * (0.006 * motion);\n"
+        "    vec2 baseUv = (uv - 0.5) / breath + 0.5 + drift + u_Parallax * 0.014;\n\n"
+        "    vec2 refractOff = vec2(0.0);\n"
+        "    float rainGloss = 0.0;\n"
+        "    if (ATMO_MODE == 1 && intensity > 0.01) {\n"
+        "        for (int layer = 0; layer < 2; ++layer) {\n"
+        "            float sc = layer == 0 ? 18.0 : 32.0;\n"
+        "            vec2 st = vec2(uv.x * aspect * sc, uv.y * sc);\n"
+        "            float colId = floor(st.x);\n"
+        "            vec2 rnd = fun_hash22(vec2(colId, float(layer) * 19.7));\n"
+        "            float dropT = t * (0.45 + rnd.x * 0.55) * (0.5 + motion) + rnd.y * 12.0;\n"
+        "            vec2 cell = vec2(fract(st.x) - 0.5, fract(st.y - dropT) - 0.5);\n"
+        "            float wobble = sin(st.y * 1.4 + rnd.x * 6.28) * 0.12;\n"
+        "            cell.x += wobble;\n"
+        "            float d = length(vec2(cell.x * 1.6, cell.y * 0.85));\n"
+        "            float drop = smoothstep(0.26, 0.05, d);\n"
+        "            float trail = smoothstep(0.10, 0.0, abs(cell.x)) * smoothstep(-0.5, 0.2, cell.y) * smoothstep(0.5, 0.1, cell.y) * 0.35;\n"
+        "            refractOff += cell * (drop * 0.018 + trail * 0.006) * intensity;\n"
+        "            rainGloss += (drop * 0.16 + trail * 0.05) * intensity;\n"
+        "        }\n"
+        "    }\n\n"
+        "    vec3 col = sampleBase(baseUv + refractOff, t, motion);\n"
+        "    col += vec3(0.75, 0.85, 0.96) * rainGloss;\n\n"
+        "    if (ATMO_MODE == 2 && intensity > 0.01) {\n"
+        "        float snowAcc = 0.0;\n"
+        "        for (int i = 0; i < 3; ++i) {\n"
+        "            float sc = 12.0 + float(i) * 9.0;\n"
+        "            vec2 st = vec2(uv.x * aspect * sc, uv.y * sc);\n"
+        "            st.x += sin(t * (0.4 + 0.15 * float(i)) + st.y * 0.35) * 0.4;\n"
+        "            st.y -= t * (0.65 + 0.35 * float(i)) * (0.5 + motion);\n"
+        "            vec2 id = floor(st);\n"
+        "            vec2 f = fract(st) - 0.5;\n"
+        "            vec2 r = fun_hash22(id + float(i) * 31.3) - 0.5;\n"
+        "            float d = length(f - r * 0.65);\n"
+        "            snowAcc += smoothstep(0.14 - float(i) * 0.025, 0.02, d) * (0.65 - float(i) * 0.15);\n"
+        "        }\n"
+        "        col += vec3(0.88, 0.93, 1.0) * snowAcc * intensity * 0.65;\n"
+        "    } else if (ATMO_MODE == 3 && intensity > 0.01) {\n"
+        "        vec3 glow = vec3(0.0);\n"
+        "        for (int i = 0; i < 2; ++i) {\n"
+        "            float sc = 8.0 + float(i) * 6.0;\n"
+        "            vec2 st = vec2(uv.x * aspect * sc, uv.y * sc);\n"
+        "            vec2 id = floor(st);\n"
+        "            vec2 f = fract(st) - 0.5;\n"
+        "            vec2 r = fun_hash22(id + float(i) * 17.1);\n"
+        "            vec2 pos = (r - 0.5) * 0.55 + 0.18 * vec2(sin(t * 0.6 + r.x * 6.28), cos(t * 0.5 + r.y * 6.28));\n"
+        "            float pulse = 0.45 + 0.55 * sin(t * (1.2 + r.x * 1.4) + r.y * 6.28);\n"
+        "            float d = length(f - pos);\n"
+        "            float orb = exp(-d * d * 42.0) * pulse;\n"
+        "            glow += vec3(1.0, 0.78, 0.36) * orb;\n"
+        "        }\n"
+        "        col += glow * intensity * 0.75;\n"
+        "    } else if (ATMO_MODE == 4 && intensity > 0.01) {\n"
+        "        float diag = uv.x * 0.75 + uv.y * 0.55;\n"
+        "        float rays = 0.5 + 0.5 * sin(diag * 14.0 - t * (0.25 + 0.3 * motion));\n"
+        "        rays = pow(rays, 3.0) * smoothstep(1.0, 0.05, uv.y) * smoothstep(1.0, 0.05, uv.x);\n"
+        "        float mist = fun_noise2(uv * 3.5 + vec2(t * 0.05, -t * 0.03));\n"
+        "        col += vec3(1.0, 0.86, 0.62) * (rays * 0.24 + mist * 0.06) * intensity;\n"
+        "    } else if (ATMO_MODE == 5 && intensity > 0.01) {\n"
+        "        vec2 st = vec2(uv.x * aspect * 42.0, uv.y * 42.0);\n"
+        "        vec2 id = floor(st);\n"
+        "        vec2 f = fract(st) - 0.5;\n"
+        "        vec2 r = fun_hash22(id);\n"
+        "        float present = step(0.84, r.x);\n"
+        "        float tw = 0.4 + 0.6 * sin(t * (1.5 + r.y * 3.0) + r.x * 12.0);\n"
+        "        float star = smoothstep(0.14, 0.01, length(f - (r - 0.5) * 0.5)) * present * tw;\n"
+        "        col += vec3(0.85, 0.90, 1.0) * star * intensity * 0.85;\n"
+        "    }\n\n"
+        "    // Living warmth & day/night sync\n"
+        "    vec3 warmMul = mix(vec3(0.92, 0.96, 1.06), vec3(1.08, 0.98, 0.88), warmth);\n"
+        "    col *= warmMul;\n"
+        "    vec3 nightMul = mix(vec3(1.0), vec3(0.68, 0.76, 0.95), u_NightDepth * daySync * 0.65);\n"
+        "    col *= nightMul;\n\n"
+        "    FragColor = vec4(col, 1.0);\n"
+        "}\n"
+    ).arg(atmoMode).arg(isVideo ? 1 : 0);
+
+    const QString tomlPath = QDir(worldDirPath).filePath(QStringLiteral("world.toml"));
+    const QString fragPath = QDir(worldDirPath).filePath(QStringLiteral("main.frag"));
+    if (!lull::ConfigStore::atomicWriteFile(tomlPath.toStdString(), tomlText.toStdString()) ||
+        !lull::ConfigStore::atomicWriteFile(fragPath.toStdString(), fragText.toStdString())) {
+        QDir(worldDirPath).removeRecursively();
+        return fail(QStringLiteral("Failed to write custom world files."));
+    }
+
+    m_activeWorldId = finalSlug;
+    m_settings.insert(QStringLiteral("world"), finalSlug);
+    m_pendingSettingsSave.insert(QStringLiteral("world"), finalSlug);
+    m_saveDebounceTimer.start();
+    if (m_canvas) {
+        m_canvas->queueReloadCatalog(finalSlug);
+    }
+    emit settingsChanged();
+    emit activeWorldChanged();
+    showToast(QStringLiteral("Created custom world \"%1\"").arg(displayName), 3000);
+    return {{QStringLiteral("ok"), true}, {QStringLiteral("id"), finalSlug}, {QStringLiteral("name"), displayName}};
+}
+
+bool StudioController::deleteCustomWorld(const QString &worldId) {
+    if (worldId.isEmpty() || !worldId.startsWith(QStringLiteral("custom_"))) {
+        showToast(QStringLiteral("Only custom worlds can be deleted."), 2400);
+        return false;
+    }
+    const QString userRoot = QString::fromStdString(lull::ConfigStore::defaultUserWorldsDir());
+    const QString targetPath = QDir(userRoot).filePath(worldId);
+    QFileInfo fi(targetPath);
+    if (!fi.exists() || !fi.isDir()) return false;
+    if (!QDir(targetPath).removeRecursively()) {
+        showToast(QStringLiteral("Could not delete custom world."), 2600);
+        return false;
+    }
+
+    QString nextWorld;
+    if (m_activeWorldId == worldId) {
+        nextWorld = QStringLiteral("rainroom");
+        m_activeWorldId = nextWorld;
+        m_settings.insert(QStringLiteral("world"), nextWorld);
+        m_pendingSettingsSave.insert(QStringLiteral("world"), nextWorld);
+        m_saveDebounceTimer.start();
+    }
+    if (m_canvas) {
+        m_canvas->queueReloadCatalog(nextWorld);
+    }
+    emit settingsChanged();
+    emit activeWorldChanged();
+    showToast(QStringLiteral("Deleted custom world"), 2200);
+    return true;
+}
+
 void StudioController::stepWorld(int delta) {
     const QStringList worlds = supportedWorldIds();
     if (worlds.isEmpty()) return;
@@ -1173,27 +1542,48 @@ void StudioController::refreshDesktopState() {
 }
 
 void StudioController::setIdleConfig(bool enabled, int minutes) {
+    const int clampedMinutes = std::clamp(minutes, 1, 240);
     m_desktop.insert(QStringLiteral("idle_enabled"), enabled);
-    m_desktop.insert(QStringLiteral("idle_minutes"), minutes);
+    m_desktop.insert(QStringLiteral("idle_minutes"), clampedMinutes);
     emit desktopStateChanged();
+
     const QString cfgPath = QDir(QString::fromStdString(lull::ConfigStore::defaultConfigDir()))
                                 .filePath(QStringLiteral("settings.toml"));
-    const QString content = QStringLiteral("idle_enabled = %1\nidle_minutes = %2\n")
-                                .arg(enabled ? QStringLiteral("true") : QStringLiteral("false"))
-                                .arg(std::clamp(minutes, 1, 240));
-    lull::ConfigStore::atomicWriteFile(cfgPath.toStdString(), content.toStdString());
+    lull::toml::Table tbl;
+    auto parsed = lull::toml::parseFile(cfgPath.toStdString());
+    if (parsed.ok) tbl = std::move(parsed.root);
+    tbl["idle_enabled"] = lull::toml::Value{enabled};
+    tbl["idle_minutes"] = lull::toml::Value{static_cast<int64_t>(clampedMinutes)};
 
-    const QString lullIdle = QDir(m_repoRoot).filePath(QStringLiteral("lull-idle"));
-    if (QFileInfo::exists(lullIdle)) {
+    QString out;
+    for (const auto &[k, v] : tbl) {
+        const QString qk = QString::fromStdString(k);
+        if (v.isBool()) {
+            out += QStringLiteral("%1 = %2\n").arg(qk, v.asBool() ? QStringLiteral("true") : QStringLiteral("false"));
+        } else if (v.isInt()) {
+            out += QStringLiteral("%1 = %2\n").arg(qk).arg(static_cast<qlonglong>(v.asInt()));
+        } else if (v.isDouble()) {
+            out += QStringLiteral("%1 = %2\n").arg(qk).arg(v.asDouble());
+        } else if (v.isString()) {
+            QString s = QString::fromStdString(v.asString());
+            s.replace(QLatin1Char('\\'), QStringLiteral("\\\\"));
+            s.replace(QLatin1Char('"'), QStringLiteral("\\\""));
+            out += QStringLiteral("%1 = \"%2\"\n").arg(qk, s);
+        }
+    }
+    lull::ConfigStore::atomicWriteFile(cfgPath.toStdString(), out.toStdString());
+
+    const QString lullIdle = resolveLullIdleBinary(m_repoRoot);
+    if (!lullIdle.isEmpty()) {
         QProcess::startDetached(lullIdle, {enabled ? QStringLiteral("--start") : QStringLiteral("--stop")});
     }
 }
 
 void StudioController::applySnooze(const QString &mode) {
-    const QString lullIdle = QDir(m_repoRoot).filePath(QStringLiteral("lull-idle"));
-    if (QFileInfo::exists(lullIdle)) {
+    const QString lullIdle = resolveLullIdleBinary(m_repoRoot);
+    if (!lullIdle.isEmpty()) {
         if (mode == QStringLiteral("off")) QProcess::startDetached(lullIdle, {QStringLiteral("--resume")});
-        else if (mode == QStringLiteral("forever")) QProcess::startDetached(lullIdle, {QStringLiteral("--pause")});
+        else if (mode == QStringLiteral("forever")) QProcess::startDetached(lullIdle, {QStringLiteral("--pause"), QStringLiteral("forever")});
         else QProcess::startDetached(lullIdle, {QStringLiteral("--pause"), mode});
     }
     if (mode == QStringLiteral("off")) showToast(QStringLiteral("Auto-idle resumed"), 2200);

@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
+import QtQuick.Dialogs
 import LullStudio 1.0
 import "../components"
 
@@ -20,7 +21,32 @@ Item {
     property string activeMood: "all"
     property string searchQuery: ""
     property bool expandedHeight: false
+    property bool creatorOpen: false
+    property string creatorName: ""
+    property string creatorSourcePath: ""
+    property string creatorAtmosphere: "rain"
+    property string creatorSound: "window_rain"
     property var displayWorlds: []
+
+    FileDialog {
+        id: mediaPicker
+        title: "Choose a Photo or Video for Your Custom World"
+        nameFilters: [
+            "Photos & Videos (*.png *.jpg *.jpeg *.webp *.bmp *.mp4 *.webm *.mkv *.mov *.gif)",
+            "Photos (*.png *.jpg *.jpeg *.webp *.bmp)",
+            "Videos (*.mp4 *.webm *.mkv *.mov *.gif)"
+        ]
+        onAccepted: {
+            sheet.creatorSourcePath = selectedFile.toString()
+            if (sheet.creatorName.trim().length === 0) {
+                var p = selectedFile.toString()
+                var base = p.substring(p.lastIndexOf("/") + 1)
+                var dot = base.lastIndexOf(".")
+                if (dot > 0) base = base.substring(0, dot)
+                sheet.creatorName = decodeURIComponent(base).replace(/[_-]+/g, " ")
+            }
+        }
+    }
 
     function refreshWorlds() {
         displayWorlds = studio.filteredWorlds(activeMood, searchQuery)
@@ -42,6 +68,7 @@ Item {
         if (isOpen) refreshWorlds()
         else {
             expandedHeight = false
+            creatorOpen = false
             searchInput.focus = false
         }
     }
@@ -237,10 +264,18 @@ Item {
             }
 
             GlassButton {
+                text: sheet.creatorOpen ? "Back to Worlds" : "+ Create"
+                compact: true
+                accent: !sheet.creatorOpen
+                subtle: sheet.creatorOpen
+                onClicked: sheet.creatorOpen = !sheet.creatorOpen
+            }
+
+            GlassButton {
                 text: sheet.expandedHeight ? "Compact" : "Expand"
                 compact: true
                 subtle: true
-                visible: sheet.width >= 820
+                visible: sheet.width >= 820 && !sheet.creatorOpen
                 onClicked: sheet.expandedHeight = !sheet.expandedHeight
             }
 
@@ -257,13 +292,233 @@ Item {
             Layout.fillWidth: true
             Layout.fillHeight: true
 
+            /* Non-Coder Living Photo & Video World Creator */
+            Flickable {
+                id: creatorPane
+                anchors.fill: parent
+                visible: sheet.creatorOpen
+                contentWidth: width
+                contentHeight: creatorCol.implicitHeight + 16
+                clip: true
+
+                ColumnLayout {
+                    id: creatorCol
+                    width: Math.min(parent.width, 860)
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    spacing: 14
+
+                    Text {
+                        text: "Living Photo & Video Studio"
+                        color: "#FFFBF2"
+                        font.pixelSize: 20
+                        font.weight: Font.DemiBold
+                        renderType: Text.NativeRendering
+                    }
+                    Text {
+                        Layout.fillWidth: true
+                        wrapMode: Text.WordWrap
+                        text: "Turn any favorite photo or short video clip into a living Lull world with real-time weather, gentle breathing motion, day/night lighting, and matching ambient sound — no coding needed."
+                        color: Qt.rgba(0.86, 0.87, 0.91, 0.85)
+                        font.pixelSize: 13
+                        renderType: Text.NativeRendering
+                    }
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 14
+
+                        /* Preview Tile */
+                        Rectangle {
+                            Layout.preferredWidth: 240
+                            Layout.preferredHeight: 136
+                            radius: 14
+                            color: Qt.rgba(1.0, 0.98, 0.94, 0.06)
+                            border.width: 1
+                            border.color: Qt.rgba(1.0, 0.97, 0.91, 0.18)
+                            clip: true
+
+                            Image {
+                                anchors.fill: parent
+                                source: sheet.creatorSourcePath
+                                fillMode: Image.PreserveAspectCrop
+                                visible: sheet.creatorSourcePath.length > 0 && !/\.(mp4|webm|mkv|mov|m4v)$/i.test(sheet.creatorSourcePath)
+                            }
+                            Column {
+                                anchors.centerIn: parent
+                                spacing: 4
+                                visible: sheet.creatorSourcePath.length === 0 || /\.(mp4|webm|mkv|mov|m4v)$/i.test(sheet.creatorSourcePath)
+                                Text {
+                                    anchors.horizontalCenter: parent.horizontalCenter
+                                    text: sheet.creatorSourcePath.length > 0 ? "Video Selected" : "No Media Chosen"
+                                    color: "#FFFBF2"
+                                    font.pixelSize: 13
+                                    font.weight: Font.DemiBold
+                                    renderType: Text.NativeRendering
+                                }
+                                Text {
+                                    anchors.horizontalCenter: parent.horizontalCenter
+                                    text: sheet.creatorSourcePath.length > 0 ? "4×4 loop atlas ready" : "Pick a photo or video"
+                                    color: Qt.rgba(0.84, 0.85, 0.88, 0.72)
+                                    font.pixelSize: 11
+                                    renderType: Text.NativeRendering
+                                }
+                            }
+                        }
+
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 10
+
+                            GlassButton {
+                                text: sheet.creatorSourcePath.length > 0 ? "Change Photo or Video…" : "Choose Photo or Video…"
+                                accent: sheet.creatorSourcePath.length === 0
+                                onClicked: mediaPicker.open()
+                            }
+
+                            Text {
+                                text: "World Name"
+                                color: Qt.rgba(0.96, 0.94, 0.90, 0.85)
+                                font.pixelSize: 12
+                                font.weight: Font.Medium
+                                renderType: Text.NativeRendering
+                            }
+
+                            Rectangle {
+                                Layout.fillWidth: true
+                                implicitHeight: 38
+                                radius: 12
+                                color: Qt.rgba(1.0, 0.98, 0.94, 0.08)
+                                border.width: 1
+                                border.color: nameField.activeFocus
+                                    ? Qt.rgba(0.965, 0.808, 0.569, 0.60)
+                                    : Qt.rgba(1.0, 0.97, 0.91, 0.18)
+
+                                TextInput {
+                                    id: nameField
+                                    anchors.fill: parent
+                                    anchors.leftMargin: 12
+                                    anchors.rightMargin: 12
+                                    verticalAlignment: TextInput.AlignVCenter
+                                    color: "#FFFBF2"
+                                    font.pixelSize: 14
+                                    text: sheet.creatorName
+                                    onTextEdited: sheet.creatorName = text
+                                    Text {
+                                        anchors.fill: parent
+                                        verticalAlignment: Text.AlignVCenter
+                                        text: "e.g. Kyoto Rain, Cozy Cabin, Ocean Sunset…"
+                                        color: Qt.rgba(0.84, 0.85, 0.88, 0.45)
+                                        font.pixelSize: 13
+                                        visible: nameField.text.length === 0
+                                        renderType: Text.NativeRendering
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    Text {
+                        text: "Living Atmosphere"
+                        color: Qt.rgba(0.96, 0.94, 0.90, 0.85)
+                        font.pixelSize: 12
+                        font.weight: Font.Medium
+                        renderType: Text.NativeRendering
+                    }
+
+                    Flow {
+                        Layout.fillWidth: true
+                        spacing: 8
+                        Repeater {
+                            model: [
+                                { id: "rain", label: "Rain on Glass" },
+                                { id: "snow", label: "Drifting Snow" },
+                                { id: "fireflies", label: "Warm Fireflies" },
+                                { id: "sunbeams", label: "Golden Sunbeams" },
+                                { id: "stars", label: "Starry Shimmer" },
+                                { id: "clean", label: "Calm Breathing" }
+                            ]
+                            delegate: GlassButton {
+                                required property var modelData
+                                text: modelData.label
+                                compact: true
+                                active: sheet.creatorAtmosphere === modelData.id
+                                subtle: sheet.creatorAtmosphere !== modelData.id
+                                onClicked: sheet.creatorAtmosphere = modelData.id
+                            }
+                        }
+                    }
+
+                    Text {
+                        text: "Matching Soundscape"
+                        color: Qt.rgba(0.96, 0.94, 0.90, 0.85)
+                        font.pixelSize: 12
+                        font.weight: Font.Medium
+                        renderType: Text.NativeRendering
+                    }
+
+                    Flow {
+                        Layout.fillWidth: true
+                        spacing: 8
+                        Repeater {
+                            model: [
+                                { id: "window_rain", label: "Window Rain" },
+                                { id: "hearth_fire", label: "Hearth & Fire" },
+                                { id: "forest_wind", label: "Forest Wind" },
+                                { id: "ocean_surf", label: "Ocean Surf" },
+                                { id: "coffeehouse", label: "Coffeehouse" },
+                                { id: "night_crickets", label: "Night Crickets" },
+                                { id: "quiet_room", label: "Quiet Room" }
+                            ]
+                            delegate: GlassButton {
+                                required property var modelData
+                                text: modelData.label
+                                compact: true
+                                active: sheet.creatorSound === modelData.id
+                                subtle: sheet.creatorSound !== modelData.id
+                                onClicked: sheet.creatorSound = modelData.id
+                            }
+                        }
+                    }
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 10
+                        Item { Layout.fillWidth: true }
+                        GlassButton {
+                            text: "Cancel"
+                            subtle: true
+                            onClicked: sheet.creatorOpen = false
+                        }
+                        GlassButton {
+                            text: "Create World"
+                            accent: true
+                            enabled: sheet.creatorSourcePath.length > 0
+                            onClicked: {
+                                var res = studio.createCustomWorld(
+                                    sheet.creatorName,
+                                    sheet.creatorSourcePath,
+                                    sheet.creatorAtmosphere,
+                                    sheet.creatorSound
+                                )
+                                if (res && res.ok) {
+                                    sheet.creatorName = ""
+                                    sheet.creatorSourcePath = ""
+                                    sheet.creatorOpen = false
+                                    studio.closeSheets()
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
             GridView {
                 id: worldGrid
                 anchors.fill: parent
                 anchors.leftMargin: -7
                 anchors.rightMargin: -7
                 clip: true
-                visible: sheet.displayWorlds.length > 0
+                visible: !sheet.creatorOpen && sheet.displayWorlds.length > 0
 
                 readonly property int cols: width >= 980 ? 4 : (width >= 680 ? 3 : 2)
                 cellWidth: Math.floor(width / cols)
@@ -423,6 +678,58 @@ Item {
                             }
                         }
 
+                        /* Custom world badge + discrete delete button on hover */
+                        Rectangle {
+                            visible: Boolean(cardWrap.modelData.isCustom)
+                            anchors.top: parent.top
+                            anchors.left: parent.left
+                            anchors.topMargin: 8
+                            anchors.leftMargin: 8
+                            implicitWidth: customLbl.implicitWidth + 12
+                            implicitHeight: 20
+                            radius: 10
+                            color: Qt.rgba(0.055, 0.068, 0.098, 0.84)
+                            border.width: 1
+                            border.color: Qt.rgba(0.965, 0.808, 0.569, 0.45)
+                            Text {
+                                id: customLbl
+                                anchors.centerIn: parent
+                                text: "Custom"
+                                color: "#F6CE91"
+                                font.pixelSize: 10
+                                font.weight: Font.DemiBold
+                                renderType: Text.NativeRendering
+                            }
+                        }
+
+                        Rectangle {
+                            visible: Boolean(cardWrap.modelData.isCustom) && cardHoverSpring.value > 0.05
+                            anchors.top: parent.top
+                            anchors.right: parent.right
+                            anchors.topMargin: 8
+                            anchors.rightMargin: 42
+                            width: 28
+                            height: 28
+                            radius: 14
+                            color: delMa.containsMouse ? Qt.rgba(0.75, 0.22, 0.22, 0.88) : Qt.rgba(0.06, 0.07, 0.10, 0.78)
+                            border.width: 1
+                            border.color: Qt.rgba(1.0, 0.97, 0.91, 0.22)
+                            Text {
+                                anchors.centerIn: parent
+                                text: "×"
+                                color: "#FFFBF2"
+                                font.pixelSize: 16
+                                renderType: Text.NativeRendering
+                            }
+                            MouseArea {
+                                id: delMa
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: studio.deleteCustomWorld(cardWrap.modelData.id)
+                            }
+                        }
+
                         /* Discrete top-right tactile favorite star */
                         GlassStarButton {
                             anchors.top: parent.top
@@ -442,7 +749,7 @@ Item {
             Column {
                 anchors.centerIn: parent
                 spacing: 10
-                visible: sheet.displayWorlds.length === 0
+                visible: !sheet.creatorOpen && sheet.displayWorlds.length === 0
 
                 Text {
                     anchors.horizontalCenter: parent.horizontalCenter

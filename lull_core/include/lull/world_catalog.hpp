@@ -9,7 +9,10 @@ namespace lull {
 
 class WorldCatalog {
 public:
-    bool loadFromDirectory(const std::string &worldsDir, std::string *errorOut = nullptr);
+    bool loadFromDirectory(const std::string &worldsDir,
+                           std::string *errorOut = nullptr,
+                           bool includeUserWorlds = true);
+    bool loadAdditionalDirectory(const std::string &worldsDir, bool markCustom = true);
 
     const std::vector<WorldManifest> &worlds() const { return m_worlds; }
     std::vector<WorldManifest> &worlds() { return m_worlds; }

@@ -67,7 +67,8 @@ QVariantList buildCatalogVariant(const lull::WorldCatalog &catalog, bool hasComp
         const QString rawSub = QString::fromStdString(w.subtitle);
         const QString soundId = QString::fromStdString(w.soundPreset);
         const QString soundLabel = soundLabels.value(soundId, soundId);
-        const QString thumbPath = thumbDir + id + QStringLiteral(".png");
+        const QString localThumb = QString::fromStdString(w.dirPath) + QStringLiteral("/thumb.png");
+        const QString thumbPath = QFileInfo::exists(localThumb) ? localThumb : (thumbDir + id + QStringLiteral(".png"));
 
         QVariantList paramsList;
         for (const auto &p : w.params) {
@@ -98,6 +99,7 @@ QVariantList buildCatalogVariant(const lull::WorldCatalog &catalog, bool hasComp
         m.insert(QStringLiteral("uses_compute"), w.usesCompute());
         m.insert(QStringLiteral("supported"), supported);
         m.insert(QStringLiteral("favorite"), w.favorite);
+        m.insert(QStringLiteral("isCustom"), w.isCustom);
         m.insert(QStringLiteral("params"), paramsList);
         m.insert(QStringLiteral("thumbUrl"),
                  QFileInfo::exists(thumbPath) ? QUrl::fromLocalFile(thumbPath).toString() : QString());
@@ -179,6 +181,14 @@ public:
         m_payload = canvas->takeSyncPayload();
 
         const auto &st = m_payload.state;
+        if (m_payload.reloadCatalog) {
+            m_pipeline.reloadCatalog();
+            m_catalogSent = false;
+            if (!m_payload.reloadSelectWorld.isEmpty()) {
+                m_curWorldId = m_payload.reloadSelectWorld.toStdString();
+                m_pipeline.selectWorld(m_curWorldId, true);
+            }
+        }
         const std::string wantWorld = st.worldId.toStdString();
         bool worldSwitched = false;
         if (!wantWorld.empty() && wantWorld != m_curWorldId) {
@@ -573,6 +583,17 @@ void LullCanvasItem::queueReloadShaders() {
     update();
 }
 
+void LullCanvasItem::queueReloadCatalog(const QString &selectAfter) {
+    QMutexLocker lk(&m_mutex);
+    m_pendingReloadCatalog = true;
+    m_pendingReloadSelectWorld = selectAfter;
+    if (!selectAfter.isEmpty()) {
+        m_state.worldId = selectAfter;
+        m_state.instantSwitch = true;
+    }
+    update();
+}
+
 void LullCanvasItem::queueWorldFavorite(const QString &wid, bool favorite) {
     QMutexLocker lk(&m_mutex);
     m_pendingFavs.push_back({wid, favorite});
@@ -655,6 +676,8 @@ LullCanvasItem::SyncPayload LullCanvasItem::takeSyncPayload() {
     out.resetWorldParams = m_pendingResetParams;
     out.freshSeed = m_pendingFreshSeed;
     out.reloadShaders = m_pendingReloadShaders;
+    out.reloadCatalog = m_pendingReloadCatalog;
+    out.reloadSelectWorld = m_pendingReloadSelectWorld;
     out.clickHz = m_pendingClickHz;
     out.chime = m_pendingChime;
 
@@ -667,6 +690,8 @@ LullCanvasItem::SyncPayload LullCanvasItem::takeSyncPayload() {
     m_pendingResetParams = false;
     m_pendingFreshSeed = false;
     m_pendingReloadShaders = false;
+    m_pendingReloadCatalog = false;
+    m_pendingReloadSelectWorld.clear();
     m_pendingClickHz = 0.0f;
     m_pendingChime = false;
     return out;

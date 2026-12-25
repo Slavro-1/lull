@@ -77,7 +77,7 @@ def stage(destdir: Path, prefix: str, include_desktop: bool = True, doc_dir: boo
         dst = base / dst_rel
         is_exec = (
             dst_rel.startswith('bin/')
-            or dst_rel in ('lib/lull/engine/bin/lull-stage', 'lib/lull/qt_studio/bin/lull-studio')
+            or dst_rel in ('lib/lull/qt_studio/bin/lull-stage', 'lib/lull/qt_studio/bin/lull-studio')
             or dst_rel.endswith('.so')
         )
         install_file(src, dst, 0o755 if is_exec else 0o644)

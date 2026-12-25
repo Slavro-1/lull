@@ -30,6 +30,7 @@ public:
 
     WorldCatalog &catalog() { return m_catalog; }
     const WorldCatalog &catalog() const { return m_catalog; }
+    bool reloadCatalog();
 
     bool selectWorld(const std::string &worldId, bool instant = false);
     const WorldManifest *activeWorld() const;

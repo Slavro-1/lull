@@ -1,4 +1,5 @@
 #include "lull/world_catalog.hpp"
+#include "lull/config_store.hpp"
 #include "lull/toml.hpp"
 
 #include <algorithm>
@@ -176,7 +177,9 @@ bool parseWorldManifest(const fs::path &worldDir, WorldManifest &out, std::strin
 
 } // namespace
 
-bool WorldCatalog::loadFromDirectory(const std::string &worldsDir, std::string *errorOut) {
+bool WorldCatalog::loadFromDirectory(const std::string &worldsDir,
+                                     std::string *errorOut,
+                                     bool includeUserWorlds) {
     m_worlds.clear();
     std::error_code ec;
     if (!fs::is_directory(worldsDir, ec)) {
@@ -203,7 +206,40 @@ bool WorldCatalog::loadFromDirectory(const std::string &worldsDir, std::string *
         }
     }
 
+    if (includeUserWorlds) {
+        const std::string userDir = ConfigStore::defaultUserWorldsDir();
+        if (!userDir.empty() && userDir != worldsDir) {
+            loadAdditionalDirectory(userDir, true);
+        }
+    }
+
     return !m_worlds.empty();
+}
+
+bool WorldCatalog::loadAdditionalDirectory(const std::string &worldsDir, bool markCustom) {
+    std::error_code ec;
+    if (!fs::is_directory(worldsDir, ec)) return false;
+
+    std::vector<fs::path> dirs;
+    for (const auto &entry : fs::directory_iterator(worldsDir, ec)) {
+        if (!entry.is_directory(ec)) continue;
+        if (fs::is_regular_file(entry.path() / "world.toml", ec)) {
+            dirs.push_back(entry.path());
+        }
+    }
+    std::sort(dirs.begin(), dirs.end());
+
+    bool addedAny = false;
+    for (const auto &dir : dirs) {
+        WorldManifest wm;
+        if (parseWorldManifest(dir, wm, nullptr)) {
+            if (findById(wm.id) != nullptr) continue;
+            wm.isCustom = markCustom;
+            m_worlds.push_back(std::move(wm));
+            addedAny = true;
+        }
+    }
+    return addedAny;
 }
 
 const WorldManifest *WorldCatalog::findById(const std::string &id) const {

@@ -248,6 +248,66 @@ def x11_time():
     return int(raw) / 1000
 
 
+class X11Xss:
+    """Zero-dependency X11 MIT-SCREEN-SAVER idle counter via libXss.so.1 (works on stock Debian/Ubuntu/Fedora/Arch)."""
+    name = 'X11 XScreenSaver'
+
+    def __init__(self):
+        if not os.getenv('DISPLAY'):
+            raise OSError('DISPLAY is not set')
+        import ctypes
+
+        class _XScreenSaverInfo(ctypes.Structure):
+            _fields_ = [
+                ('window', ctypes.c_ulong),
+                ('state', ctypes.c_int),
+                ('kind', ctypes.c_int),
+                ('til_or_since', ctypes.c_ulong),
+                ('idle', ctypes.c_ulong),
+                ('event_mask', ctypes.c_ulong),
+            ]
+
+        self._ctypes = ctypes
+        self._x11 = ctypes.CDLL('libX11.so.6')
+        self._xss = ctypes.CDLL('libXss.so.1')
+        self._x11.XOpenDisplay.argtypes = [ctypes.c_char_p]
+        self._x11.XOpenDisplay.restype = ctypes.c_void_p
+        self._x11.XDefaultRootWindow.argtypes = [ctypes.c_void_p]
+        self._x11.XDefaultRootWindow.restype = ctypes.c_ulong
+        self._x11.XCloseDisplay.argtypes = [ctypes.c_void_p]
+        self._x11.XFree.argtypes = [ctypes.c_void_p]
+        self._xss.XScreenSaverAllocInfo.restype = ctypes.POINTER(_XScreenSaverInfo)
+        self._xss.XScreenSaverQueryInfo.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.POINTER(_XScreenSaverInfo)]
+        self._xss.XScreenSaverQueryInfo.restype = ctypes.c_int
+
+        self._dpy = self._x11.XOpenDisplay(None)
+        if not self._dpy:
+            raise OSError('cannot open X11 display')
+        self._root = self._x11.XDefaultRootWindow(self._dpy)
+        self._info = self._xss.XScreenSaverAllocInfo()
+        if not self._info:
+            self.close()
+            raise OSError('XScreenSaverAllocInfo failed')
+        if not self._xss.XScreenSaverQueryInfo(self._dpy, self._root, self._info):
+            self.close()
+            raise OSError('XScreenSaver extension unavailable on X11 server')
+
+    def read(self):
+        if not self._dpy or not self._info:
+            raise OSError('X11 XScreenSaver closed')
+        if not self._xss.XScreenSaverQueryInfo(self._dpy, self._root, self._info):
+            raise OSError('XScreenSaverQueryInfo failed')
+        return self._info.contents.idle / 1000.0
+
+    def close(self):
+        if getattr(self, '_info', None):
+            self._x11.XFree(self._info)
+            self._info = None
+        if getattr(self, '_dpy', None):
+            self._x11.XCloseDisplay(self._dpy)
+            self._dpy = None
+
+
 def mutter_time():
     val = session.bus('user', 'org.gnome.Mutter.IdleMonitor', '/org/gnome/Mutter/IdleMonitor/Core',
                       'org.gnome.Mutter.IdleMonitor', 'GetIdletime')
@@ -268,6 +328,12 @@ def pick_backend(threshold, sid, notes, *, allow_hint=True):
         candidates.append(('Mutter', lambda: Counter('GNOME Mutter', mutter_time)))
     if kind == 'x11':
         candidates.append(('X11', lambda: Counter('X11 xprintidle', x11_time)))
+        def _connect_xss():
+            xss = X11Xss()
+            c = Counter('X11 XScreenSaver', xss.read)
+            c.close = xss.close
+            return c
+        candidates.append(('X11 XScreenSaver', _connect_xss))
         if allow_hint:
             candidates.append((Evdev.name, Evdev))
     if allow_hint and sid and kind in ('wayland', 'x11'):
@@ -530,7 +596,9 @@ def autostart(rt):
         # environment, including unset display variables, scoped to this unit.
         keys = ('DISPLAY WAYLAND_DISPLAY XAUTHORITY DBUS_SESSION_BUS_ADDRESS XDG_SESSION_TYPE '
                 'XDG_SESSION_ID XDG_CURRENT_DESKTOP XDG_SEAT XDG_VTNR XDG_CONFIG_HOME '
-                'XDG_CACHE_HOME XDG_RUNTIME_DIR PATH LIBGL_ALWAYS_SOFTWARE').split()
+                'XDG_CACHE_HOME XDG_DATA_DIRS XDG_RUNTIME_DIR PATH LIBGL_ALWAYS_SOFTWARE '
+                'QT_QPA_PLATFORM QT_PLUGIN_PATH LD_LIBRARY_PATH PULSE_SERVER PIPEWIRE_REMOTE '
+                'VK_ICD_FILENAMES __GLX_VENDOR_LIBRARY_NAME LANG LC_ALL').split()
         keys.extend(k for k in os.environ if k.startswith('LULL_'))
         args = ['systemd-run', '--user', '--quiet', '--collect', '--unit=' + rt.unit,
                 '-p', 'PartOf=graphical-session.target', '-p', 'Restart=on-failure',
@@ -933,6 +1001,8 @@ def main():
     for flag, desc in [('status', 'show watcher and session status'), ('diagnose', 'explain backend selection and blockers'),
                        ('test', 'test 10-second idle and activity dismissal on the login watcher'),
                        ('now', 'test a Lull screensaver launch immediately'), ('autostart', 'start the enabled login watcher'),
+                       ('start', 'ensure autostart entry and start the idle watcher in the background'),
+                       ('stop', 'stop any running idle watcher for this session'),
                        ('resume', 'clear any active caffeine pause'),
                        ('trace', 'follow timestamped watcher and backend transitions')]:
         group.add_argument('--' + flag, action='store_true', help=desc)
@@ -977,6 +1047,33 @@ def main():
             print('Runtime directory unavailable:', exc)
             rt = None
         return report(rt)
+    if args.stop:
+        rt = runtime()
+        subprocess.run(['systemctl', '--user', 'stop', rt.unit],
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+        pid = rt.holder('watcher')
+        if pid and pid != os.getpid():
+            try:
+                os.kill(pid, signal.SIGTERM)
+            except OSError:
+                pass
+        return 0
+    if args.start:
+        if not IDLE_ENABLED:
+            return 0
+        try:
+            ensure_autostart_entry()
+        except OSError:
+            pass
+        rt = runtime()
+        if rt.holder('watcher') is not None:
+            return 0
+        if session.output('systemctl', '--user', 'is-active', 'graphical-session.target') == 'active':
+            return autostart(rt)
+        subprocess.Popen([str(ENTRYPOINT)], stdin=subprocess.DEVNULL,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                         start_new_session=True)
+        return 0
     if args.autostart:
         if not IDLE_ENABLED:
             return 0

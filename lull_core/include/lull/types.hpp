@@ -113,6 +113,7 @@ struct WorldManifest {
     bool solarReactive = false;
     bool hidden = false;
     bool favorite = false;
+    bool isCustom = false;
 
     int agentCount = 0;
     int agentStride = 4;

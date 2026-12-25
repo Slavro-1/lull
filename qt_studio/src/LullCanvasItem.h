@@ -126,6 +126,8 @@ public:
         bool resetWorldParams = false;
         bool freshSeed = false;
         bool reloadShaders = false;
+        bool reloadCatalog = false;
+        QString reloadSelectWorld;
         float clickHz = 0.0f;
         bool chime = false;
     };
@@ -144,6 +146,7 @@ public:
     void queueResetWorldParams();
     void queueFreshSeed();
     void queueReloadShaders();
+    void queueReloadCatalog(const QString &selectAfter = QString());
     void queueWorldFavorite(const QString &wid, bool favorite);
     void queueClick(float hz);
     void queueChime();
@@ -189,6 +192,8 @@ private:
     bool m_pendingResetParams = false;
     bool m_pendingFreshSeed = false;
     bool m_pendingReloadShaders = false;
+    bool m_pendingReloadCatalog = false;
+    QString m_pendingReloadSelectWorld;
     float m_pendingClickHz = 0.0f;
     bool m_pendingChime = false;
 

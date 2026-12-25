@@ -222,6 +222,22 @@ std::string ConfigStore::defaultCacheDir() {
 #endif
 }
 
+std::string ConfigStore::defaultUserWorldsDir() {
+#if defined(_WIN32)
+    return (fs::path(defaultConfigDir()) / "worlds").string();
+#elif defined(__APPLE__)
+    return (fs::path(defaultConfigDir()) / "worlds").string();
+#else
+    if (const char *xdg = std::getenv("XDG_DATA_HOME"); xdg && *xdg) {
+        return (fs::path(xdg) / "lull" / "worlds").string();
+    }
+    if (const char *home = std::getenv("HOME"); home && *home) {
+        return (fs::path(home) / ".local" / "share" / "lull" / "worlds").string();
+    }
+    return "/tmp/lull_worlds";
+#endif
+}
+
 std::string ConfigStore::studioConfigPath(const std::string &configDirOverride) {
     const fs::path base = configDirOverride.empty() ? fs::path(defaultConfigDir()) : fs::path(configDirOverride);
     return (base / "studio.toml").string();

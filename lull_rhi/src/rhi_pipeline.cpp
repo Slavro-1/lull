@@ -95,6 +95,15 @@ RhiPipeline::~RhiPipeline() {
     releaseResources();
 }
 
+bool RhiPipeline::reloadCatalog() {
+    std::string err;
+    const bool ok = m_catalog.loadFromDirectory(m_worldsDir.toStdString(), &err);
+    if (!ok && !err.empty()) {
+        m_lastError = QString::fromStdString(err);
+    }
+    return ok;
+}
+
 void RhiPipeline::releaseResources() {
     destroyWorldGpu();
     m_compositePipe.reset();
