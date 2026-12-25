@@ -1075,28 +1075,38 @@ QVariantMap StudioController::createCustomWorld(const QString &name,
         thumb.save(thumbPath, "PNG");
     }
 
-    int atmoMode = 1; // rain
-    QString safeAtmo = QStringLiteral("rain");
-    QString atmoLabel = QStringLiteral("Rain on glass");
-    if (atmosphere == QStringLiteral("clean")) { atmoMode = 0; safeAtmo = QStringLiteral("clean"); atmoLabel = QStringLiteral("Calm breathing"); }
-    else if (atmosphere == QStringLiteral("rain")) { atmoMode = 1; safeAtmo = QStringLiteral("rain"); atmoLabel = QStringLiteral("Rain on glass"); }
-    else if (atmosphere == QStringLiteral("snow")) { atmoMode = 2; safeAtmo = QStringLiteral("snow"); atmoLabel = QStringLiteral("Drifting snow"); }
-    else if (atmosphere == QStringLiteral("fireflies")) { atmoMode = 3; safeAtmo = QStringLiteral("fireflies"); atmoLabel = QStringLiteral("Warm fireflies"); }
-    else if (atmosphere == QStringLiteral("sunbeams")) { atmoMode = 4; safeAtmo = QStringLiteral("sunbeams"); atmoLabel = QStringLiteral("Golden sunbeams"); }
-    else if (atmosphere == QStringLiteral("stars")) { atmoMode = 5; safeAtmo = QStringLiteral("stars"); atmoLabel = QStringLiteral("Starry shimmer"); }
+    int atmoMode = -1; // none (untouched original photo/video)
+    QString safeAtmo = QStringLiteral("none");
+    QString atmoLabel = QStringLiteral("Original");
+    if (atmosphere == QStringLiteral("none") || atmosphere.trimmed().isEmpty()) {
+        atmoMode = -1; safeAtmo = QStringLiteral("none"); atmoLabel = QStringLiteral("Original");
+    } else if (atmosphere == QStringLiteral("motion") || atmosphere == QStringLiteral("clean")) {
+        atmoMode = 0; safeAtmo = QStringLiteral("motion"); atmoLabel = QStringLiteral("Gentle motion");
+    } else if (atmosphere == QStringLiteral("rain")) {
+        atmoMode = 1; safeAtmo = QStringLiteral("rain"); atmoLabel = QStringLiteral("Rain on glass");
+    } else if (atmosphere == QStringLiteral("snow")) {
+        atmoMode = 2; safeAtmo = QStringLiteral("snow"); atmoLabel = QStringLiteral("Falling snow");
+    } else if (atmosphere == QStringLiteral("dust") || atmosphere == QStringLiteral("fireflies")) {
+        atmoMode = 3; safeAtmo = QStringLiteral("dust"); atmoLabel = QStringLiteral("Glowing dust");
+    } else if (atmosphere == QStringLiteral("sunbeams")) {
+        atmoMode = 4; safeAtmo = QStringLiteral("sunbeams"); atmoLabel = QStringLiteral("Sunbeams");
+    } else if (atmosphere == QStringLiteral("stars")) {
+        atmoMode = 5; safeAtmo = QStringLiteral("stars"); atmoLabel = QStringLiteral("Twinkling stars");
+    }
 
     QString sound = soundPreset.trimmed().toLower();
     sound.remove(QRegularExpression(QStringLiteral("[^a-z0-9_]")));
-    if (sound.isEmpty()) sound = QStringLiteral("window_rain");
+    if (sound.isEmpty()) sound = QStringLiteral("none");
 
     QString safeName = displayName;
     safeName.remove(QRegularExpression(QStringLiteral("[\\r\\n\\t]")));
     safeName.replace(QLatin1Char('\\'), QLatin1Char(' '));
     safeName.replace(QLatin1Char('"'), QLatin1Char('\''));
 
-    const QString subtitle = isVideo
-        ? QStringLiteral("Living video · %1").arg(atmoLabel)
-        : QStringLiteral("Living photo · %1").arg(atmoLabel);
+    const QString subtitle = (atmoMode < 0)
+        ? (isVideo ? QStringLiteral("Custom video") : QStringLiteral("Custom photo"))
+        : (isVideo ? QStringLiteral("Custom video · %1").arg(atmoLabel)
+                   : QStringLiteral("Custom photo · %1").arg(atmoLabel));
 
     const QString tomlText = QStringLiteral(
         "name = \"%1\"\n"
@@ -1169,6 +1179,12 @@ QVariantMap StudioController::createCustomWorld(const QString &name,
         "    float t = u_Time;\n"
         "    vec2 uv = vec2(v_UV.x, 1.0 - v_UV.y);\n"
         "    float aspect = u_Resolution.x / max(u_Resolution.y, 1.0);\n\n"
+        "    if (ATMO_MODE < 0) {\n"
+        "        // Pure untouched photo or video (no forced zoom, tilt, or overlay)\n"
+        "        vec3 col = sampleBase(uv, t, motion);\n"
+        "        FragColor = vec4(col, 1.0);\n"
+        "        return;\n"
+        "    }\n\n"
         "    // Gentle breathing zoom + smooth parallax drift\n"
         "    float breath = 1.0 + (0.018 * motion) * sin(t * 0.22);\n"
         "    vec2 drift = vec2(sin(t * 0.13), cos(t * 0.11)) * (0.006 * motion);\n"
@@ -1291,6 +1307,14 @@ bool StudioController::deleteCustomWorld(const QString &worldId) {
         return false;
     }
 
+    // Immediately remove from UI catalog so the card disappears right away
+    for (int i = m_catalog.size() - 1; i >= 0; --i) {
+        if (m_catalog[i].toMap().value(QStringLiteral("id")).toString() == worldId) {
+            m_catalog.removeAt(i);
+        }
+    }
+    emit catalogChanged();
+
     QString nextWorld;
     if (m_activeWorldId == worldId) {
         nextWorld = QStringLiteral("rainroom");
@@ -1304,6 +1328,7 @@ bool StudioController::deleteCustomWorld(const QString &worldId) {
     }
     emit settingsChanged();
     emit activeWorldChanged();
+    emit rotationChanged();
     showToast(QStringLiteral("Deleted custom world"), 2200);
     return true;
 }

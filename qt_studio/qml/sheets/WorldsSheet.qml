@@ -24,8 +24,8 @@ Item {
     property bool creatorOpen: false
     property string creatorName: ""
     property string creatorSourcePath: ""
-    property string creatorAtmosphere: "rain"
-    property string creatorSound: "window_rain"
+    property string creatorAtmosphere: "none"
+    property string creatorSound: "none"
     property var displayWorlds: []
 
     FileDialog {
@@ -308,7 +308,7 @@ Item {
                     spacing: 14
 
                     Text {
-                        text: "Living Photo & Video Studio"
+                        text: "Add Your Own Photo or Video"
                         color: "#FFFBF2"
                         font.pixelSize: 20
                         font.weight: Font.DemiBold
@@ -317,7 +317,7 @@ Item {
                     Text {
                         Layout.fillWidth: true
                         wrapMode: Text.WordWrap
-                        text: "Turn any favorite photo or short video clip into a living Lull world with real-time weather, gentle breathing motion, day/night lighting, and matching ambient sound — no coding needed."
+                        text: "Pick any photo or short video to use as a Lull world. Effects and sound are completely optional — leave them on None to keep your image or video exactly as it is."
                         color: Qt.rgba(0.86, 0.87, 0.91, 0.85)
                         font.pixelSize: 13
                         renderType: Text.NativeRendering
@@ -418,7 +418,7 @@ Item {
                     }
 
                     Text {
-                        text: "Living Atmosphere"
+                        text: "Visual Effect (Optional)"
                         color: Qt.rgba(0.96, 0.94, 0.90, 0.85)
                         font.pixelSize: 12
                         font.weight: Font.Medium
@@ -430,12 +430,13 @@ Item {
                         spacing: 8
                         Repeater {
                             model: [
-                                { id: "rain", label: "Rain on Glass" },
-                                { id: "snow", label: "Drifting Snow" },
-                                { id: "fireflies", label: "Warm Fireflies" },
-                                { id: "sunbeams", label: "Golden Sunbeams" },
-                                { id: "stars", label: "Starry Shimmer" },
-                                { id: "clean", label: "Calm Breathing" }
+                                { id: "none", label: "None (Original)" },
+                                { id: "motion", label: "Gentle Motion" },
+                                { id: "rain", label: "Rain" },
+                                { id: "snow", label: "Snow" },
+                                { id: "dust", label: "Glowing Dust" },
+                                { id: "sunbeams", label: "Sunbeams" },
+                                { id: "stars", label: "Stars" }
                             ]
                             delegate: GlassButton {
                                 required property var modelData
@@ -449,7 +450,7 @@ Item {
                     }
 
                     Text {
-                        text: "Matching Soundscape"
+                        text: "Background Sound (Optional)"
                         color: Qt.rgba(0.96, 0.94, 0.90, 0.85)
                         font.pixelSize: 12
                         font.weight: Font.Medium
@@ -461,13 +462,14 @@ Item {
                         spacing: 8
                         Repeater {
                             model: [
-                                { id: "window_rain", label: "Window Rain" },
-                                { id: "hearth_fire", label: "Hearth & Fire" },
+                                { id: "none", label: "None (Silent)" },
+                                { id: "window_rain", label: "Rain" },
+                                { id: "hearth_fire", label: "Fireplace" },
                                 { id: "forest_wind", label: "Forest Wind" },
-                                { id: "ocean_surf", label: "Ocean Surf" },
-                                { id: "coffeehouse", label: "Coffeehouse" },
+                                { id: "ocean_surf", label: "Ocean Waves" },
+                                { id: "coffeehouse", label: "Cafe" },
                                 { id: "night_crickets", label: "Night Crickets" },
-                                { id: "quiet_room", label: "Quiet Room" }
+                                { id: "quiet_room", label: "Soft Room Hum" }
                             ]
                             delegate: GlassButton {
                                 required property var modelData
@@ -541,7 +543,7 @@ Item {
 
                     SpringValue {
                         id: cardHoverSpring
-                        target: cardMa.pressed ? 0.45 : (cardMa.containsMouse ? 1.0 : 0.0)
+                        target: cardMa.pressed ? 0.45 : ((cardMa.containsMouse || delMa.containsMouse) ? 1.0 : 0.0)
                         stiffness: 520
                         dampingRatio: 0.82
                     }
@@ -703,7 +705,8 @@ Item {
                         }
 
                         Rectangle {
-                            visible: Boolean(cardWrap.modelData.isCustom) && cardHoverSpring.value > 0.05
+                            visible: Boolean(cardWrap.modelData.isCustom)
+                            z: 10
                             anchors.top: parent.top
                             anchors.right: parent.right
                             anchors.topMargin: 8
@@ -711,9 +714,10 @@ Item {
                             width: 28
                             height: 28
                             radius: 14
-                            color: delMa.containsMouse ? Qt.rgba(0.75, 0.22, 0.22, 0.88) : Qt.rgba(0.06, 0.07, 0.10, 0.78)
+                            opacity: (delMa.containsMouse || cardHoverSpring.value > 0.05) ? 1.0 : 0.78
+                            color: delMa.containsMouse ? Qt.rgba(0.78, 0.22, 0.22, 0.92) : Qt.rgba(0.06, 0.07, 0.10, 0.82)
                             border.width: 1
-                            border.color: Qt.rgba(1.0, 0.97, 0.91, 0.22)
+                            border.color: delMa.containsMouse ? Qt.rgba(1.0, 0.75, 0.75, 0.65) : Qt.rgba(1.0, 0.97, 0.91, 0.24)
                             Text {
                                 anchors.centerIn: parent
                                 text: "×"
@@ -726,7 +730,10 @@ Item {
                                 anchors.fill: parent
                                 hoverEnabled: true
                                 cursorShape: Qt.PointingHandCursor
-                                onClicked: studio.deleteCustomWorld(cardWrap.modelData.id)
+                                onClicked: function(mouse) {
+                                    mouse.accepted = true
+                                    studio.deleteCustomWorld(cardWrap.modelData.id)
+                                }
                             }
                         }
 
