@@ -32,7 +32,7 @@ jobs:
           version: '6.8.3'
           host: 'linux'
           target: 'desktop'
-          modules: 'qtshadertools qtwayland'
+          modules: 'qtshadertools'
           cache: 'true'
 
       - name: Configure and build C++20 QRhi engine, Studio, and Stage
@@ -69,11 +69,8 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Set up MSVC 2022 environment
+      - name: Set up MSVC 2022 environment (includes Ninja)
         uses: ilammy/msvc-dev-cmd@v1
-
-      - name: Setup Ninja
-        uses: lukka/get-ninja@v5
 
       - name: Install Qt 6.8.3 LTS (Windows MSVC x64)
         uses: jurplel/install-qt-action@v4

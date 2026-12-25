@@ -281,6 +281,8 @@ private:
     void applySavedWorldParams(const QString &wid);
     QVariantMap probeDesktopStateNative() const;
     QString nativeStageBinaryPath() const;
+    QString resolveGitSourceDir() const;
+    QString currentLocalCommit() const;
     void startIpcServer();
     QJsonObject handleIpcCommand(const QString &cmd);
     QStringList supportedWorldIds() const;

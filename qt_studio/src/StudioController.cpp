@@ -189,6 +189,8 @@ bool StudioController::startBridgeAndLoadSync() {
     loadNativeConfig();
     m_desktop = probeDesktopStateNative();
 
+    const QString localSha = currentLocalCommit();
+    const bool hasGitCheckout = !resolveGitSourceDir().isEmpty();
     m_updateState = QVariantMap{
         {QStringLiteral("state"), QStringLiteral("idle")},
         {QStringLiteral("available"), false},
@@ -197,12 +199,15 @@ bool StudioController::startBridgeAndLoadSync() {
         {QStringLiteral("current_version"), m_appVersion},
         {QStringLiteral("latest_version"), m_appVersion},
         {QStringLiteral("update_kind"), QStringLiteral("none")},
-        {QStringLiteral("release_url"), QStringLiteral("https://github.com/Slavro-1/lull/releases")},
-        {QStringLiteral("install_method"), QStringLiteral("native")},
-        {QStringLiteral("install_label"), QStringLiteral("Native QRhi Build")},
-        {QStringLiteral("can_auto_install"), false},
+        {QStringLiteral("latest_commit"), QString()},
+        {QStringLiteral("commit_summary"), QString()},
+        {QStringLiteral("local_commit"), localSha.left(7)},
+        {QStringLiteral("release_url"), QStringLiteral("https://github.com/Slavro-1/lull/commits/main")},
+        {QStringLiteral("install_method"), hasGitCheckout ? QStringLiteral("git") : QStringLiteral("native")},
+        {QStringLiteral("install_label"), hasGitCheckout ? QStringLiteral("Git source checkout") : QStringLiteral("Native QRhi Build")},
+        {QStringLiteral("can_auto_install"), hasGitCheckout},
         {QStringLiteral("needs_auth"), false},
-        {QStringLiteral("message"), QStringLiteral("Lull v%1 · Native QRhi").arg(m_appVersion)},
+        {QStringLiteral("message"), QStringLiteral("Lull v%1 · %2").arg(m_appVersion, localSha.isEmpty() ? QStringLiteral("Native QRhi") : localSha.left(7))},
         {QStringLiteral("error"), QString()},
         {QStringLiteral("relaunching"), false},
     };
@@ -501,6 +506,37 @@ QString StudioController::nativeStageBinaryPath() const {
     if (QFileInfo::exists(beside)) return beside;
     const QString inRepo = QDir(m_repoRoot).filePath(QStringLiteral("qt_studio/bin/lull-stage"));
     if (QFileInfo::exists(inRepo)) return inRepo;
+    return {};
+}
+
+QString StudioController::resolveGitSourceDir() const {
+    const QStringList candidates = {
+        m_repoRoot,
+        QDir::homePath() + QStringLiteral("/lull"),
+        QDir::homePath() + QStringLiteral("/Lull"),
+    };
+    for (const QString &dir : candidates) {
+        if (!dir.isEmpty() && QFileInfo::exists(QDir(dir).filePath(QStringLiteral(".git"))) &&
+            QFileInfo::exists(QDir(dir).filePath(QStringLiteral("CMakeLists.txt")))) {
+            return dir;
+        }
+    }
+    return {};
+}
+
+QString StudioController::currentLocalCommit() const {
+#if defined(LULL_BUILD_COMMIT)
+    const QString built = QStringLiteral(LULL_BUILD_COMMIT).trimmed();
+    if (!built.isEmpty()) return built;
+#endif
+    const QString gitDir = resolveGitSourceDir();
+    if (!gitDir.isEmpty()) {
+        QProcess p;
+        p.start(QStringLiteral("git"), {QStringLiteral("-C"), gitDir, QStringLiteral("rev-parse"), QStringLiteral("HEAD")});
+        if (p.waitForFinished(1500) && p.exitCode() == 0) {
+            return QString::fromUtf8(p.readAllStandardOutput()).trimmed();
+        }
+    }
     return {};
 }
 
@@ -1342,9 +1378,11 @@ void StudioController::checkForUpdates(bool force) {
     emit updateStateChanged();
     emit statusPillsChanged();
 
-    QNetworkRequest req(QUrl(QStringLiteral("https://api.github.com/repos/Slavro-1/lull/releases/latest")));
+    // Check latest commit on main so EVERY pushed commit triggers the in-app Update button!
+    QNetworkRequest req(QUrl(QStringLiteral("https://api.github.com/repos/Slavro-1/lull/commits/main")));
     req.setRawHeader("User-Agent", "Lull-Studio-QRhi");
-    req.setTransferTimeout(6000);
+    req.setRawHeader("Accept", "application/vnd.github+json");
+    req.setTransferTimeout(7000);
     QNetworkReply *reply = m_updateNet.get(req);
     connect(reply, &QNetworkReply::finished, this, [this, reply, force]() {
         reply->deleteLater();
@@ -1359,21 +1397,36 @@ void StudioController::checkForUpdates(bool force) {
             return;
         }
         const QJsonObject o = QJsonDocument::fromJson(reply->readAll()).object();
-        QString tag = o.value(QStringLiteral("tag_name")).toString().trimmed();
-        if (tag.startsWith(QLatin1Char('v')) || tag.startsWith(QLatin1Char('V'))) tag.remove(0, 1);
+        const QString remoteSha = o.value(QStringLiteral("sha")).toString().trimmed();
+        const QString shortSha = remoteSha.left(7);
+        const QString rawMsg = o.value(QStringLiteral("commit")).toObject()
+                                   .value(QStringLiteral("message")).toString();
+        const QString summary = rawMsg.section(QLatin1Char('\n'), 0, 0).trimmed();
         const QString htmlUrl = o.value(QStringLiteral("html_url")).toString();
         if (!htmlUrl.isEmpty()) m_updateState.insert(QStringLiteral("release_url"), htmlUrl);
-        if (!tag.isEmpty() && tag != m_appVersion) {
+
+        const QString localSha = currentLocalCommit();
+        const bool hasGit = !resolveGitSourceDir().isEmpty();
+        m_updateState.insert(QStringLiteral("local_commit"), localSha.left(7));
+        m_updateState.insert(QStringLiteral("can_auto_install"), hasGit);
+
+        if (!remoteSha.isEmpty() && (localSha.isEmpty() || !remoteSha.startsWith(localSha.left(7), Qt::CaseInsensitive))) {
             m_updateState.insert(QStringLiteral("state"), QStringLiteral("available"));
             m_updateState.insert(QStringLiteral("available"), true);
-            m_updateState.insert(QStringLiteral("latest_version"), tag);
-            m_updateState.insert(QStringLiteral("update_kind"), QStringLiteral("release"));
-            m_updateState.insert(QStringLiteral("message"), QStringLiteral("Lull v%1 available").arg(tag));
-            if (force) showToast(QStringLiteral("Update v%1 available").arg(tag), 3200);
+            m_updateState.insert(QStringLiteral("update_kind"), QStringLiteral("commit"));
+            m_updateState.insert(QStringLiteral("latest_commit"), shortSha);
+            m_updateState.insert(QStringLiteral("commit_summary"), summary);
+            m_updateState.insert(QStringLiteral("summary"), summary);
+            m_updateState.insert(QStringLiteral("message"),
+                                 QStringLiteral("New update %1 · %2").arg(shortSha, summary));
+            if (force) showToast(QStringLiteral("Update %1 available").arg(shortSha), 3200);
         } else {
             m_updateState.insert(QStringLiteral("state"), QStringLiteral("up_to_date"));
             m_updateState.insert(QStringLiteral("available"), false);
-            m_updateState.insert(QStringLiteral("message"), QStringLiteral("Lull v%1 is up to date").arg(m_appVersion));
+            m_updateState.insert(QStringLiteral("update_kind"), QStringLiteral("none"));
+            m_updateState.insert(QStringLiteral("latest_commit"), shortSha);
+            m_updateState.insert(QStringLiteral("message"),
+                                 QStringLiteral("Lull v%1 (%2) is up to date").arg(m_appVersion, localSha.left(7)));
             if (force) showToast(QStringLiteral("Lull is up to date"), 2800);
         }
         emit updateStateChanged();
@@ -1382,7 +1435,59 @@ void StudioController::checkForUpdates(bool force) {
 }
 
 void StudioController::installUpdate() {
-    openUpdateUrl();
+    if (updateBusy()) return;
+    const QString gitDir = resolveGitSourceDir();
+    if (gitDir.isEmpty()) {
+        openUpdateUrl();
+        return;
+    }
+
+    m_updateState.insert(QStringLiteral("state"), QStringLiteral("installing"));
+    m_updateState.insert(QStringLiteral("busy"), true);
+    m_updateState.insert(QStringLiteral("progress"), 0.25);
+    m_updateState.insert(QStringLiteral("error"), QString());
+    m_updateState.insert(QStringLiteral("message"), QStringLiteral("Pulling latest commit & rebuilding Lull…"));
+    emit updateStateChanged();
+    emit statusPillsChanged();
+
+    auto *proc = new QProcess(this);
+    proc->setWorkingDirectory(gitDir);
+    const QString script = QStringLiteral(
+        "set -e; "
+        "git pull --ff-only origin main; "
+        "CMAKE_BIN=\"$(command -v cmake || printf '%s' \"$HOME/.local/opt/Qt/Tools/CMake/bin/cmake\")\"; "
+        "\"$CMAKE_BIN\" -B build-v2 -G Ninja -DCMAKE_PREFIX_PATH=\"$HOME/.local/opt/Qt/6.8.3/gcc_64\" -DCMAKE_BUILD_TYPE=Release; "
+        "\"$CMAKE_BIN\" --build build-v2; "
+        "./install.sh --user --prebuilt"
+    );
+    connect(proc, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished), this,
+            [this, proc](int exitCode, QProcess::ExitStatus exitStatus) {
+                const QString stderrText = QString::fromUtf8(proc->readAllStandardError()).trimmed();
+                proc->deleteLater();
+                m_updateState.insert(QStringLiteral("busy"), false);
+                if (exitStatus == QProcess::NormalExit && exitCode == 0) {
+                    m_updateState.insert(QStringLiteral("state"), QStringLiteral("done"));
+                    m_updateState.insert(QStringLiteral("available"), false);
+                    m_updateState.insert(QStringLiteral("progress"), 1.0);
+                    m_updateState.insert(QStringLiteral("relaunching"), true);
+                    m_updateState.insert(QStringLiteral("message"), QStringLiteral("Update installed! Restarting Lull…"));
+                    emit updateStateChanged();
+                    emit statusPillsChanged();
+                    showToast(QStringLiteral("Update installed · Restarting Lull…"), 2200);
+                    const QString exe = QCoreApplication::applicationFilePath();
+                    QProcess::startDetached(exe, {QStringLiteral("--no-tour")});
+                    QTimer::singleShot(450, this, &StudioController::quitApp);
+                } else {
+                    m_updateState.insert(QStringLiteral("state"), QStringLiteral("error"));
+                    m_updateState.insert(QStringLiteral("progress"), 0.0);
+                    m_updateState.insert(QStringLiteral("error"), stderrText.isEmpty() ? QStringLiteral("Update build failed") : stderrText.left(180));
+                    m_updateState.insert(QStringLiteral("message"), QStringLiteral("Update failed"));
+                    emit updateStateChanged();
+                    emit statusPillsChanged();
+                    showToast(QStringLiteral("Update failed — see Settings → Tools"), 3600);
+                }
+            });
+    proc->start(QStringLiteral("/bin/bash"), {QStringLiteral("-lc"), script});
 }
 
 void StudioController::openUpdateUrl() {

@@ -178,6 +178,15 @@ if(TARGET Qt6::DBus)
     target_link_libraries(lull-studio PRIVATE Qt6::DBus)
     target_compile_definitions(lull-studio PRIVATE LULL_HAS_QT_DBUS=1)
 endif()
+execute_process(
+    COMMAND git -C "${CMAKE_CURRENT_SOURCE_DIR}" rev-parse HEAD
+    OUTPUT_VARIABLE LULL_GIT_COMMIT
+    OUTPUT_STRIP_TRAILING_WHITESPACE
+    ERROR_QUIET
+)
+if(LULL_GIT_COMMIT)
+    target_compile_definitions(lull-studio PRIVATE LULL_BUILD_COMMIT="${LULL_GIT_COMMIT}")
+endif()
 if(WIN32)
     set_target_properties(lull-studio PROPERTIES WIN32_EXECUTABLE TRUE)
 endif()
