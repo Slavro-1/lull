@@ -260,10 +260,10 @@ bool StudioController::startBridgeAndLoadSync() {
         {QStringLiteral("local_commit"), localSha.left(7)},
         {QStringLiteral("release_url"), QStringLiteral("https://github.com/Slavro-1/lull/commits/main")},
         {QStringLiteral("install_method"), hasGitCheckout ? QStringLiteral("git") : QStringLiteral("native")},
-        {QStringLiteral("install_label"), hasGitCheckout ? QStringLiteral("Git source checkout") : QStringLiteral("Native QRhi Build")},
+        {QStringLiteral("install_label"), hasGitCheckout ? QStringLiteral("Auto-update ready") : QStringLiteral("Desktop App")},
         {QStringLiteral("can_auto_install"), hasGitCheckout},
         {QStringLiteral("needs_auth"), false},
-        {QStringLiteral("message"), QStringLiteral("Lull v%1 · %2").arg(m_appVersion, localSha.isEmpty() ? QStringLiteral("Native QRhi") : localSha.left(7))},
+        {QStringLiteral("message"), QStringLiteral("Lull v%1").arg(m_appVersion)},
         {QStringLiteral("error"), QString()},
         {QStringLiteral("relaunching"), false},
     };
@@ -1116,18 +1116,18 @@ QVariantMap StudioController::createCustomWorld(const QString &name,
         "sound = \"%4\"\n"
         "main_shader = \"main.frag\"\n"
         "clock_zone = \"top_left\"\n"
-        "exposure = 1.02\n"
-        "bloom_threshold = 0.82\n"
-        "bloom_intensity = 0.24\n"
-        "vignette = 0.14\n"
-        "grain = 0.004\n"
+        "exposure = %5\n"
+        "bloom_threshold = 0.85\n"
+        "bloom_intensity = %6\n"
+        "vignette = %7\n"
+        "grain = %8\n"
         "render_scale = 1.0\n"
-        "solar_reactive = true\n\n"
+        "solar_reactive = %9\n\n"
         "[plates]\n"
         "albedo = \"plate_bg.png\"\n\n"
         "[[param]]\n"
         "name = \"intensity\"\n"
-        "label = \"Atmosphere\"\n"
+        "label = \"Effect Strength\"\n"
         "min = 0.0\n"
         "max = 1.0\n"
         "default = 0.65\n\n"
@@ -1136,7 +1136,7 @@ QVariantMap StudioController::createCustomWorld(const QString &name,
         "label = \"Motion\"\n"
         "min = 0.0\n"
         "max = 1.0\n"
-        "default = 0.50\n\n"
+        "default = %10\n\n"
         "[[param]]\n"
         "name = \"warmth\"\n"
         "label = \"Warmth\"\n"
@@ -1148,8 +1148,15 @@ QVariantMap StudioController::createCustomWorld(const QString &name,
         "label = \"Day/Night Sync\"\n"
         "min = 0.0\n"
         "max = 1.0\n"
-        "default = 0.45\n"
-    ).arg(safeName, subtitle, safeAtmo, sound);
+        "default = %11\n"
+    ).arg(safeName, subtitle, safeAtmo, sound,
+          atmoMode < 0 ? QStringLiteral("1.0") : QStringLiteral("1.02"),
+          atmoMode < 0 ? QStringLiteral("0.0") : QStringLiteral("0.22"),
+          atmoMode < 0 ? QStringLiteral("0.0") : QStringLiteral("0.12"),
+          atmoMode < 0 ? QStringLiteral("0.0") : QStringLiteral("0.003"),
+          atmoMode < 0 ? QStringLiteral("false") : QStringLiteral("true"),
+          atmoMode == 0 ? QStringLiteral("0.50") : QStringLiteral("0.0"),
+          atmoMode < 0 ? QStringLiteral("0.0") : QStringLiteral("0.35"));
 
     const QString fragText = QStringLiteral(
         "#version 460 core\n"
@@ -1185,10 +1192,13 @@ QVariantMap StudioController::createCustomWorld(const QString &name,
         "        FragColor = vec4(col, 1.0);\n"
         "        return;\n"
         "    }\n\n"
-        "    // Gentle breathing zoom + smooth parallax drift\n"
-        "    float breath = 1.0 + (0.018 * motion) * sin(t * 0.22);\n"
-        "    vec2 drift = vec2(sin(t * 0.13), cos(t * 0.11)) * (0.006 * motion);\n"
-        "    vec2 baseUv = (uv - 0.5) / breath + 0.5 + drift + u_Parallax * 0.014;\n\n"
+        "    // Only apply gentle breathing/parallax when Gentle Motion is explicitly chosen (zero unwanted sway!)\n"
+        "    vec2 baseUv = uv;\n"
+        "    if (ATMO_MODE == 0 && motion > 0.001) {\n"
+        "        float breath = 1.0 + (0.016 * motion) * sin(t * 0.22);\n"
+        "        vec2 drift = vec2(sin(t * 0.13), cos(t * 0.11)) * (0.005 * motion);\n"
+        "        baseUv = (uv - 0.5) / breath + 0.5 + drift + u_Parallax * (0.012 * motion);\n"
+        "    }\n\n"
         "    vec2 refractOff = vec2(0.0);\n"
         "    float rainGloss = 0.0;\n"
         "    if (ATMO_MODE == 1 && intensity > 0.01) {\n"
@@ -1802,17 +1812,11 @@ QString StudioController::updatePillLabel() const {
         const QString st = m_updateState.value(QStringLiteral("state")).toString();
         if (st == QStringLiteral("checking")) return QStringLiteral("Checking…");
         if (st == QStringLiteral("verifying")) return QStringLiteral("Verifying…");
-        if (st == QStringLiteral("installing")) return QStringLiteral("Installing…");
+        if (st == QStringLiteral("installing")) return QStringLiteral("Updating…");
         const int pct = qRound(m_updateState.value(QStringLiteral("progress"), 0.0).toDouble() * 100.0);
         return pct > 0 ? QStringLiteral("Updating %1%").arg(pct) : QStringLiteral("Updating…");
     }
-    const QString kind = m_updateState.value(QStringLiteral("update_kind")).toString();
-    if (kind == QStringLiteral("commit")) {
-        const QString sha = m_updateState.value(QStringLiteral("latest_commit")).toString();
-        return sha.isEmpty() ? QStringLiteral("↑ Update") : QStringLiteral("↑ Update · %1").arg(sha);
-    }
-    const QString ver = m_updateState.value(QStringLiteral("latest_version")).toString();
-    return ver.isEmpty() ? QStringLiteral("↑ Update") : QStringLiteral("↑ Update · v%1").arg(ver);
+    return QStringLiteral("↑ Update Available");
 }
 
 void StudioController::checkForUpdates(bool force) {
@@ -1822,7 +1826,7 @@ void StudioController::checkForUpdates(bool force) {
     m_updateState.insert(QStringLiteral("state"), QStringLiteral("checking"));
     m_updateState.insert(QStringLiteral("busy"), true);
     m_updateState.insert(QStringLiteral("error"), QString());
-    m_updateState.insert(QStringLiteral("message"), QStringLiteral("Checking GitHub for updates…"));
+    m_updateState.insert(QStringLiteral("message"), QStringLiteral("Checking for updates…"));
     emit updateStateChanged();
     emit statusPillsChanged();
 
@@ -1866,16 +1870,15 @@ void StudioController::checkForUpdates(bool force) {
             m_updateState.insert(QStringLiteral("latest_commit"), shortSha);
             m_updateState.insert(QStringLiteral("commit_summary"), summary);
             m_updateState.insert(QStringLiteral("summary"), summary);
-            m_updateState.insert(QStringLiteral("message"),
-                                 QStringLiteral("New update %1 · %2").arg(shortSha, summary));
-            if (force) showToast(QStringLiteral("Update %1 available").arg(shortSha), 3200);
+            m_updateState.insert(QStringLiteral("message"), QStringLiteral("Update available"));
+            if (force) showToast(QStringLiteral("A new update is available"), 3200);
         } else {
             m_updateState.insert(QStringLiteral("state"), QStringLiteral("up_to_date"));
             m_updateState.insert(QStringLiteral("available"), false);
             m_updateState.insert(QStringLiteral("update_kind"), QStringLiteral("none"));
             m_updateState.insert(QStringLiteral("latest_commit"), shortSha);
             m_updateState.insert(QStringLiteral("message"),
-                                 QStringLiteral("Lull v%1 (%2) is up to date").arg(m_appVersion, localSha.left(7)));
+                                 QStringLiteral("Lull v%1 is up to date").arg(m_appVersion));
             if (force) showToast(QStringLiteral("Lull is up to date"), 2800);
         }
         emit updateStateChanged();
@@ -1899,7 +1902,7 @@ void StudioController::installUpdate() {
     m_updateState.insert(QStringLiteral("busy"), true);
     m_updateState.insert(QStringLiteral("progress"), 0.25);
     m_updateState.insert(QStringLiteral("error"), QString());
-    m_updateState.insert(QStringLiteral("message"), QStringLiteral("Pulling latest commit & rebuilding Lull…"));
+    m_updateState.insert(QStringLiteral("message"), QStringLiteral("Downloading & installing update…"));
     emit updateStateChanged();
     emit statusPillsChanged();
 

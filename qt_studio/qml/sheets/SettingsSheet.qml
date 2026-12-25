@@ -732,7 +732,7 @@ Item {
                                     }
 
                                     GlassButton {
-                                        text: "Release ↗"
+                                        text: "What's New ↗"
                                         compact: true
                                         subtle: true
                                         visible: studio.updateAvailable && !studio.updateBusy
@@ -748,9 +748,7 @@ Item {
                                     }
 
                                     GlassButton {
-                                        text: updatesCard.updCanInstall
-                                            ? (updatesCard.updIsCommit ? "Pull & Rebuild" : "Download & Install")
-                                            : "Open Release"
+                                        text: updatesCard.updCanInstall ? "Update Now" : "Download Update"
                                         compact: true
                                         accent: true
                                         visible: studio.updateAvailable && !studio.updateBusy

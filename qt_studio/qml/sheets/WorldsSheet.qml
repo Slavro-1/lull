@@ -505,6 +505,8 @@ Item {
                                 if (res && res.ok) {
                                     sheet.creatorName = ""
                                     sheet.creatorSourcePath = ""
+                                    sheet.creatorAtmosphere = "none"
+                                    sheet.creatorSound = "none"
                                     sheet.creatorOpen = false
                                     studio.closeSheets()
                                 }
