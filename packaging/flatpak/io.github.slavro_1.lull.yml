@@ -1,0 +1,58 @@
+id: io.github.slavro_1.lull
+runtime: org.kde.Platform
+runtime-version: '6.8'
+sdk: org.kde.Sdk
+command: lull-studio
+rename-desktop-file: lull.desktop
+rename-icon: lull
+
+finish-args:
+  - --share=ipc
+  - --socket=fallback-x11
+  - --socket=wayland
+  - --socket=pulseaudio
+  - --device=dri
+  - --share=network
+  # Optional MPRIS read-only now-playing display
+  - --talk-name=org.mpris.MediaPlayer2.*
+
+modules:
+  - name: lull
+    buildsystem: cmake-ninja
+    config-opts:
+      - -DCMAKE_BUILD_TYPE=Release
+    build-commands:
+      - cmake --build . --target lull-studio lull-stage
+    install-commands:
+      - install -Dm755 /run/build/lull/qt_studio/bin/lull-studio /app/bin/lull-studio
+      - install -Dm755 /run/build/lull/qt_studio/bin/lull-stage /app/bin/lull-stage
+      - mkdir -p /app/lib/lull/qt_studio/bin /app/lib/lull/qt_studio/qml /app/lib/lull/qt_studio/shaders
+      - ln -sf /app/bin/lull-studio /app/lib/lull/qt_studio/bin/lull-studio
+      - ln -sf /app/bin/lull-stage /app/lib/lull/qt_studio/bin/lull-stage
+      - cp -r /run/build/lull/worlds /app/lib/lull/worlds
+      - cp -r /run/build/lull/data /app/lib/lull/data
+      - cp -r /run/build/lull/lull_rhi/shaders /app/lib/lull/lull_rhi/shaders
+      - cp -r /run/build/lull/qt_studio/qml/* /app/lib/lull/qt_studio/qml/
+      - cp /run/build/lull/qt_studio/shaders/*.qsb /app/lib/lull/qt_studio/shaders/
+      - install -Dm644 /run/build/lull/VERSION /app/lib/lull/VERSION
+      - install -Dm644 /run/build/lull/LICENSE /app/share/licenses/lull/LICENSE
+      - install -Dm644 /run/build/lull/assets/icons/lull.svg /app/share/icons/hicolor/scalable/apps/lull.svg
+      - install -Dm644 /run/build/lull/assets/icons/lull-symbolic.svg /app/share/icons/hicolor/scalable/apps/lull-symbolic.svg
+      - install -Dm644 /run/build/lull/packaging/io.github.slavro_1.lull.metainfo.xml /app/share/metainfo/io.github.slavro_1.lull.metainfo.xml
+      - |
+        cat > /app/share/applications/lull.desktop <<'EOF'
+        [Desktop Entry]
+        Type=Application
+        Name=Lull
+        GenericName=Living Canvas — Ambient Worlds & Soundscapes
+        Comment=Real-time ambient worlds, musical soundscapes, and custom living scenes
+        Exec=lull-studio
+        Icon=lull
+        Categories=Graphics;2DGraphics;
+        Terminal=false
+        StartupWMClass=lull-studio
+        EOF
+    sources:
+      - type: archive
+        url: https://github.com/Slavro-1/lull/archive/refs/tags/v2.0.0.tar.gz
+        sha256: REPLACE_WITH_V2_0_0_TARBALL_SHA256

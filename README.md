@@ -32,7 +32,7 @@ It runs as an automatic idle screensaver, a desktop wallpaper, a standalone wind
 - **24 real-time scenes** rendered live on your GPU (Vulkan on Linux, DirectX 12 on Windows, with automatic OpenGL fallback), from rainy windows and glowing tube amps to fluid ink, sand patterns, clouds, and deep-sea waves. Everything reacts to your mouse and scales cleanly up to 144 Hz.
 - **Turn your own photos or videos into living scenes.** No coding needed — open **Worlds → + Create** in Studio, pick any photo or short video clip, add live rain, snow, fireflies, sunbeams, or stars, pair it with a soundscape, and use it as your screensaver or wallpaper.
 - **Clocks built into every scene.** Each scene has its own clock style, or you can switch to a simple corner clock or hide it completely.
-- **Built-in ambient sound.** 20 generated soundscapes (rain on glass, crackling hearth, vinyl jazz, ocean surf, forest wind, snow temple, and more) that you can layer together. They react to live weather and time of day, run inside the app or headless in the background (`lull --ambient`), and duck automatically when your music plays.
+- **Built-in musical soundscapes.** 20 real-instrument generative soundscapes (acoustic nylon guitar, felt piano & rain, late-night Rhodes jazz, Japanese koto & flute, cello & ocean swell, wooden kalimba, concert harp, and more) with concert-hall reverb and optional nature beds. They run inside the app or headless in the background (`lull --ambient`), and duck automatically when your music plays.
 - **Live wallpapers, multi-monitor, and auto-idle.** Sets any scene as your desktop wallpaper on Linux (X11 & Wayland) and Windows, supports multi-monitor setups (mirror, companion pairs, or span), and kicks in automatically when you step away.
 - **One window to tweak everything.** Open `lull --studio` to pick or create scenes, mix audio, adjust per-scene sliders, check live now-playing media, export 4K PNGs / 1080p60 clips, or install updates straight from GitHub.
 
@@ -68,19 +68,19 @@ It runs as an automatic idle screensaver, a desktop wallpaper, a standalone wind
 
 ## Install
 
-### Windows (portable `.zip`)
+### Windows (installer `.exe` or portable `.zip`)
 
-Grab `Lull-Windows-x64.zip` from [Releases](https://github.com/Slavro-1/lull/releases) (or the latest GitHub Actions build) and unzip it anywhere:
+Grab `Lull-2.0.0-Setup-x64.exe` (one-click installer) or `Lull-2.0.0-Windows-x64.zip` (portable) from [Releases](https://github.com/Slavro-1/lull/releases):
 
-- Double-click `qt_studio/bin/lull-studio.exe` to open Studio.
+- Run the installer to get a Start Menu shortcut and clean uninstall, or unzip the portable build anywhere and launch `qt_studio/bin/lull-studio.exe`.
 - Right-click `Lull.scr` → **Install** to set Lull as your Windows screensaver.
 
 ### Debian 13+, Ubuntu 24.04+, Pop!_OS 24.04+ (`.deb`)
 
-Grab `lull_1.1.1_amd64.deb` from [Releases](https://github.com/Slavro-1/lull/releases):
+Grab `lull_2.0.0_amd64.deb` from [Releases](https://github.com/Slavro-1/lull/releases):
 
 ```bash
-sudo apt install ./lull_1.1.1_amd64.deb
+sudo apt install ./lull_2.0.0_amd64.deb
 lull --studio
 ```
 
@@ -88,11 +88,11 @@ Uninstall with `sudo apt remove lull` (your config in `~/.config/lull` stays unt
 
 ### Portable tarball (no `sudo`)
 
-Grab `lull-1.1.1-linux-x86_64.tar.xz` from [Releases](https://github.com/Slavro-1/lull/releases):
+Grab `lull-2.0.0-linux-x86_64.tar.xz` from [Releases](https://github.com/Slavro-1/lull/releases):
 
 ```bash
-tar -xf lull-1.1.1-linux-x86_64.tar.xz
-cd lull-1.1.1-linux-x86_64
+tar -xf lull-2.0.0-linux-x86_64.tar.xz
+cd lull-2.0.0-linux-x86_64
 
 ./bin/lull --studio   # run directly
 ./install-user.sh     # or install to ~/.local (remove with ./uninstall-user.sh)

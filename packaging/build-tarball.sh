@@ -8,9 +8,11 @@ ARCH="$(uname -m)"
 OUT_DIR="${1:-$ROOT/dist}"
 mkdir -p "$OUT_DIR"
 
-echo "Ensuring native engine (lull-stage) is up to date..."
-make -C "$ROOT/engine" all
-make -C "$ROOT/qt_studio" all
+if [[ ! -x "$ROOT/qt_studio/bin/lull-studio" || ! -x "$ROOT/qt_studio/bin/lull-stage" ]]; then
+  echo "Building native Qt 6.8 QRhi Studio and Stage binaries via CMake..."
+  cmake -B "$ROOT/build-v2" -G Ninja -DCMAKE_BUILD_TYPE=Release "$ROOT"
+  cmake --build "$ROOT/build-v2" --target lull-studio lull-stage
+fi
 
 EPOCH="${SOURCE_DATE_EPOCH:-$(git -C "$ROOT" log -1 --format=%ct 2>/dev/null || date +%s)}"
 STAGE="$(mktemp -d "${TMPDIR:-/tmp}/lull-tar.XXXXXX")"
@@ -227,12 +229,13 @@ Uninstall user installation (only removes manifest-verified files):
 
 Runtime notes:
 - Built on Ubuntu 24.04-era glibc (>= 2.38). Works on Ubuntu 24.04+, Pop!_OS 24.04+,
-  Debian 13+, Fedora 39+, and Arch Linux with SDL2, Cairo, Pango,
+  Debian 13+, Fedora 39+, and Arch Linux with Vulkan / OpenGL,
   PulseAudio/PipeWire, X11/Wayland, Python 3.11+, PyGObject, PyCairo, Pillow,
-  JSON-GLib, GBM, EGL, zlib and Qt 6 (Quick, QML, Layouts, OpenGL, Network, D-Bus).
-- Graphics: OpenGL 4.3+ (OpenGL 3.3 fallback for 21 fragment worlds).
+  and Qt 6.8+ (Quick, QML, Layouts, Network, ShaderTools, D-Bus).
+- Graphics: Vulkan / OpenGL via Qt 6.8 QRhi with automatic fallback.
 - For Studio on Wayland, install qt6-wayland (qt6-qtwayland on Fedora).
-- Optional: xprintidle (X11 idle detection), ffmpeg (15s H.264 MP4 video exports).
+- Includes bundled MIT-licensed acoustic instrument SoundFont (data/lull_instruments.sf2).
+- Optional: xprintidle (X11 idle detection), ffmpeg (custom video worlds & MP4 exports).
 
 Licenses:
 - See LICENSE for which files each license covers.

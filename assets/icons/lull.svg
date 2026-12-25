@@ -109,10 +109,32 @@
            Q 38.6 48, 39.5 47.5 Z"
         fill="url(#pageSurface)"/>
 
-  <!-- Clipped studio lighting layers inside the exact page boundary -->
+  <!-- Studio lighting layers using the exact page path (100% crisp in both browsers & QtSvg) -->
+  <path d="M 39.5 47.5
+           C 56 37.5, 71.5 40.5, 85.5 49
+           C 96 55.2, 103.5 52.5, 110.8 43.2
+           Q 112 42, 111.5 43.8
+           L 97.6 69.2
+           Q 96.8 70.6, 95.6 71.8
+           C 84 83.2, 70.2 84, 55.5 75.2
+           C 41.8 67, 28.5 67.4, 17.5 76.2
+           Q 16 77.3, 16.8 75.6
+           L 37.8 49
+           Q 38.6 48, 39.5 47.5 Z"
+        fill="url(#crestBloom)"/>
+  <path d="M 39.5 47.5
+           C 56 37.5, 71.5 40.5, 85.5 49
+           C 96 55.2, 103.5 52.5, 110.8 43.2
+           Q 112 42, 111.5 43.8
+           L 97.6 69.2
+           Q 96.8 70.6, 95.6 71.8
+           C 84 83.2, 70.2 84, 55.5 75.2
+           C 41.8 67, 28.5 67.4, 17.5 76.2
+           Q 16 77.3, 16.8 75.6
+           L 37.8 49
+           Q 38.6 48, 39.5 47.5 Z"
+        fill="url(#troughShade)"/>
   <g clip-path="url(#pageClip)">
-    <rect x="14" y="34" width="102" height="54" fill="url(#crestBloom)"/>
-    <rect x="14" y="34" width="102" height="54" fill="url(#troughShade)"/>
     <!-- Razor-clean top-edge specular rim light -->
     <path d="M 38.5 48.2
              C 55.5 38, 71.5 41, 85.5 49.5

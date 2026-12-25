@@ -4,22 +4,42 @@
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>GPL-3.0-or-later AND CC-BY-NC-SA-4.0</project_license>
   <name>Lull</name>
-  <summary>OpenGL 4.3+ ambient worlds, soundscapes, and live wallpapers</summary>
+  <summary>Real-time ambient worlds, musical soundscapes, and live wallpapers</summary>
   <description>
     <p>
-      Lull (Living Canvas) brings 24 ambient worlds with OpenGL 4.3+ and an OpenGL 3.3
-      fallback for fragment worlds. It includes bespoke clocks, a two-layer procedural
-      soundscape mixer, live X11 and Wayland (zwlr_layer_shell_v1) wallpapers,
-      automatic graphical-session idle activation, and a StatusNotifierItem system tray.
+      Lull (Living Canvas) brings 24 real-time GPU ambient worlds powered by Vulkan and
+      OpenGL, plus custom photo and video worlds you can create without coding. It includes
+      built-in clocks, real-instrument generative musical soundscapes (acoustic guitar,
+      felt piano, Rhodes jazz, Japanese koto, cello, kalimba, harp, and more), live X11
+      and Wayland wallpapers, automatic idle activation, and a system tray.
     </p>
   </description>
   <launchable type="desktop-id">lull.desktop</launchable>
   <url type="homepage">https://github.com/Slavro-1/lull</url>
   <url type="bugtracker">https://github.com/Slavro-1/lull/issues</url>
+  <url type="vcs-browser">https://github.com/Slavro-1/lull</url>
   <developer id="io.github.slavro_1">
     <name>Slavro-1</name>
   </developer>
   <content_rating type="oars-1.1" />
+  <screenshots>
+    <screenshot type="default">
+      <caption>Lull Studio over Sumi-e Ink Currents</caption>
+      <image>https://raw.githubusercontent.com/Slavro-1/lull/main/assets/gallery/studio_liquid_glass.jpg</image>
+    </screenshot>
+    <screenshot>
+      <caption>Built-in clocks across ambient scenes</caption>
+      <image>https://raw.githubusercontent.com/Slavro-1/lull/main/assets/gallery/clocks_showcase.jpg</image>
+    </screenshot>
+    <screenshot>
+      <caption>Midnight Studio Window</caption>
+      <image>https://raw.githubusercontent.com/Slavro-1/lull/main/assets/gallery/rainroom.jpg</image>
+    </screenshot>
+    <screenshot>
+      <caption>Analog Listening Room</caption>
+      <image>https://raw.githubusercontent.com/Slavro-1/lull/main/assets/gallery/hifi.jpg</image>
+    </screenshot>
+  </screenshots>
   <provides>
     <binary>lull</binary>
     <binary>lull-config</binary>
@@ -27,6 +47,13 @@
     <binary>lull-tray</binary>
   </provides>
   <releases>
+    <release version="2.0.0" date="2026-12-25">
+      <description>
+        <p>Major rebuild on C++20 and Qt 6.8 QRhi (Vulkan, DirectX 12, OpenGL), adding
+          real-instrument generative musical soundscapes, non-coder custom photo and video
+          worlds, cross-distro auto-idle fixes, and a refreshed monochrome app icon.</p>
+      </description>
+    </release>
     <release version="1.1.1" date="2026-12-21">
       <description>
         <p>Raises playback gain for world soundscapes, interface clicks, and chimes.</p>

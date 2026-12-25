@@ -13,9 +13,11 @@ esac
 OUT_DIR="${1:-$ROOT/dist}"
 mkdir -p "$OUT_DIR"
 
-echo "Ensuring native engine (lull-stage, liblull_engine.so) and Qt 6 Studio are up to date..."
-make -C "$ROOT/engine" all
-make -C "$ROOT/qt_studio" all
+if [[ ! -x "$ROOT/qt_studio/bin/lull-studio" || ! -x "$ROOT/qt_studio/bin/lull-stage" ]]; then
+  echo "Building native Qt 6.8 QRhi Studio and Stage binaries via CMake..."
+  cmake -B "$ROOT/build-v2" -G Ninja -DCMAKE_BUILD_TYPE=Release "$ROOT"
+  cmake --build "$ROOT/build-v2" --target lull-studio lull-stage
+fi
 
 STAGE="$(mktemp -d "${TMPDIR:-/tmp}/lull-deb.XXXXXX")"
 trap 'rm -rf "$STAGE"' EXIT
@@ -29,7 +31,7 @@ mkdir -p "$PKG_ROOT/DEBIAN"
 INSTALLED_KB="$(du -sk "$PKG_ROOT/usr" | awk '{print $1}')"
 
 # Runtime shared-library and Python deps: match Ubuntu 24.04 / Debian 13+ / Pop!_OS 24.04+
-DEPENDS="libc6 (>= 2.38), libsdl2-2.0-0, libgl1, libegl1, libegl-mesa0, libglx-mesa0, libgl1-mesa-dri, libgbm1, libcairo2, libpango-1.0-0, libpangocairo-1.0-0, libpulse0, libx11-6, libxext6, libxrandr2, libwayland-client0, libwayland-egl1, libjson-glib-1.0-0, libglib2.0-0, zlib1g, libqt6core6t64 | libqt6core6, libqt6gui6t64 | libqt6gui6, libqt6opengl6t64 | libqt6opengl6, libqt6qml6, libqt6qmlmodels6, libqt6quick6, libqt6network6t64 | libqt6network6, libqt6dbus6t64 | libqt6dbus6, qml6-module-qtqml, qml6-module-qtqml-models, qml6-module-qtqml-workerscript, qml6-module-qtquick, qml6-module-qtquick-window, qml6-module-qtquick-layouts, python3 (>= 3.11), python3-gi, python3-cairo, python3-pil"
+DEPENDS="libc6 (>= 2.38), libvulkan1 | libgl1, libegl1, libgl1-mesa-dri, libpulse0, libx11-6, libxext6, libwayland-client0, libqt6core6t64 | libqt6core6, libqt6gui6t64 | libqt6gui6, libqt6qml6, libqt6qmlmodels6, libqt6quick6, libqt6network6t64 | libqt6network6, libqt6dbus6t64 | libqt6dbus6, qml6-module-qtqml, qml6-module-qtqml-models, qml6-module-qtqml-workerscript, qml6-module-qtquick, qml6-module-qtquick-window, qml6-module-qtquick-layouts, python3 (>= 3.11), python3-gi, python3-cairo, python3-pil"
 RECOMMENDS="qt6-wayland, xprintidle, ffmpeg, playerctl, wl-clipboard | xclip"
 
 cat > "$PKG_ROOT/DEBIAN/control" <<EOF
@@ -43,12 +45,11 @@ Homepage: https://github.com/Slavro-1/lull
 Installed-Size: ${INSTALLED_KB}
 Depends: ${DEPENDS}
 Recommends: ${RECOMMENDS}
-Description: Living Canvas — OpenGL 4.3+ ambient worlds, soundscapes, and live wallpapers
- Lull (Living Canvas) ships 24 ambient worlds with OpenGL 4.3+ and an
- OpenGL 3.3 fallback for fragment worlds. It includes bespoke clocks,
- a two-layer procedural soundscape mixer, live X11 and Wayland
- (zwlr_layer_shell_v1) wallpapers, graphical-session idle activation,
- and a StatusNotifierItem system tray.
+Description: Living Canvas — ambient worlds, musical soundscapes, and live wallpapers
+ Lull (Living Canvas) ships 24 real-time GPU ambient worlds (Vulkan / OpenGL),
+ custom photo and video worlds, real-instrument generative musical soundscapes,
+ bespoke clocks, live X11 and Wayland (zwlr_layer_shell_v1) wallpapers,
+ graphical-session auto-idle activation, and a StatusNotifierItem system tray.
 EOF
 chmod 0644 "$PKG_ROOT/DEBIAN/control"
 

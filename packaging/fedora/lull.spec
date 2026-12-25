@@ -1,54 +1,43 @@
 Name:           lull
-Version:        1.1.1
+Version:        2.0.0
 Release:        1%{?dist}
-Summary:        Living Canvas — OpenGL 4.3+ ambient worlds, procedural soundscapes, and live wallpapers
+Summary:        Living Canvas — real-time ambient worlds, musical soundscapes, and live wallpapers
 License:        GPL-3.0-or-later AND CC-BY-NC-SA-4.0 AND HPND-sell-variant
 URL:            https://github.com/Slavro-1/lull
-Source0:        https://github.com/Slavro-1/lull/releases/download/v%{version}/lull-%{version}.tar.gz
+Source0:        https://github.com/Slavro-1/lull/archive/refs/tags/v%{version}/lull-%{version}.tar.gz
 
+BuildRequires:  cmake
+BuildRequires:  ninja-build
 BuildRequires:  gcc
 BuildRequires:  gcc-c++
-BuildRequires:  make
 BuildRequires:  pkgconf-pkg-config
-BuildRequires:  SDL2-devel
+BuildRequires:  vulkan-headers
+BuildRequires:  vulkan-loader-devel
 BuildRequires:  mesa-libGL-devel
 BuildRequires:  mesa-libEGL-devel
-BuildRequires:  mesa-libgbm-devel
-BuildRequires:  cairo-devel
-BuildRequires:  pango-devel
 BuildRequires:  pulseaudio-libs-devel
 BuildRequires:  libX11-devel
 BuildRequires:  libXext-devel
-BuildRequires:  libXrandr-devel
 BuildRequires:  wayland-devel
 BuildRequires:  wayland-protocols-devel
-BuildRequires:  json-glib-devel
-BuildRequires:  glib2-devel
-BuildRequires:  zlib-devel
 BuildRequires:  qt6-qtbase-devel
+BuildRequires:  qt6-qtbase-private-devel
 BuildRequires:  qt6-qtdeclarative-devel
 BuildRequires:  qt6-qtshadertools-devel
 BuildRequires:  python3 >= 3.11
 
-Requires:       SDL2
+Requires:       vulkan-loader
 Requires:       mesa-libGL
 Requires:       mesa-libEGL
 Requires:       mesa-dri-drivers
-Requires:       mesa-libgbm
-Requires:       cairo
-Requires:       pango
 Requires:       pulseaudio-libs
 Requires:       libX11
 Requires:       libXext
-Requires:       libXrandr
 Requires:       libwayland-client
-Requires:       libwayland-egl
-Requires:       json-glib
 Requires:       qt6-qtbase
 Requires:       qt6-qtdeclarative
+Requires:       qt6-qtshadertools
 Requires:       qt6-qtwayland
-Requires:       glib2
-Requires:       zlib
 Requires:       python3 >= 3.11
 Requires:       python3-gobject
 Requires:       python3-cairo
@@ -61,24 +50,23 @@ Recommends:     wl-clipboard
 Recommends:     xclip
 
 %description
-Lull (Living Canvas) ships 24 ambient worlds with OpenGL 4.3+ and an
-OpenGL 3.3 fallback for fragment worlds. It includes bespoke clocks,
-a two-layer procedural soundscape mixer, live X11 and Wayland
-(zwlr_layer_shell_v1) wallpapers, graphical-session idle activation,
-and a StatusNotifierItem system tray.
+Lull (Living Canvas) ships 24 real-time GPU ambient worlds (Vulkan / OpenGL),
+custom photo and video worlds, real-instrument generative musical soundscapes,
+bespoke clocks, live X11 and Wayland (zwlr_layer_shell_v1) wallpapers,
+graphical-session idle activation, and a StatusNotifierItem system tray.
 
 %prep
 %autosetup -n lull-%{version}
 
 %build
-%make_build -C engine all
-%make_build -C qt_studio all
+cmake -B build-v2 -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build build-v2
 
 %install
 python3 -I packaging/stage_install.py --destdir %{buildroot} --prefix /usr
 
 %check
-./engine/bin/lull-stage --version
+./build-v2/test_lull_core_and_shaders .
 python3 -I installer/install_files.py validate
 
 %files
@@ -96,6 +84,12 @@ python3 -I installer/install_files.py validate
 %{_datadir}/doc/lull/copyright
 
 %changelog
+* Fri Dec 25 2026 Slavro-1 <Slavro-1@users.noreply.github.com> - 2.0.0-1
+- Rebuilt on C++20 and Qt 6.8 QRhi (Vulkan / OpenGL / DX12)
+- Added real-instrument generative musical soundscapes (TinySoundFont + 20 acoustic instruments)
+- Added custom photo and video worlds with optional weather/particle overlays
+- Cross-distro auto-idle improvements and refreshed monochrome floating-paper icon
+
 * Mon Dec 21 2026 Slavro-1 <Slavro-1@users.noreply.github.com> - 1.1.1-1
 - Raise playback gain for soundscapes, interface clicks, and chimes
 

@@ -1,58 +1,56 @@
 # Maintainer: Slavro-1 <Slavro-1@users.noreply.github.com>
 pkgname=lull
-pkgver=1.1.1
+pkgver=2.0.0
 pkgrel=1
-pkgdesc="Living Canvas — OpenGL 4.3+ ambient worlds, procedural soundscapes, and live wallpapers"
+pkgdesc="Living Canvas — real-time ambient worlds, musical soundscapes, and live wallpapers"
 arch=('x86_64' 'aarch64')
 url="https://github.com/Slavro-1/lull"
 license=('GPL-3.0-or-later' 'CC-BY-NC-SA-4.0' 'HPND-sell-variant')
 depends=(
-  'sdl2'
+  'vulkan-icd-loader'
   'libglvnd'
   'mesa'
-  'cairo'
-  'pango'
   'libpulse'
   'libx11'
   'libxext'
-  'libxrandr'
   'wayland'
-  'json-glib'
-  'glib2'
-  'zlib'
   'python'
   'python-gobject'
   'python-cairo'
   'python-pillow'
   'qt6-base'
   'qt6-declarative'
+  'qt6-shadertools'
   'qt6-wayland'
 )
 makedepends=(
   'base-devel'
+  'cmake'
+  'ninja'
   'pkgconf'
+  'vulkan-headers'
   'wayland-protocols'
-  'qt6-shadertools'
 )
 optdepends=(
   'xprintidle: X11 graphical-session idle detection'
-  'ffmpeg: 15s H.264 MP4 video export'
+  'ffmpeg: custom video worlds and H.264 MP4 video export'
   'playerctl: MPRIS media playback controls'
   'wl-clipboard: Wayland clipboard diagnostics copy'
   'xclip: X11 clipboard diagnostics copy'
 )
-source=("${url}/releases/download/v${pkgver}/${pkgname}-${pkgver}.tar.gz")
-sha256sums=('60d145e5fd37b3d693a70ab0bb45534361f3d24f474814d37a2b4e433c41fc54')
+source=("${pkgname}-${pkgver}.tar.gz::${url}/archive/refs/tags/v${pkgver}.tar.gz")
+sha256sums=('SKIP')
 
 build() {
   cd "${srcdir}/${pkgname}-${pkgver}"
-  make -C engine all
-  make -C qt_studio all
+  cmake -B build-v2 -G Ninja \
+    -DCMAKE_BUILD_TYPE=Release
+  cmake --build build-v2
 }
 
 check() {
   cd "${srcdir}/${pkgname}-${pkgver}"
-  ./engine/bin/lull-stage --version
+  ./build-v2/test_lull_core_and_shaders .
   python3 -I installer/install_files.py validate
 }
 

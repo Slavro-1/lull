@@ -10,7 +10,7 @@ permissions:
 jobs:
   build-linux:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
         with:
@@ -55,13 +55,14 @@ jobs:
           QT_QPA_PLATFORM=xcb LIBGL_ALWAYS_SOFTWARE=1 MESA_GL_VERSION_OVERRIDE=4.6 MESA_GLSL_VERSION_OVERRIDE=460 \
             xvfb-run -a /usr/bin/python3 -m unittest discover -s tests -p 'test_*.py'
 
-      - name: Build Linux tarball
+      - name: Build Linux tarball and Debian/Ubuntu .deb
         run: |
           export SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"
           bash packaging/build-tarball.sh dist
-          (cd dist && sha256sum lull-* > SHA256SUMS-linux)
+          bash packaging/build-deb.sh dist
+          (cd dist && sha256sum lull-* lull_*.deb > SHA256SUMS-linux.txt)
 
-      - name: Upload Linux release artifact
+      - name: Upload Linux release artifacts
         uses: actions/upload-artifact@v4
         with:
           name: Lull-Linux-x64
@@ -97,7 +98,7 @@ jobs:
           cmake --build build-win
           .\build-win\test_lull_core_and_shaders.exe .
 
-      - name: Package Lull-Windows-x64.zip (Studio + Stage + Lull.scr screensaver)
+      - name: Package Windows portable .zip and Inno Setup .exe installer
         shell: pwsh
         run: |
           $Ver = (Get-Content VERSION -Raw).Trim()
@@ -106,6 +107,7 @@ jobs:
           Copy-Item "qt_studio\bin\lull-studio.exe" "$Out\qt_studio\bin\lull-studio.exe"
           Copy-Item "qt_studio\bin\lull-stage.exe"  "$Out\qt_studio\bin\lull-stage.exe"
           Copy-Item "qt_studio\bin\lull-stage.exe"  "$Out\Lull.scr"
+          Copy-Item "assets\icons\lull.ico"         "$Out\lull.ico"
           Copy-Item -Recurse "worlds" "$Out\worlds"
           Copy-Item -Recurse "data" "$Out\data"
           Copy-Item -Recurse "lull_rhi\shaders" "$Out\lull_rhi\shaders"
@@ -120,8 +122,62 @@ jobs:
           Copy-Item "$Out\qt_studio\bin\*.dll" "$Out\" -ErrorAction SilentlyContinue
           Compress-Archive -Path "$Out\*" -DestinationPath "dist\Lull-$Ver-Windows-x64.zip" -Force
 
-      - name: Upload Windows release artifact
+          # Build one-click Windows Setup .exe with Inno Setup
+          $Iscc = Get-Command iscc -ErrorAction SilentlyContinue
+          if (-not $Iscc) {
+            $Candidate = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+            if (Test-Path $Candidate) { $Iscc = $Candidate }
+          }
+          if (-not $Iscc) {
+            choco install innosetup -y --no-progress
+            $Iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          }
+          & $Iscc "/DAppVersion=$Ver" "/DStageDir=$((Resolve-Path $Out).Path)" "/DOutDir=$((Resolve-Path dist).Path)" "packaging\windows\lull.iss"
+
+          Get-ChildItem dist\*.zip, dist\*.exe | ForEach-Object {
+            $h = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower()
+            "$h  $($_.Name)"
+          } | Set-Content -Encoding ascii "dist\SHA256SUMS-windows.txt"
+
+      - name: Upload Windows release artifacts
         uses: actions/upload-artifact@v4
         with:
           name: Lull-Windows-x64
-          path: dist/*.zip
+          path: |
+            dist/*.zip
+            dist/*.exe
+            dist/SHA256SUMS-windows.txt
+
+  publish-release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [build-linux, build-windows]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-artifacts
+
+      - name: Consolidate artifacts and publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p upload
+          cp release-artifacts/Lull-Linux-x64/lull-* upload/
+          cp release-artifacts/Lull-Linux-x64/lull_*.deb upload/
+          cp release-artifacts/Lull-Windows-x64/*.zip upload/
+          cp release-artifacts/Lull-Windows-x64/*.exe upload/
+          cat release-artifacts/Lull-Linux-x64/SHA256SUMS-linux.txt \
+              release-artifacts/Lull-Windows-x64/SHA256SUMS-windows.txt > upload/SHA256SUMS.txt
+          ls -lh upload/
+          gh release create "${GITHUB_REF_NAME}" upload/* \
+            --title "Lull ${GITHUB_REF_NAME}" \
+            --notes "## What's New in Lull ${GITHUB_REF_NAME}
+          - **Cross-platform C++20 / Qt 6.8 QRhi engine** — Vulkan & OpenGL on Linux, DirectX 12 & OpenGL on Windows, up to 144 Hz.
+          - **Real-instrument musical soundscapes** — 20 acoustic instruments (nylon guitar, felt piano, Rhodes jazz, Japanese koto, cello, kalimba, harp, and more) with stereo concert-hall reverb and optional soft nature beds.
+          - **Custom photo & video worlds (no coding required)** — turn your own photos or videos into living screensavers and wallpapers with optional weather/particle overlays.
+          - **Cross-distro auto-idle & live wallpapers** — improved X11/Wayland support on Linux and native installer + screensaver (\`Lull.scr\`) on Windows.
+          - **Refreshed monochrome floating-paper app icon** and plain-English in-app updater."
