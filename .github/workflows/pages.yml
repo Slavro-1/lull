@@ -42,7 +42,7 @@ jobs:
           cp docs/trailer/index.html _site/index.html
           cp assets/gallery/trailer_poster.jpg _site/trailer_poster.jpg
           cp assets/icons/lull.svg _site/lull.svg
-          gh release download v1.1.1 -p lull-trailer.mp4 -D _site
+          gh release download v2.0.0 -p lull-trailer-v2.mp4 -D _site
           ls -lh _site
 
       - name: Upload Pages artifact

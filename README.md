@@ -14,7 +14,7 @@ Animated screensavers, live desktop wallpapers, and background music for Windows
 <a href="https://slavro-1.github.io/lull/">
   <img src="assets/gallery/trailer_poster.jpg" alt="Watch the Lull trailer" width="100%">
 </a>
-<br><sub><a href="https://slavro-1.github.io/lull/">Watch trailer (0:50, sound on)</a> · <a href="https://github.com/Slavro-1/lull/releases/download/v1.1.1/lull-trailer.mp4">Download MP4</a></sub>
+<br><sub><a href="https://slavro-1.github.io/lull/">Watch trailer (1:03, sound on)</a> · <a href="https://github.com/Slavro-1/lull/releases/download/v2.0.0/lull-trailer-v2.mp4">Download MP4</a></sub>
 
 </div>
 
