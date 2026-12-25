@@ -1,50 +1,125 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
   <defs>
-    <radialGradient id="obsidianBg" gradientUnits="userSpaceOnUse" cx="56" cy="38" r="88">
-      <stop offset="0%" stop-color="#252e46"/>
-      <stop offset="55%" stop-color="#131826"/>
-      <stop offset="100%" stop-color="#090b12"/>
+    <!-- Deep studio matte-black squircle with subtle top-left key light -->
+    <linearGradient id="bgBlack" x1="18" y1="6" x2="110" y2="122" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#22242a"/>
+      <stop offset="42%" stop-color="#121317"/>
+      <stop offset="100%" stop-color="#060608"/>
+    </linearGradient>
+
+    <!-- Soft studio radial aura behind the levitating sheet -->
+    <radialGradient id="studioAura" cx="62" cy="54" r="52" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.14"/>
+      <stop offset="52%" stop-color="#cfd6e3" stop-opacity="0.04"/>
+      <stop offset="100%" stop-color="#000000" stop-opacity="0"/>
     </radialGradient>
-    <radialGradient id="moonGlow" gradientUnits="userSpaceOnUse" cx="62" cy="48" r="44">
-      <stop offset="0%" stop-color="#fce3b6" stop-opacity="0.42"/>
-      <stop offset="48%" stop-color="#d8a866" stop-opacity="0.14"/>
-      <stop offset="100%" stop-color="#d8a866" stop-opacity="0"/>
+
+    <!-- Refined silver-glass outer rim -->
+    <linearGradient id="rimSilver" x1="14" y1="8" x2="114" y2="120" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.40"/>
+      <stop offset="35%" stop-color="#ffffff" stop-opacity="0.14"/>
+      <stop offset="70%" stop-color="#ffffff" stop-opacity="0.08"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0.24"/>
+    </linearGradient>
+
+    <!-- Silky diagonal 3D wave lighting across the pure white sheet (no harsh crease) -->
+    <linearGradient id="pageSurface" x1="22" y1="36" x2="108" y2="82" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="26%" stop-color="#f7f8fa"/>
+      <stop offset="46%" stop-color="#e5e9ef"/>
+      <stop offset="60%" stop-color="#cbd2dc"/>
+      <stop offset="78%" stop-color="#eaedf2"/>
+      <stop offset="100%" stop-color="#ffffff"/>
+    </linearGradient>
+
+    <!-- Soft specular bloom over the raised front-left wave crest -->
+    <radialGradient id="crestBloom" cx="46" cy="52" r="34" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.65"/>
+      <stop offset="60%" stop-color="#ffffff" stop-opacity="0.14"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
     </radialGradient>
-    <linearGradient id="goldCrescent" gradientUnits="userSpaceOnUse" x1="36" y1="22" x2="86" y2="70">
-      <stop offset="0%" stop-color="#fff4d9"/>
-      <stop offset="50%" stop-color="#f5d49c"/>
-      <stop offset="100%" stop-color="#c99550"/>
+
+    <!-- Subtle ambient occlusion shadow in the gentle wave trough -->
+    <radialGradient id="troughShade" cx="76" cy="68" r="26" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#4e5869" stop-opacity="0.22"/>
+      <stop offset="65%" stop-color="#4e5869" stop-opacity="0.06"/>
+      <stop offset="100%" stop-color="#4e5869" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- Crisp paper-thin underside edge gradient -->
+    <linearGradient id="edgeGrad" x1="16" y1="76" x2="98" y2="70" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#9ca4b3"/>
+      <stop offset="42%" stop-color="#b8c0ce"/>
+      <stop offset="75%" stop-color="#8b94a3"/>
+      <stop offset="100%" stop-color="#b4bcc9"/>
     </linearGradient>
-    <linearGradient id="goldRipple" gradientUnits="userSpaceOnUse" x1="24" y1="0" x2="104" y2="0">
-      <stop offset="0%" stop-color="#d8a866" stop-opacity="0.22"/>
-      <stop offset="28%" stop-color="#f7dfb0" stop-opacity="0.94"/>
-      <stop offset="50%" stop-color="#fff4db" stop-opacity="1"/>
-      <stop offset="72%" stop-color="#f7dfb0" stop-opacity="0.94"/>
-      <stop offset="100%" stop-color="#d8a866" stop-opacity="0.22"/>
-    </linearGradient>
-    <linearGradient id="rimStroke" gradientUnits="userSpaceOnUse" x1="12" y1="12" x2="116" y2="116">
-      <stop offset="0%" stop-color="#fff0cf" stop-opacity="0.52"/>
-      <stop offset="50%" stop-color="#d8b57c" stop-opacity="0.20"/>
-      <stop offset="100%" stop-color="#9e8259" stop-opacity="0.38"/>
-    </linearGradient>
+
+    <!-- Contoured floating shadow directly beneath the gliding sheet -->
+    <radialGradient id="floatShadow" cx="62" cy="97" r="42" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#000000" stop-opacity="0.90"/>
+      <stop offset="58%" stop-color="#000000" stop-opacity="0.38"/>
+      <stop offset="100%" stop-color="#000000" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- Reusable exact page path for crisp clipping (zero protruding stroke stubs!) -->
+    <clipPath id="pageClip">
+      <path d="M 39.5 47.5
+               C 56 37.5, 71.5 40.5, 85.5 49
+               C 96 55.2, 103.5 52.5, 110.8 43.2
+               Q 112 42, 111.5 43.8
+               L 97.6 69.2
+               Q 96.8 70.6, 95.6 71.8
+               C 84 83.2, 70.2 84, 55.5 75.2
+               C 41.8 67, 28.5 67.4, 17.5 76.2
+               Q 16 77.3, 16.8 75.6
+               L 37.8 49
+               Q 38.6 48, 39.5 47.5 Z"/>
+    </clipPath>
   </defs>
 
-  <!-- Main obsidian squircle -->
-  <rect x="8" y="8" width="112" height="112" rx="28" fill="url(#obsidianBg)"/>
+  <!-- Matte black squircle -->
+  <rect x="8" y="8" width="112" height="112" rx="28" fill="url(#bgBlack)"/>
+  <rect x="8" y="8" width="112" height="112" rx="28" fill="url(#studioAura)"/>
 
-  <!-- Atmospheric halo + delicate horology ring cleanly above horizon -->
-  <circle cx="62" cy="48" r="42" fill="url(#moonGlow)"/>
-  <circle cx="64" cy="47.5" r="25.5" fill="none" stroke="#f5d49c" stroke-opacity="0.22" stroke-width="1.5"/>
+  <!-- Contoured soft shadow showing true mid-air levitation -->
+  <ellipse cx="62" cy="97" rx="42" ry="7.2" fill="url(#floatShadow)"/>
 
-  <!-- Iconic Lull crescent cradling a luminous orb -->
-  <path d="M 68.5 24.5 A 21.8 21.8 0 1 0 84.5 55.4 A 17.0 17.0 0 1 1 68.5 24.5 Z" fill="url(#goldCrescent)"/>
-  <circle cx="71.2" cy="44.2" r="4.8" fill="#fff4db"/>
+  <!-- Ultra-thin sculpted underside edge (exact flush fit, zero corner stubs!) -->
+  <path d="M 16.9 76.4
+           C 28.2 67.6, 41.8 67.2, 55.5 75.4
+           C 70.2 84.2, 84 83.4, 95.8 72
+           L 97.4 70.1
+           L 96.6 72.1
+           C 84.6 85, 70.4 85.9, 55.2 76.9
+           C 41.6 68.8, 28.4 69.2, 17.4 77.6
+           Q 16.2 78.2, 16.9 76.4 Z"
+        fill="url(#edgeGrad)"/>
 
-  <!-- Calm luminous horizon + water reflection ripples -->
-  <rect x="25" y="77.5" width="78" height="3.6" rx="1.8" fill="url(#goldRipple)"/>
-  <rect x="36" y="87.5" width="56" height="3.0" rx="1.5" fill="url(#goldRipple)" opacity="0.78"/>
-  <rect x="48" y="96.8" width="32" height="2.4" rx="1.2" fill="url(#goldRipple)" opacity="0.52"/>
+  <!-- Main horizontal floating pure-white page in crisp 3D perspective -->
+  <path d="M 39.5 47.5
+           C 56 37.5, 71.5 40.5, 85.5 49
+           C 96 55.2, 103.5 52.5, 110.8 43.2
+           Q 112 42, 111.5 43.8
+           L 97.6 69.2
+           Q 96.8 70.6, 95.6 71.8
+           C 84 83.2, 70.2 84, 55.5 75.2
+           C 41.8 67, 28.5 67.4, 17.5 76.2
+           Q 16 77.3, 16.8 75.6
+           L 37.8 49
+           Q 38.6 48, 39.5 47.5 Z"
+        fill="url(#pageSurface)"/>
 
-  <!-- Subtle specular inner border -->
-  <rect x="9" y="9" width="110" height="110" rx="27" fill="none" stroke="url(#rimStroke)" stroke-width="2"/>
+  <!-- Clipped studio lighting layers inside the exact page boundary -->
+  <g clip-path="url(#pageClip)">
+    <rect x="14" y="34" width="102" height="54" fill="url(#crestBloom)"/>
+    <rect x="14" y="34" width="102" height="54" fill="url(#troughShade)"/>
+    <!-- Razor-clean top-edge specular rim light -->
+    <path d="M 38.5 48.2
+             C 55.5 38, 71.5 41, 85.5 49.5
+             C 96 55.8, 103.8 53, 111.5 43.2"
+          fill="none" stroke="#ffffff" stroke-opacity="0.95" stroke-width="1.6"/>
+  </g>
+
+  <!-- Subtle outer glass rim -->
+  <rect x="9" y="9" width="110" height="110" rx="27" fill="none" stroke="url(#rimSilver)" stroke-width="1.8"/>
 </svg>
