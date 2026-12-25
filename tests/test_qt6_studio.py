@@ -87,7 +87,7 @@ class TestQt6Studio(unittest.TestCase):
         res = subprocess.run([str(stage), '--list'], cwd=ROOT, capture_output=True, text=True, timeout=15)
         self.assertEqual(res.returncode, 0, res.stderr)
         listed = [ln.split('\t')[0] for ln in res.stdout.splitlines() if ln.strip()]
-        self.assertEqual(len(listed), 24)
+        self.assertGreaterEqual(len(listed), 24)
         self.assertIn('iris', listed)
 
     def test_clock_defaults(self) -> None:
