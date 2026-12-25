@@ -188,7 +188,7 @@ std::string ConfigStore::defaultConfigDir() {
     if (const char *home = std::getenv("HOME"); home && *home) {
         return (fs::path(home) / "Library" / "Application Support" / "Lull").string();
     }
-    return "/tmp/lull_config";
+    return "/tmp/lull-" + std::to_string(static_cast<unsigned long>(::getuid())) + "/config";
 #else
     if (const char *xdg = std::getenv("XDG_CONFIG_HOME"); xdg && *xdg) {
         return (fs::path(xdg) / "lull").string();
@@ -196,7 +196,7 @@ std::string ConfigStore::defaultConfigDir() {
     if (const char *home = std::getenv("HOME"); home && *home) {
         return (fs::path(home) / ".config" / "lull").string();
     }
-    return "/tmp/lull_config";
+    return "/tmp/lull-" + std::to_string(static_cast<unsigned long>(::getuid())) + "/config";
 #endif
 }
 
@@ -210,7 +210,7 @@ std::string ConfigStore::defaultCacheDir() {
     if (const char *home = std::getenv("HOME"); home && *home) {
         return (fs::path(home) / "Library" / "Caches" / "Lull").string();
     }
-    return "/tmp/lull_cache";
+    return "/tmp/lull-" + std::to_string(static_cast<unsigned long>(::getuid())) + "/cache";
 #else
     if (const char *xdg = std::getenv("XDG_CACHE_HOME"); xdg && *xdg) {
         return (fs::path(xdg) / "lull").string();
@@ -218,7 +218,7 @@ std::string ConfigStore::defaultCacheDir() {
     if (const char *home = std::getenv("HOME"); home && *home) {
         return (fs::path(home) / ".cache" / "lull").string();
     }
-    return "/tmp/lull_cache";
+    return "/tmp/lull-" + std::to_string(static_cast<unsigned long>(::getuid())) + "/cache";
 #endif
 }
 
@@ -234,7 +234,7 @@ std::string ConfigStore::defaultUserWorldsDir() {
     if (const char *home = std::getenv("HOME"); home && *home) {
         return (fs::path(home) / ".local" / "share" / "lull" / "worlds").string();
     }
-    return "/tmp/lull_worlds";
+    return "/tmp/lull-" + std::to_string(static_cast<unsigned long>(::getuid())) + "/worlds";
 #endif
 }
 

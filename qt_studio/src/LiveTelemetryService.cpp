@@ -297,6 +297,7 @@ void LiveTelemetryService::refreshWeatherIfDue() {
 void LiveTelemetryService::fetchGeoThenWeather() {
     m_weatherInFlight = true;
     QNetworkRequest req(QUrl(QStringLiteral("https://get.geojs.io/v1/ip/geo.json")));
+    req.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
     req.setTransferTimeout(6000);
     QNetworkReply *reply = m_net.get(req);
     connect(reply, &QNetworkReply::finished, this, [this, reply]() {
@@ -305,7 +306,7 @@ void LiveTelemetryService::fetchGeoThenWeather() {
             m_weatherInFlight = false;
             return;
         }
-        const QJsonObject o = QJsonDocument::fromJson(reply->readAll()).object();
+        const QJsonObject o = QJsonDocument::fromJson(reply->read(512 * 1024)).object();
         const double lat = o.value(QStringLiteral("latitude")).toString().toDouble();
         const double lon = o.value(QStringLiteral("longitude")).toString().toDouble();
         if (std::abs(lat) > 1e-4 || std::abs(lon) > 1e-4) {
@@ -334,13 +335,14 @@ void LiveTelemetryService::fetchOpenMeteo(double lat, double lon) {
         .arg(lat, 0, 'f', 4)
         .arg(lon, 0, 'f', 4);
     QNetworkRequest req{QUrl(urlStr)};
+    req.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
     req.setTransferTimeout(7000);
     QNetworkReply *reply = m_net.get(req);
     connect(reply, &QNetworkReply::finished, this, [this, reply]() {
         reply->deleteLater();
         m_weatherInFlight = false;
         if (reply->error() != QNetworkReply::NoError) return;
-        const QJsonObject cur = QJsonDocument::fromJson(reply->readAll()).object()
+        const QJsonObject cur = QJsonDocument::fromJson(reply->read(512 * 1024)).object()
                                     .value(QStringLiteral("current")).toObject();
         if (cur.isEmpty()) return;
 
@@ -401,13 +403,14 @@ void LiveTelemetryService::fetchCosmos() {
 
     // 1. NOAA Kp index
     QNetworkRequest kpReq(QUrl(QStringLiteral("https://services.swpc.noaa.gov/products/noaa-planetary-k-index.json")));
+    kpReq.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
     kpReq.setTransferTimeout(6000);
     QNetworkReply *kpRep = m_net.get(kpReq);
     connect(kpRep, &QNetworkReply::finished, this, [this, kpRep, saveCosmosCache]() {
         kpRep->deleteLater();
         m_cosmosInFlight = false;
         if (kpRep->error() != QNetworkReply::NoError) return;
-        const QJsonArray arr = QJsonDocument::fromJson(kpRep->readAll()).array();
+        const QJsonArray arr = QJsonDocument::fromJson(kpRep->read(512 * 1024)).array();
         if (arr.size() >= 2) {
             const QJsonArray last = arr.last().toArray();
             if (last.size() >= 2) {
@@ -424,12 +427,13 @@ void LiveTelemetryService::fetchCosmos() {
 
     // 2. NOAA Solar Wind Bz
     QNetworkRequest bzReq(QUrl(QStringLiteral("https://services.swpc.noaa.gov/products/solar-wind/mag-1-minute.json")));
+    bzReq.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
     bzReq.setTransferTimeout(6000);
     QNetworkReply *bzRep = m_net.get(bzReq);
     connect(bzRep, &QNetworkReply::finished, this, [this, bzRep, saveCosmosCache]() {
         bzRep->deleteLater();
         if (bzRep->error() != QNetworkReply::NoError) return;
-        const QJsonArray arr = QJsonDocument::fromJson(bzRep->readAll()).array();
+        const QJsonArray arr = QJsonDocument::fromJson(bzRep->read(512 * 1024)).array();
         for (int i = arr.size() - 1; i >= 1; --i) {
             const QJsonArray row = arr.at(i).toArray();
             if (row.size() >= 4) {
@@ -450,12 +454,13 @@ void LiveTelemetryService::fetchCosmos() {
     const double lon = (std::abs(m_cfgLat) > 1e-4 || std::abs(m_cfgLon) > 1e-4) ? m_cfgLon : m_geoLon;
     if (std::abs(lat) > 1e-4 || std::abs(lon) > 1e-4) {
         QNetworkRequest issReq(QUrl(QStringLiteral("https://api.wheretheiss.at/v1/satellites/25544")));
+        issReq.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
         issReq.setTransferTimeout(6000);
         QNetworkReply *issRep = m_net.get(issReq);
         connect(issRep, &QNetworkReply::finished, this, [this, issRep, lat, lon, saveCosmosCache]() {
             issRep->deleteLater();
             if (issRep->error() != QNetworkReply::NoError) return;
-            const QJsonObject o = QJsonDocument::fromJson(issRep->readAll()).object();
+            const QJsonObject o = QJsonDocument::fromJson(issRep->read(512 * 1024)).object();
             if (o.contains(QStringLiteral("latitude")) && o.contains(QStringLiteral("longitude"))) {
                 const double km = haversineKm(lat, lon,
                                               o.value(QStringLiteral("latitude")).toDouble(),

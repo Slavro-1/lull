@@ -4,10 +4,11 @@
 
 # Lull
 
-Animated scenes, ambient sound, and live wallpapers for Linux.
+Animated scenes, ambient sound, and live wallpapers for Linux and Windows.
 
 [![Release](https://img.shields.io/github/v/release/Slavro-1/lull?style=flat-square&color=8ab4f8)](https://github.com/Slavro-1/lull/releases)
-[![Linux](https://img.shields.io/badge/Linux-X11%20%26%20Wayland-2d333b.svg?style=flat-square)](#compatibility)
+[![Linux](https://img.shields.io/badge/Linux-Vulkan%20%2F%20OpenGL-2d333b.svg?style=flat-square)](#compatibility)
+[![Windows](https://img.shields.io/badge/Windows-DirectX%2012%20%2F%20OpenGL-2d333b.svg?style=flat-square)](#install)
 [![License](https://img.shields.io/badge/License-GPLv3%20%2F%20CC%20BY--NC--SA-e6c088.svg?style=flat-square)](#license)
 
 <br>
@@ -21,18 +22,19 @@ Animated scenes, ambient sound, and live wallpapers for Linux.
 
 <br>
 
-Most screens just go black when you step away. Lull puts something nicer on them instead: 24 real-time animated scenes, built-in ambient sound, and live wallpapers for Linux desktops.
+Most screens just go black when you step away. Lull puts something nicer on them instead: 24 real-time animated scenes, built-in ambient sound, custom photo/video scenes, and live wallpapers for Linux and Windows.
 
 It runs as an automatic idle screensaver, a desktop wallpaper, a standalone window (`lull --studio`), or just background audio with no GPU usage (`lull --ambient`).
 
 
 ## What it does
 
-- **24 real-time scenes** rendered live on your GPU, from rainy windows and glowing tube amps to fluid ink, sand patterns, clouds, and deep-sea waves. Everything reacts to your mouse and scales up to 144 Hz.
+- **24 real-time scenes** rendered live on your GPU (Vulkan on Linux, DirectX 12 on Windows, with automatic OpenGL fallback), from rainy windows and glowing tube amps to fluid ink, sand patterns, clouds, and deep-sea waves. Everything reacts to your mouse and scales cleanly up to 144 Hz.
+- **Turn your own photos or videos into living scenes.** No coding needed — open **Worlds → + Create** in Studio, pick any photo or short video clip, add live rain, snow, fireflies, sunbeams, or stars, pair it with a soundscape, and use it as your screensaver or wallpaper.
 - **Clocks built into every scene.** Each scene has its own clock style, or you can switch to a simple corner clock or hide it completely.
-- **Built-in ambient sound.** 20 generated soundscapes (rain, vinyl jazz, ocean waves, cedar fire, snow temple, and more) that you can layer together. Works inside the app or headless in the background via `lull --ambient`, and ducks automatically when your music plays.
-- **Live wallpapers and auto-idle.** Sets any scene as your desktop wallpaper on X11 and Wayland (pauses automatically when covered by a window), or kicks in after your idle timer.
-- **One window to tweak everything.** Open `lull --studio` to pick scenes, mix audio, adjust per-scene sliders, check live now-playing media, export 4K PNGs / 1080p60 clips, or install updates from GitHub.
+- **Built-in ambient sound.** 20 generated soundscapes (rain on glass, crackling hearth, vinyl jazz, ocean surf, forest wind, snow temple, and more) that you can layer together. They react to live weather and time of day, run inside the app or headless in the background (`lull --ambient`), and duck automatically when your music plays.
+- **Live wallpapers, multi-monitor, and auto-idle.** Sets any scene as your desktop wallpaper on Linux (X11 & Wayland) and Windows, supports multi-monitor setups (mirror, companion pairs, or span), and kicks in automatically when you step away.
+- **One window to tweak everything.** Open `lull --studio` to pick or create scenes, mix audio, adjust per-scene sliders, check live now-playing media, export 4K PNGs / 1080p60 clips, or install updates straight from GitHub.
 
 ## Screenshots
 
@@ -65,6 +67,13 @@ It runs as an automatic idle screensaver, a desktop wallpaper, a standalone wind
 </p>
 
 ## Install
+
+### Windows (portable `.zip`)
+
+Grab `Lull-Windows-x64.zip` from [Releases](https://github.com/Slavro-1/lull/releases) (or the latest GitHub Actions build) and unzip it anywhere:
+
+- Double-click `qt_studio/bin/lull-studio.exe` to open Studio.
+- Right-click `Lull.scr` → **Install** to set Lull as your Windows screensaver.
 
 ### Debian 13+, Ubuntu 24.04+, Pop!_OS 24.04+ (`.deb`)
 
@@ -146,8 +155,8 @@ lull-idle --diagnose                                    # check auto-idle setup
 
 ## Compatibility
 
-- **Desktops:** Works on X11 (KDE, XFCE, i3, Openbox) and Wayland (KDE Plasma, Hyprland, Sway, Niri, COSMIC, GNOME). Live wallpapers work everywhere except GNOME/Mutter on Wayland (Mutter doesn't support the layer-shell protocol, so Lull refuses cleanly).
-- **GPUs:** Needs OpenGL 3.3+ (OpenGL 4.3+ for the 3 GPU-compute scenes: *Ferrofluid*, *Chladni*, and *Gilded Physarum*). Older integrated GPUs like Intel HD 3000 run all 21 standard scenes fine. Background audio (`lull --ambient`) needs no GPU at all.
+- **Operating systems & desktops:** Windows 10/11 (DirectX 12 / OpenGL) and Linux on X11 (KDE, XFCE, i3, Openbox) and Wayland (KDE Plasma, Hyprland, Sway, Niri, COSMIC, GNOME). Live wallpapers work everywhere except GNOME/Mutter on Wayland (Mutter doesn't support the layer-shell protocol, so Lull refuses cleanly).
+- **GPUs:** Runs natively on Vulkan (Linux) and DirectX 12 (Windows), with automatic OpenGL 3.3+ fallback for older GPUs (OpenGL 4.3+ / Vulkan / DX12 for the 3 GPU-compute scenes: *Ferrofluid*, *Chladni*, and *Gilded Physarum*). Background audio (`lull --ambient`) needs no GPU at all.
 - **Privacy:** Local weather and audio reactivity are off by default. Set `LULL_OFFLINE=1` to disable all network access (including update checks).
 
 <details>
@@ -179,19 +188,23 @@ Hybrid GPU laptops can force the discrete GPU with `__NV_PRIME_RENDER_OFFLOAD=1 
 ### Layout & dev commands
 
 ```text
-engine/       C11 / OpenGL renderer (liblull_engine.so + lull-stage)
-qt_studio/    Qt 6 / C++20 / QML Studio UI (lull-studio)
-data/         Shared studio metadata (moods, playlists, soundscapes, clocks)
-worlds/       24 GLSL scenes + manifests
-lull_app/     CLI, config, audio mixer, idle watcher, tray, updater
-installer/    Dependency checker and install manifest
-packaging/    Debian, tarball, Arch, and Fedora packaging
-tests/        Unit and integration tests
+lull_core/     Pure C++20 engine core (world catalog, audio synth, clock, config)
+lull_rhi/      Cross-platform Qt 6.8 QRhi multipass renderer (Vulkan, D3D12, Metal, OpenGL)
+lull_platform/ OS adapters for Linux (X11/Wayland), Windows (WorkerW/.scr), and macOS
+lull_stage/    Standalone screensaver, wallpaper, ambient, and export runner (lull-stage)
+qt_studio/     Qt 6 / C++20 / QML Studio UI (lull-studio)
+data/          Shared studio metadata (moods, playlists, soundscapes, clocks)
+worlds/        24 GLSL scenes + manifests
+lull_app/      Linux CLI, idle watcher, tray, and desktop helpers
+installer/     Dependency checker and install manifest
+packaging/     Debian, tarball, Arch, and Fedora packaging
+tests/         Unit and integration tests
 ```
 
 ```bash
-make -C engine all
-make -C qt_studio
+cmake -B build-v2 -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build build-v2
+./build-v2/test_lull_core_and_shaders .
 /usr/bin/python3 installer/install_files.py validate
 /usr/bin/python3 -m unittest discover -s tests -p 'test_*.py'
 ```

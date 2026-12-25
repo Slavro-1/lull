@@ -99,10 +99,17 @@ Paths resolvePaths(const QString &worldsArg) {
 }
 
 QString runtimeSocketPath(const QString &name) {
-    const QString runtimeDir = qEnvironmentVariableIsSet("XDG_RUNTIME_DIR")
-        ? qEnvironmentVariable("XDG_RUNTIME_DIR")
-        : QStringLiteral("/tmp");
-    return QDir(runtimeDir).filePath(name);
+    if (qEnvironmentVariableIsSet("XDG_RUNTIME_DIR")) {
+        return QDir(qEnvironmentVariable("XDG_RUNTIME_DIR")).filePath(name);
+    }
+#ifndef _WIN32
+    const QString fallback = QStringLiteral("/tmp/lull-%1").arg(static_cast<qulonglong>(::getuid()));
+    QDir().mkpath(fallback);
+    ::chmod(fallback.toUtf8().constData(), 0700);
+    return QDir(fallback).filePath(name);
+#else
+    return QDir(QDir::tempPath()).filePath(name);
+#endif
 }
 
 struct RhiBundle {
@@ -440,7 +447,7 @@ int runAmbientDaemon(const Paths &paths, const QString &worldArg, lull::StudioSe
     QObject::connect(&server, &QLocalServer::newConnection, &server, [&]() {
         while (QLocalSocket *sock = server.nextPendingConnection()) {
             QObject::connect(sock, &QLocalSocket::readyRead, sock, [&, sock]() {
-                const QString cmd = QString::fromUtf8(sock->readAll()).trimmed();
+                const QString cmd = QString::fromUtf8(sock->read(4096)).trimmed();
                 const QStringList parts = cmd.split(' ', Qt::SkipEmptyParts);
                 const QString verb = parts.isEmpty() ? QString() : parts[0].toLower();
                 const QString arg = parts.size() > 1 ? parts[1] : QString();
@@ -713,7 +720,7 @@ private:
             QObject::connect(&m_ipcServer, &QLocalServer::newConnection, this, [this]() {
                 while (QLocalSocket *sock = m_ipcServer.nextPendingConnection()) {
                     QObject::connect(sock, &QLocalSocket::readyRead, sock, [this, sock]() {
-                        const QString cmd = QString::fromUtf8(sock->readAll()).trimmed();
+                        const QString cmd = QString::fromUtf8(sock->read(4096)).trimmed();
                         const QStringList parts = cmd.split(' ', Qt::SkipEmptyParts);
                         const QString verb = parts.isEmpty() ? QString() : parts[0].toLower();
                         const QString arg = parts.size() > 1 ? parts[1] : QString();

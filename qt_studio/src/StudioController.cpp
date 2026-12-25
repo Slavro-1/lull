@@ -33,6 +33,7 @@
 #include <cmath>
 #ifndef _WIN32
 #include <sys/stat.h>
+#include <unistd.h>
 #endif
 
 namespace {
@@ -75,18 +76,29 @@ lull::toml::Value variantToTomlValue(const QVariant &v) {
     }
 }
 
+QString safeRuntimeDir() {
+    if (qEnvironmentVariableIsSet("XDG_RUNTIME_DIR")) {
+        return qEnvironmentVariable("XDG_RUNTIME_DIR");
+    }
+#ifndef _WIN32
+    const QString fallback = QStringLiteral("/tmp/lull-%1").arg(static_cast<qulonglong>(::getuid()));
+    QDir().mkpath(fallback);
+    ::chmod(fallback.toUtf8().constData(), 0700);
+    return fallback;
+#else
+    return QDir::tempPath();
+#endif
+}
+
 bool pingLocalSocket(const QString &sockName) {
-    const QString runtimeDir = qEnvironmentVariableIsSet("XDG_RUNTIME_DIR")
-        ? qEnvironmentVariable("XDG_RUNTIME_DIR")
-        : QStringLiteral("/tmp");
-    const QString path = QDir(runtimeDir).filePath(sockName);
+    const QString path = QDir(safeRuntimeDir()).filePath(sockName);
     if (!QFileInfo::exists(path)) return false;
     QLocalSocket sock;
     sock.connectToServer(path);
     if (!sock.waitForConnected(150)) return false;
     sock.write("status\n");
     sock.flush();
-    const bool ok = sock.waitForReadyRead(220) && sock.readAll().contains("\"ok\":true");
+    const bool ok = sock.waitForReadyRead(220) && sock.read(4096).contains("\"ok\":true");
     sock.disconnectFromServer();
     return ok;
 }
@@ -344,10 +356,7 @@ void StudioController::saveWindowGeometryAndShutdown() {
 }
 
 void StudioController::startIpcServer() {
-    const QString runtimeDir = qEnvironmentVariableIsSet("XDG_RUNTIME_DIR")
-        ? qEnvironmentVariable("XDG_RUNTIME_DIR")
-        : QStringLiteral("/tmp");
-    m_ipcSocketPath = QDir(runtimeDir).filePath(QStringLiteral("lull-stage.sock"));
+    m_ipcSocketPath = QDir(safeRuntimeDir()).filePath(QStringLiteral("lull-stage.sock"));
     QFile::remove(m_ipcSocketPath);
     if (m_ipcServer.listen(m_ipcSocketPath)) {
 #ifndef _WIN32
@@ -360,7 +369,7 @@ void StudioController::startIpcServer() {
 void StudioController::onIpcNewConnection() {
     while (QLocalSocket *sock = m_ipcServer.nextPendingConnection()) {
         connect(sock, &QLocalSocket::readyRead, sock, [this, sock]() {
-            const QByteArray raw = sock->readAll();
+            const QByteArray raw = sock->read(4096);
             const QString cmd = QString::fromUtf8(raw).trimmed();
             const QJsonObject reply = cmd.isEmpty()
                 ? QJsonObject{{QStringLiteral("ok"), false}, {QStringLiteral("error"), QStringLiteral("empty command")}}
@@ -969,6 +978,10 @@ QVariantMap StudioController::createCustomWorld(const QString &name,
     if (!srcInfo.exists() || !srcInfo.isFile()) {
         return fail(QStringLiteral("Please choose a photo or video file first."));
     }
+    const QString canonicalSrc = srcInfo.canonicalFilePath();
+    if (canonicalSrc.isEmpty()) {
+        return fail(QStringLiteral("Could not resolve selected media file."));
+    }
 
     QString displayName = name.trimmed();
     if (displayName.isEmpty()) displayName = srcInfo.completeBaseName();
@@ -1014,10 +1027,13 @@ QVariantMap StudioController::createCustomWorld(const QString &name,
             return fail(QStringLiteral("Install ffmpeg to import video clips, or pick a photo instead."));
         }
         // Extract a crisp 4x4 (16-frame) animated loop atlas (960x540 per tile -> 3840x2160)
+        // Lock ffmpeg to local files only (prevents protocol/flag injection from crafted filenames)
+        const QString ffInput = QStringLiteral("file:") + canonicalSrc;
         QProcess ff;
         ff.start(ffmpeg, {
             QStringLiteral("-y"),
-            QStringLiteral("-i"), srcPath,
+            QStringLiteral("-protocol_whitelist"), QStringLiteral("file"),
+            QStringLiteral("-i"), ffInput,
             QStringLiteral("-vf"),
             QStringLiteral("fps=4,scale=960:540:force_original_aspect_ratio=increase,crop=960:540,tile=4x4"),
             QStringLiteral("-frames:v"), QStringLiteral("1"),
@@ -1030,7 +1046,8 @@ QVariantMap StudioController::createCustomWorld(const QString &name,
         QProcess ffThumb;
         ffThumb.start(ffmpeg, {
             QStringLiteral("-y"),
-            QStringLiteral("-i"), srcPath,
+            QStringLiteral("-protocol_whitelist"), QStringLiteral("file"),
+            QStringLiteral("-i"), ffInput,
             QStringLiteral("-vf"),
             QStringLiteral("scale=512:288:force_original_aspect_ratio=increase,crop=512:288"),
             QStringLiteral("-frames:v"), QStringLiteral("1"),
@@ -1038,7 +1055,7 @@ QVariantMap StudioController::createCustomWorld(const QString &name,
         });
         ffThumb.waitForFinished(10000);
     } else {
-        QImage img(srcPath);
+        QImage img(canonicalSrc);
         if (img.isNull()) {
             QDir(worldDirPath).removeRecursively();
             return fail(QStringLiteral("Could not read that image file."));
@@ -1059,16 +1076,22 @@ QVariantMap StudioController::createCustomWorld(const QString &name,
     }
 
     int atmoMode = 1; // rain
+    QString safeAtmo = QStringLiteral("rain");
     QString atmoLabel = QStringLiteral("Rain on glass");
-    if (atmosphere == QStringLiteral("clean")) { atmoMode = 0; atmoLabel = QStringLiteral("Calm breathing"); }
-    else if (atmosphere == QStringLiteral("rain")) { atmoMode = 1; atmoLabel = QStringLiteral("Rain on glass"); }
-    else if (atmosphere == QStringLiteral("snow")) { atmoMode = 2; atmoLabel = QStringLiteral("Drifting snow"); }
-    else if (atmosphere == QStringLiteral("fireflies")) { atmoMode = 3; atmoLabel = QStringLiteral("Warm fireflies"); }
-    else if (atmosphere == QStringLiteral("sunbeams")) { atmoMode = 4; atmoLabel = QStringLiteral("Golden sunbeams"); }
-    else if (atmosphere == QStringLiteral("stars")) { atmoMode = 5; atmoLabel = QStringLiteral("Starry shimmer"); }
+    if (atmosphere == QStringLiteral("clean")) { atmoMode = 0; safeAtmo = QStringLiteral("clean"); atmoLabel = QStringLiteral("Calm breathing"); }
+    else if (atmosphere == QStringLiteral("rain")) { atmoMode = 1; safeAtmo = QStringLiteral("rain"); atmoLabel = QStringLiteral("Rain on glass"); }
+    else if (atmosphere == QStringLiteral("snow")) { atmoMode = 2; safeAtmo = QStringLiteral("snow"); atmoLabel = QStringLiteral("Drifting snow"); }
+    else if (atmosphere == QStringLiteral("fireflies")) { atmoMode = 3; safeAtmo = QStringLiteral("fireflies"); atmoLabel = QStringLiteral("Warm fireflies"); }
+    else if (atmosphere == QStringLiteral("sunbeams")) { atmoMode = 4; safeAtmo = QStringLiteral("sunbeams"); atmoLabel = QStringLiteral("Golden sunbeams"); }
+    else if (atmosphere == QStringLiteral("stars")) { atmoMode = 5; safeAtmo = QStringLiteral("stars"); atmoLabel = QStringLiteral("Starry shimmer"); }
 
-    const QString sound = soundPreset.trimmed().isEmpty() ? QStringLiteral("window_rain") : soundPreset.trimmed();
+    QString sound = soundPreset.trimmed().toLower();
+    sound.remove(QRegularExpression(QStringLiteral("[^a-z0-9_]")));
+    if (sound.isEmpty()) sound = QStringLiteral("window_rain");
+
     QString safeName = displayName;
+    safeName.remove(QRegularExpression(QStringLiteral("[\\r\\n\\t]")));
+    safeName.replace(QLatin1Char('\\'), QLatin1Char(' '));
     safeName.replace(QLatin1Char('"'), QLatin1Char('\''));
 
     const QString subtitle = isVideo
@@ -1116,7 +1139,7 @@ QVariantMap StudioController::createCustomWorld(const QString &name,
         "min = 0.0\n"
         "max = 1.0\n"
         "default = 0.45\n"
-    ).arg(safeName, subtitle, atmosphere, sound);
+    ).arg(safeName, subtitle, safeAtmo, sound);
 
     const QString fragText = QStringLiteral(
         "#version 460 core\n"
@@ -1247,15 +1270,23 @@ QVariantMap StudioController::createCustomWorld(const QString &name,
 }
 
 bool StudioController::deleteCustomWorld(const QString &worldId) {
-    if (worldId.isEmpty() || !worldId.startsWith(QStringLiteral("custom_"))) {
+    static const QRegularExpression kValidCustomId(QStringLiteral("^custom_[a-z0-9_]{1,64}$"));
+    if (!kValidCustomId.match(worldId).hasMatch()) {
         showToast(QStringLiteral("Only custom worlds can be deleted."), 2400);
         return false;
     }
     const QString userRoot = QString::fromStdString(lull::ConfigStore::defaultUserWorldsDir());
-    const QString targetPath = QDir(userRoot).filePath(worldId);
+    const QString canonRoot = QFileInfo(userRoot).canonicalFilePath();
+    if (canonRoot.isEmpty()) return false;
+    const QString targetPath = QDir(canonRoot).filePath(worldId);
     QFileInfo fi(targetPath);
-    if (!fi.exists() || !fi.isDir()) return false;
-    if (!QDir(targetPath).removeRecursively()) {
+    if (!fi.exists() || !fi.isDir() || fi.isSymLink()) return false;
+    const QString canonTarget = fi.canonicalFilePath();
+    if (!canonTarget.startsWith(canonRoot + QLatin1Char('/'))) {
+        showToast(QStringLiteral("Refused unsafe world path."), 2600);
+        return false;
+    }
+    if (!QDir(canonTarget).removeRecursively()) {
         showToast(QStringLiteral("Could not delete custom world."), 2600);
         return false;
     }
@@ -1774,6 +1805,7 @@ void StudioController::checkForUpdates(bool force) {
     QNetworkRequest req(QUrl(QStringLiteral("https://api.github.com/repos/Slavro-1/lull/commits/main")));
     req.setRawHeader("User-Agent", "Lull-Studio-QRhi");
     req.setRawHeader("Accept", "application/vnd.github+json");
+    req.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
     req.setTransferTimeout(7000);
     QNetworkReply *reply = m_updateNet.get(req);
     connect(reply, &QNetworkReply::finished, this, [this, reply, force]() {
@@ -1788,7 +1820,7 @@ void StudioController::checkForUpdates(bool force) {
             if (force) showToast(QStringLiteral("Update check failed"), 3000);
             return;
         }
-        const QJsonObject o = QJsonDocument::fromJson(reply->readAll()).object();
+        const QJsonObject o = QJsonDocument::fromJson(reply->read(512 * 1024)).object();
         const QString remoteSha = o.value(QStringLiteral("sha")).toString().trimmed();
         const QString shortSha = remoteSha.left(7);
         const QString rawMsg = o.value(QStringLiteral("commit")).toObject()
@@ -1828,6 +1860,10 @@ void StudioController::checkForUpdates(bool force) {
 
 void StudioController::installUpdate() {
     if (updateBusy()) return;
+#if defined(Q_OS_WIN)
+    openUpdateUrl();
+    return;
+#endif
     const QString gitDir = resolveGitSourceDir();
     if (gitDir.isEmpty()) {
         openUpdateUrl();
@@ -1883,9 +1919,12 @@ void StudioController::installUpdate() {
 }
 
 void StudioController::openUpdateUrl() {
-    QString url = m_updateState.value(QStringLiteral("release_url")).toString();
-    if (url.isEmpty()) url = QStringLiteral("https://github.com/Slavro-1/lull/releases");
-    QDesktopServices::openUrl(QUrl(url));
+    const QUrl candidate(m_updateState.value(QStringLiteral("release_url")).toString());
+    const bool trusted = candidate.isValid() &&
+                         candidate.scheme() == QStringLiteral("https") &&
+                         candidate.host().compare(QStringLiteral("github.com"), Qt::CaseInsensitive) == 0 &&
+                         candidate.path().startsWith(QStringLiteral("/Slavro-1/lull"), Qt::CaseInsensitive);
+    QDesktopServices::openUrl(trusted ? candidate : QUrl(QStringLiteral("https://github.com/Slavro-1/lull/releases")));
 }
 
 void StudioController::resetAllPreferences() {
