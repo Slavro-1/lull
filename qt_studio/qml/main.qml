@@ -60,15 +60,15 @@ Window {
         && (dockAwake || alwaysShowDock || anySheetOpen)
 
     readonly property bool shouldHideCursor: win.active
-        && (studio.fullscreen || studio.zenMode)
         && win.pointerIdle
         && !win.anySheetOpen
         && !win.pointerOverChrome
+        && (studio.zenMode ? true : (win.alwaysShowDock ? studio.fullscreen : dockSpring.value < 0.12))
 
     onShouldHideCursorChanged: studio.setCursorHidden(shouldHideCursor)
 
-    readonly property bool anyGlassVisible: dockSpring.value > 0.01
-        || whisperSpring.value > 0.01
+    readonly property bool anyGlassVisible: dockSpring.value > 0.005
+        || whisperSpring.value > 0.005
         || dockTooltip.visible
         || zenRecoveryPill.visible
         || worldsSheet.visible
@@ -89,8 +89,10 @@ Window {
         : 0.0
 
     function wakeDock() {
-        if (studio.zenMode) return
-        dockAwake = true
+        win.pointerIdle = false
+        if (!studio.zenMode) {
+            dockAwake = true
+        }
         idleHideTimer.restart()
     }
 
@@ -186,8 +188,7 @@ Window {
     Connections {
         target: windowActivity
         function onPointerActivity(x, y) {
-            win.pointerIdle = false
-            cursorIdleTimer.restart()
+            win.wakeDock()
             if (studio.zenMode) {
                 if (y >= win.height - 68) {
                     zenHideGrace.stop()
@@ -195,16 +196,12 @@ Window {
                 } else if (win.zenEdgeHovered && !win.zenPillHovered) {
                     zenHideGrace.restart()
                 }
-            } else {
-                win.wakeDock()
             }
             if (win.width > 0 && win.height > 0) {
                 lullCanvas.setPointerNorm(x / win.width, 1.0 - y / win.height)
             }
         }
         function onUserActivity() {
-            win.pointerIdle = false
-            cursorIdleTimer.restart()
             win.wakeDock()
         }
     }
@@ -222,37 +219,25 @@ Window {
     Connections {
         target: studio
         function onFullscreenChanged() {
-            if (studio.fullscreen) {
-                cursorIdleTimer.restart()
-                idleHideTimer.restart()
-            } else {
-                win.pointerIdle = false
-            }
+            win.pointerIdle = false
+            idleHideTimer.restart()
         }
         function onZenModeChanged() {
-            if (studio.zenMode) {
-                cursorIdleTimer.restart()
-            } else {
-                win.pointerIdle = false
-            }
+            win.pointerIdle = false
+            idleHideTimer.restart()
         }
-    }
-
-    Timer {
-        id: cursorIdleTimer
-        interval: 4000
-        running: !studioSoftwareFallback
-        onTriggered: win.pointerIdle = true
     }
 
     Timer {
         id: idleHideTimer
-        interval: 7000
-        running: true
+        interval: 4500
+        running: !studioSoftwareFallback
         repeat: false
         onTriggered: {
-            if (!win.anySheetOpen && !win.pointerOverChrome && !win.alwaysShowDock) {
-                win.dockAwake = false
+            if (!win.anySheetOpen && !win.pointerOverChrome) {
+                if (!win.alwaysShowDock) {
+                    win.dockAwake = false
+                }
                 win.pointerIdle = true
             }
         }
@@ -321,15 +306,15 @@ Window {
     SpringValue {
         id: dockSpring
         target: win.shouldShowDock ? 1.0 : 0.0
-        stiffness: 360
-        dampingRatio: 0.87
+        stiffness: win.shouldShowDock ? 340 : 135
+        dampingRatio: win.shouldShowDock ? 0.88 : 0.98
     }
 
     SpringValue {
         id: whisperSpring
         target: win.shouldShowWhisper ? 1.0 : 0.0
-        stiffness: 380
-        dampingRatio: 0.90
+        stiffness: win.shouldShowWhisper ? 360 : 145
+        dampingRatio: win.shouldShowWhisper ? 0.90 : 0.98
     }
 
     SpringValue {
@@ -927,8 +912,8 @@ Window {
             height: 10 + (fullH - 10) * t
             x: Math.round((win.width - width) * 0.5)
             y: win.height - height - (10 + 14 * t)
-            opacity: Math.max(0.0, Math.min(1.0, dockSpring.value * 1.35))
-            visible: dockSpring.value > 0.02
+            opacity: Math.pow(t, 0.85)
+            visible: dockSpring.value > 0.005
 
             LiquidGlass {
                 anchors.fill: parent
@@ -959,7 +944,7 @@ Window {
                 anchors.fill: parent
                 anchors.leftMargin: 8
                 anchors.rightMargin: 8
-                opacity: Math.max(0.0, Math.min(1.0, (dockSpring.value - 0.35) / 0.65))
+                opacity: Math.max(0.0, Math.min(1.0, (dockSpring.value - 0.18) / 0.82))
                 clip: true
 
                 /* Gliding active champagne glass pill */
