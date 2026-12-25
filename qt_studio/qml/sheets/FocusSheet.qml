@@ -3,9 +3,9 @@ import QtQuick.Layouts
 import LullStudio 1.0
 import "../components"
 
-/* Simple, Clean Countdown Timer Sheet:
-   Opens from the stopwatch icon on the right side of the dock.
-   Pick a duration, optionally hide menus or play music, and get a soft chime when time's up. */
+/* Quick Timing & Auto-Idle Popover Sheet:
+   Opens from the clock/timer icon on the right side of the dock.
+   One-click access to Auto-Idle screensaver delay, temporary pause, and scene rotation timing. */
 Item {
     id: sheet
 
@@ -17,9 +17,11 @@ Item {
     property bool reducedTransparency: false
     property bool hovered: false
 
-    property int selectedMins: 25
-    property bool hideDistractions: false
-    property bool autoPlayMusic: false
+    readonly property bool idleEnabled: Boolean(studio.desktopState.idle_enabled)
+    readonly property int idleMinutes: Number(studio.desktopState.idle_minutes || 10)
+    readonly property int snoozeMinutes: Number(studio.desktopState.snooze_minutes || 0)
+    readonly property string curSnoozeId: snoozeMinutes < 0 ? "forever"
+        : (snoozeMinutes >= 90 ? "120" : (snoozeMinutes >= 45 ? "60" : (snoozeMinutes > 0 ? "30" : "off")))
 
     SpringValue {
         id: openSpring
@@ -28,7 +30,7 @@ Item {
         dampingRatio: sheet.isOpen ? 0.90 : 1.00
     }
 
-    width: Math.min(368, sceneWidth - 36)
+    width: Math.min(392, sceneWidth - 36)
     height: Math.min(sceneHeight - 116, bodyCol.implicitHeight + 36)
     x: sceneWidth - width - 20 + (1.0 - openSpring.value) * 44
     y: Math.round((sceneHeight - height - 56) * 0.5)
@@ -45,7 +47,7 @@ Item {
         originY: sheet.y
         glassRadius: 26
         shadowPad: 48
-        tintColor: Qt.rgba(0.063, 0.078, 0.110, 0.68)
+        tintColor: Qt.rgba(0.063, 0.078, 0.110, 0.70)
         borderColor: Qt.rgba(1.0, 0.97, 0.91, 0.22)
         refractStrength: 4.4
         shadowStrength: 0.90
@@ -71,14 +73,14 @@ Item {
                 Layout.fillWidth: true
                 spacing: 2
                 Text {
-                    text: "Timer"
+                    text: "Timing & Auto-Idle"
                     color: "#FFFBF2"
                     font.pixelSize: 18
                     font.weight: Font.DemiBold
                     renderType: Text.NativeRendering
                 }
                 Text {
-                    text: "Set a countdown — Lull plays a soft chime when time's up"
+                    text: "Control when screensaver starts and how often scenes switch"
                     color: Qt.rgba(0.84, 0.85, 0.88, 0.74)
                     font.pixelSize: 12
                     wrapMode: Text.WordWrap
@@ -94,188 +96,156 @@ Item {
             }
         }
 
-        /* Timer Display & Controls */
+        /* Section 1: Auto-Idle Screensaver */
         Rectangle {
             width: parent.width
-            implicitHeight: statusCol.implicitHeight + 24
+            implicitHeight: idleCol.implicitHeight + 24
             radius: 16
-            color: (studio.focusActive || studio.focusCompleted)
-                ? Qt.rgba(0.965, 0.808, 0.569, 0.11)
-                : Qt.rgba(1.0, 0.98, 0.94, 0.05)
+            color: Qt.rgba(1.0, 0.98, 0.94, 0.05)
             border.width: 1
-            border.color: (studio.focusActive || studio.focusCompleted)
-                ? Qt.rgba(0.965, 0.808, 0.569, 0.36)
-                : Qt.rgba(1.0, 0.97, 0.91, 0.12)
+            border.color: Qt.rgba(1.0, 0.97, 0.91, 0.12)
 
             Column {
-                id: statusCol
+                id: idleCol
                 anchors.fill: parent
                 anchors.margins: 12
-                spacing: 10
+                spacing: 11
+
+                Text {
+                    text: "AUTO-IDLE SCREENSAVER"
+                    color: Qt.rgba(0.965, 0.808, 0.569, 0.82)
+                    font.pixelSize: 11
+                    font.weight: Font.Bold
+                    font.letterSpacing: 1.1
+                    renderType: Text.NativeRendering
+                }
 
                 RowLayout {
-                    width: parent.width
-                    spacing: 8
-
-                    Column {
-                        Layout.fillWidth: true
-                        spacing: 2
-                        Text {
-                            text: studio.focusCompleted
-                                ? "Time's up!"
-                                : (studio.focusActive
-                                    ? (studio.focusPaused ? "Timer paused" : "Counting down")
-                                    : "Choose a length")
-                            color: "#FFFBF2"
-                            font.pixelSize: 14
-                            font.weight: Font.DemiBold
-                            renderType: Text.NativeRendering
-                        }
-                        Text {
-                            text: studio.focusCompleted
-                                ? "Your timer finished"
-                                : (studio.focusActive
-                                    ? "Stays visible in the top-right corner"
-                                    : "Rings gently when it reaches 00:00")
-                            color: Qt.rgba(0.84, 0.85, 0.88, 0.72)
-                            font.pixelSize: 11
-                            wrapMode: Text.WordWrap
-                            width: parent.width
-                            renderType: Text.NativeRendering
-                        }
-                    }
-
-                    Text {
-                        text: studio.focusActive ? studio.focusTimeText : (sheet.selectedMins + ":00")
-                        color: "#F6CE91"
-                        font.pixelSize: 24
-                        font.weight: Font.DemiBold
-                        renderType: Text.NativeRendering
-                    }
-                }
-
-                /* Progress Bar while running */
-                Rectangle {
-                    visible: studio.focusActive
-                    width: parent.width
-                    height: 5
-                    radius: 2.5
-                    color: Qt.rgba(1.0, 0.98, 0.94, 0.12)
-                    Rectangle {
-                        width: Math.max(8, parent.width * Math.min(1.0, studio.focusProgress))
-                        height: parent.height
-                        radius: parent.radius
-                        color: "#F6CE91"
-                        Behavior on width { NumberAnimation { duration: 240; easing.type: Easing.OutCubic } }
-                    }
-                }
-
-                /* Idle Controls */
-                Column {
-                    visible: !studio.focusActive && !studio.focusCompleted
                     width: parent.width
                     spacing: 10
-
-                    GlassSegmentControl {
-                        width: parent.width
-                        options: [
-                            { id: 15, label: "15 min" },
-                            { id: 25, label: "25 min" },
-                            { id: 45, label: "45 min" },
-                            { id: 60, label: "60 min" }
-                        ]
-                        currentValue: sheet.selectedMins
-                        onSelected: function(v) { sheet.selectedMins = Number(v) }
+                    Column {
+                        Layout.fillWidth: true
+                        spacing: 1
+                        Text { text: "Start automatically when away"; color: "#FFFBF2"; font.pixelSize: 13; font.weight: Font.Medium; renderType: Text.NativeRendering }
+                        Text { text: "Pauses automatically during videos and games"; color: Qt.rgba(0.84, 0.85, 0.88, 0.68); font.pixelSize: 11; renderType: Text.NativeRendering }
                     }
-
-                    GlassButton {
-                        width: parent.width
-                        text: "Start " + sheet.selectedMins + "-Minute Timer"
-                        accent: true
-                        onClicked: studio.startFocusSession(sheet.selectedMins, sheet.hideDistractions, sheet.autoPlayMusic)
+                    GlassSwitch {
+                        checked: sheet.idleEnabled
+                        onToggled: function(v) { studio.setIdleConfig(v, sheet.idleMinutes) }
                     }
                 }
 
-                /* Active Controls */
-                RowLayout {
-                    visible: studio.focusActive
+                Column {
                     width: parent.width
-                    spacing: 8
+                    spacing: 10
+                    visible: sheet.idleEnabled
 
-                    GlassButton {
-                        Layout.fillWidth: true
-                        text: studio.focusPaused ? "Resume" : "Pause"
-                        compact: true
-                        accent: studio.focusPaused
-                        subtle: !studio.focusPaused
-                        onClicked: studio.toggleFocusPause()
-                    }
-                    GlassButton {
-                        Layout.fillWidth: true
-                        text: "Stop"
-                        compact: true
-                        subtle: true
-                        onClicked: studio.stopFocusTimer()
-                    }
-                }
+                    Rectangle { width: parent.width; height: 1; color: Qt.rgba(1.0, 0.97, 0.91, 0.08) }
 
-                /* Completed Controls */
-                RowLayout {
-                    visible: studio.focusCompleted
-                    width: parent.width
-                    spacing: 8
-
-                    GlassButton {
-                        Layout.fillWidth: true
-                        text: "+5 min"
-                        compact: true
-                        subtle: true
-                        onClicked: studio.startFocusBreak(5)
+                    RowLayout {
+                        width: parent.width
+                        spacing: 10
+                        Text { text: "Start after"; color: "#FFFBF2"; font.pixelSize: 13; font.weight: Font.Medium; Layout.fillWidth: true; renderType: Text.NativeRendering }
+                        GlassSelect {
+                            implicitWidth: 168
+                            options: [
+                                { id: 1,  label: "1 minute" },
+                                { id: 3,  label: "3 minutes" },
+                                { id: 5,  label: "5 minutes" },
+                                { id: 10, label: "10 minutes" },
+                                { id: 15, label: "15 minutes" },
+                                { id: 30, label: "30 minutes" }
+                            ]
+                            currentValue: sheet.idleMinutes
+                            onSelected: function(v) { studio.setIdleConfig(true, Number(v)) }
+                        }
                     }
-                    GlassButton {
-                        Layout.fillWidth: true
-                        text: "Done"
-                        compact: true
-                        accent: true
-                        onClicked: studio.dismissFocusComplete()
+
+                    RowLayout {
+                        width: parent.width
+                        spacing: 10
+                        Text { text: "Pause auto-idle"; color: "#FFFBF2"; font.pixelSize: 13; font.weight: Font.Medium; Layout.fillWidth: true; renderType: Text.NativeRendering }
+                        GlassSelect {
+                            implicitWidth: 168
+                            options: [
+                                { id: "off",     label: "Active" },
+                                { id: "30",      label: "30 minutes" },
+                                { id: "60",      label: "1 hour" },
+                                { id: "120",     label: "2 hours" },
+                                { id: "forever", label: "Until resumed" }
+                            ]
+                            currentValue: sheet.curSnoozeId
+                            onSelected: function(v) { studio.applySnooze(String(v)) }
+                        }
                     }
                 }
             }
         }
 
-        /* Simple Optional Extras */
-        Column {
+        /* Section 2: Scene Rotation */
+        Rectangle {
             width: parent.width
-            spacing: 10
-            visible: !studio.focusActive && !studio.focusCompleted
+            implicitHeight: rotCol.implicitHeight + 24
+            radius: 16
+            color: Qt.rgba(1.0, 0.98, 0.94, 0.05)
+            border.width: 1
+            border.color: Qt.rgba(1.0, 0.97, 0.91, 0.12)
 
-            RowLayout {
-                width: parent.width
-                spacing: 10
-                Column {
-                    Layout.fillWidth: true
-                    spacing: 1
-                    Text { text: "Hide menus while running"; color: "#FFFBF2"; font.pixelSize: 13; font.weight: Font.Medium; renderType: Text.NativeRendering }
-                    Text { text: "Keep only the scene and timer on screen"; color: Qt.rgba(0.84, 0.85, 0.88, 0.68); font.pixelSize: 11; wrapMode: Text.WordWrap; width: parent.width; renderType: Text.NativeRendering }
-                }
-                GlassSwitch {
-                    checked: sheet.hideDistractions
-                    onToggled: function(v) { sheet.hideDistractions = v }
-                }
-            }
+            Column {
+                id: rotCol
+                anchors.fill: parent
+                anchors.margins: 12
+                spacing: 11
 
-            RowLayout {
-                width: parent.width
-                spacing: 10
-                Column {
-                    Layout.fillWidth: true
-                    spacing: 1
-                    Text { text: "Play ambient music"; color: "#FFFBF2"; font.pixelSize: 13; font.weight: Font.Medium; renderType: Text.NativeRendering }
-                    Text { text: "Turn on background music when the timer starts"; color: Qt.rgba(0.84, 0.85, 0.88, 0.68); font.pixelSize: 11; wrapMode: Text.WordWrap; width: parent.width; renderType: Text.NativeRendering }
+                RowLayout {
+                    width: parent.width
+                    Text {
+                        text: "SCENE SWITCHING"
+                        color: Qt.rgba(0.965, 0.808, 0.569, 0.82)
+                        font.pixelSize: 11
+                        font.weight: Font.Bold
+                        font.letterSpacing: 1.1
+                        Layout.fillWidth: true
+                        renderType: Text.NativeRendering
+                    }
+                    GlassButton {
+                        text: "Next Scene"
+                        compact: true
+                        buttonHeight: 24
+                        fontSize: 11
+                        horizontalPadding: 10
+                        subtle: true
+                        onClicked: studio.rotatePlaylistWorld()
+                    }
                 }
-                GlassSwitch {
-                    checked: sheet.autoPlayMusic
-                    onToggled: function(v) { sheet.autoPlayMusic = v }
+
+                RowLayout {
+                    width: parent.width
+                    spacing: 10
+                    Text { text: "Switch scene every"; color: "#FFFBF2"; font.pixelSize: 13; font.weight: Font.Medium; Layout.fillWidth: true; renderType: Text.NativeRendering }
+                    GlassSelect {
+                        implicitWidth: 168
+                        options: [
+                            { id: 0,  label: "Off" },
+                            { id: 5,  label: "5 minutes" },
+                            { id: 10, label: "10 minutes" },
+                            { id: 20, label: "20 minutes" },
+                            { id: 30, label: "30 minutes" }
+                        ]
+                        currentValue: Number(studio.settings.minutes !== undefined ? studio.settings.minutes : 10)
+                        onSelected: function(v) { studio.setSetting("minutes", Number(v)) }
+                    }
+                }
+
+                GlassSegmentControl {
+                    width: parent.width
+                    options: [
+                        { id: "random",     label: "Shuffle" },
+                        { id: "sequential", label: "In Order" },
+                        { id: "day_arc",    label: "Time of Day" }
+                    ]
+                    currentValue: String(studio.settings.order || "random")
+                    onSelected: function(v) { studio.setSetting("order", v) }
                 }
             }
         }
