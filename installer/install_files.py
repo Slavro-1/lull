@@ -447,6 +447,9 @@ def validate_sources():
         elif name.endswith('.qsb'):
             if len(data) < 32:
                 raise ValueError(f'Invalid compiled Qt shader blob at {name}')
+        elif name.endswith('.sf2'):
+            if not data.startswith(b'RIFF') or len(data) < 64:
+                raise ValueError(f'Invalid SoundFont2 bank at {name}')
         else:
             data.decode('utf-8')
 

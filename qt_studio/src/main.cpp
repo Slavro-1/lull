@@ -34,7 +34,8 @@ namespace {
 QString resolveRepoRoot() {
     QDir dir(QCoreApplication::applicationDirPath());
     for (int i = 0; i < 5; ++i) {
-        if (dir.exists(QStringLiteral("lull_app")) && dir.exists(QStringLiteral("worlds"))) {
+        if (dir.exists(QStringLiteral("worlds")) &&
+            (dir.exists(QStringLiteral("data")) || dir.exists(QStringLiteral("lull_app")))) {
             return dir.absolutePath();
         }
         dir.cdUp();
@@ -63,6 +64,12 @@ int main(int argc, char *argv[]) {
     app.setDesktopFileName(QStringLiteral("lull"));
 
     const QString repoRoot = resolveRepoRoot();
+    if (!qEnvironmentVariableIsSet("LULL_SOUNDFONT")) {
+        const QString sfPath = repoRoot + QStringLiteral("/data/lull_instruments.sf2");
+        if (QFileInfo::exists(sfPath)) {
+            qputenv("LULL_SOUNDFONT", sfPath.toUtf8());
+        }
+    }
     const QString iconPath = repoRoot + QStringLiteral("/assets/icons/lull.svg");
     if (QFileInfo::exists(iconPath)) {
         app.setWindowIcon(QIcon(iconPath));

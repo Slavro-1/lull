@@ -463,13 +463,14 @@ Item {
                         Repeater {
                             model: [
                                 { id: "none", label: "None (Silent)" },
-                                { id: "window_rain", label: "Rain" },
-                                { id: "hearth_fire", label: "Fireplace" },
-                                { id: "forest_wind", label: "Forest Wind" },
-                                { id: "ocean_surf", label: "Ocean Waves" },
-                                { id: "coffeehouse", label: "Cafe" },
-                                { id: "night_crickets", label: "Night Crickets" },
-                                { id: "quiet_room", label: "Soft Room Hum" }
+                                { id: "orchard_dusk", label: "Acoustic Guitar" },
+                                { id: "window_rain", label: "Felt Piano & Rain" },
+                                { id: "vinyl_jazz", label: "Late-Night Jazz" },
+                                { id: "zen_ink", label: "Japanese Koto" },
+                                { id: "hearth_alcove", label: "Folk Guitar & Hearth" },
+                                { id: "deep_swell", label: "Cello & Ocean" },
+                                { id: "reef_flow", label: "Kalimba" },
+                                { id: "stratos_air", label: "Harp & Clouds" }
                             ]
                             delegate: GlassButton {
                                 required property var modelData

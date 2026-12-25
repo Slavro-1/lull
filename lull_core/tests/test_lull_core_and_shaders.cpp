@@ -98,8 +98,14 @@ int main(int argc, char **argv) {
             return 1;
         }
 
-        // Test lock-free AudioEngine configure + snapshot without playback device
+        // Test lock-free AudioEngine configure + SoundFont musical rendering without playback device
         lull::AudioEngine silentAudio(false);
+        const fs::path sfPath = repoRoot / "data" / "lull_instruments.sf2";
+        silentAudio.setSoundFontPath(sfPath.string());
+        if (!silentAudio.hasSoundFont()) {
+            std::fprintf(stderr, "FAIL: AudioEngine failed to load SoundFont %s\n", sfPath.string().c_str());
+            return 1;
+        }
         lull::AudioSettings as;
         as.enabled = true;
         as.captureReactive = true;
@@ -109,7 +115,50 @@ int main(int argc, char **argv) {
             std::fprintf(stderr, "FAIL: AudioEngine snapshot invalid\n");
             return 1;
         }
-        std::printf("OK: ConfigStore TOML round-trip/migrations + AudioEngine lock-free checks passed\n");
+
+        // Verify musical offline rendering across core instrument archetypes
+        const char *presetsToCheck[] = {"orchard_dusk", "window_rain", "vinyl_jazz", "zen_ink", "deep_swell", "reef_flow"};
+        const bool exportWavs = (argc > 2 && std::string(argv[2]) == "--export-wavs" && argc > 3);
+        const fs::path wavDir = exportWavs ? fs::path(argv[3]) : fs::path();
+        if (exportWavs) fs::create_directories(wavDir);
+
+        for (const char *pid : presetsToCheck) {
+            std::vector<float> buf;
+            const float dur = exportWavs ? 12.0f : 1.5f;
+            if (!silentAudio.renderOfflineSamples(pid, dur, buf) || buf.empty()) {
+                std::fprintf(stderr, "FAIL: offline render failed for preset %s\n", pid);
+                return 1;
+            }
+            double sumSq = 0.0;
+            float peak = 0.0f;
+            for (float s : buf) {
+                sumSq += static_cast<double>(s) * static_cast<double>(s);
+                peak = std::max(peak, std::abs(s));
+            }
+            const double rms = std::sqrt(sumSq / static_cast<double>(buf.size()));
+            if (rms < 0.005 || peak > 1.001f) {
+                std::fprintf(stderr, "FAIL: preset %s abnormal audio levels (rms=%.4f peak=%.4f)\n", pid, rms, peak);
+                return 1;
+            }
+            if (exportWavs) {
+                const fs::path wp = wavDir / (std::string(pid) + ".wav");
+                std::ofstream wf(wp, std::ios::binary);
+                const uint32_t numSamples = static_cast<uint32_t>(buf.size());
+                const uint32_t dataBytes = numSamples * 2;
+                const uint32_t riffSize = 36 + dataBytes;
+                auto w16 = [&](uint16_t v) { wf.write(reinterpret_cast<const char *>(&v), 2); };
+                auto w32 = [&](uint32_t v) { wf.write(reinterpret_cast<const char *>(&v), 4); };
+                wf.write("RIFF", 4); w32(riffSize); wf.write("WAVE", 4);
+                wf.write("fmt ", 4); w32(16); w16(1); w16(2); w32(48000); w32(48000 * 4); w16(4); w16(16);
+                wf.write("data", 4); w32(dataBytes);
+                for (float s : buf) {
+                    const int16_t pcm = static_cast<int16_t>(std::clamp(s, -1.0f, 1.0f) * 32767.0f);
+                    wf.write(reinterpret_cast<const char *>(&pcm), 2);
+                }
+                std::printf("WAV: %s (rms=%.3f peak=%.3f)\n", wp.string().c_str(), rms, peak);
+            }
+        }
+        std::printf("OK: ConfigStore TOML + TinySoundFont Musical Composer (6 archetypes) checks passed\n");
     }
 
     // Bake ALL standalone RHI shaders + ALL 24 worlds (main + passes + compute) across SPIR-V, GLSL, HLSL, MSL!

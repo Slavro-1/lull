@@ -87,43 +87,43 @@
   ],
   "sound_groups": [
     {
-      "title": "Rain & Water",
+      "title": "Acoustic & Piano",
       "items": [
-        { "id": "window_rain", "label": "Midnight Rain", "desc": "Soft rain on glass with distant city hush" },
-        { "id": "glasshouse", "label": "Glasshouse Mist", "desc": "Botanical mist and gentle leaf droplets" },
-        { "id": "courtyard", "label": "Courtyard Water", "desc": "Terracotta water ripples and soft drops" },
-        { "id": "deep_swell", "label": "Deep Ocean Swell", "desc": "Slow open-ocean waves and underwater warmth" },
-        { "id": "abyssal_tide", "label": "Abyssal Tide", "desc": "Deep current with subtle glass harmonics" },
-        { "id": "reef_flow", "label": "Coral Reef Flow", "desc": "Shallow reef flow and rising bubbles" }
+        { "id": "window_rain", "label": "Felt Piano & Rain", "desc": "Warm late-night piano chords with soft rain outside" },
+        { "id": "orchard_dusk", "label": "Nylon Acoustic Guitar", "desc": "Warm fingerpicked Spanish guitar and gentle breeze" },
+        { "id": "hearth_alcove", "label": "Fireside Folk Guitar", "desc": "Steel-string acoustic guitar, soft piano, and warm hearth" },
+        { "id": "glasshouse", "label": "Sunlit Guitar & Vibes", "desc": "Nylon acoustic guitar with shimmering vibraphone and rain" },
+        { "id": "courtyard", "label": "Courtyard Dulcimer", "desc": "Hammered dulcimer and acoustic guitar in evening air" }
       ]
     },
     {
-      "title": "Warmth & Rooms",
+      "title": "Late-Night & Organic",
       "items": [
-        { "id": "vinyl_jazz", "label": "Vinyl Jazz Trio", "desc": "Midnight Rhodes chords with soft vinyl warmth" },
-        { "id": "hearth_alcove", "label": "Cedar Hearth", "desc": "Quiet timber room with gentle ember crackle" },
-        { "id": "loom_press", "label": "Loom & Press", "desc": "Rhythmic linen loom and paper-press hush" },
-        { "id": "optical_atelier", "label": "Optical Atelier", "desc": "Hushed darkroom air and fine brass shimmer" }
+        { "id": "vinyl_jazz", "label": "Late-Night Rhodes Jazz", "desc": "Warm Rhodes 9th chords, upright bass, and vibraphone" },
+        { "id": "reef_flow", "label": "Coral Kalimba & Marimba", "desc": "Warm wooden thumb-piano ripples and soft ocean waves" },
+        { "id": "loom_press", "label": "Botanical Marimba", "desc": "Interlocking marimba, kalimba, and gentle nylon guitar" },
+        { "id": "magnetic_lab", "label": "Minimalist Vibraphone", "desc": "Modern pulsing vibraphone chords with warm bass pad" },
+        { "id": "optical_atelier", "label": "Acoustic Dulcimer & Strings", "desc": "Crystalline dulcimer, celesta, and warm string swells" }
       ]
     },
     {
-      "title": "Stillness & Chimes",
+      "title": "Eastern & Meditative",
       "items": [
-        { "id": "zen_ink", "label": "Zen Brush & Ink", "desc": "Bamboo breath, silk brush, and water drops" },
-        { "id": "snow_temple", "label": "Snow Temple Bell", "desc": "Winter eaves with distant bronze bell" },
-        { "id": "orchard_dusk", "label": "Orchard Dusk", "desc": "Twilight breeze with soft evening crickets" },
-        { "id": "porcelain", "label": "Porcelain Chimes", "desc": "Just-intonation chimes in coastal air" },
-        { "id": "crystal_bowl", "label": "Quartz Singing Bowl", "desc": "Warm quartz overtones and glass resonance" }
+        { "id": "zen_ink", "label": "Japanese Koto & Flute", "desc": "Traditional pentatonic Koto plucks and airy bamboo flute" },
+        { "id": "snow_temple", "label": "Snow Temple Piano", "desc": "Sparse winter piano, slow strings, and distant temple bell" },
+        { "id": "porcelain", "label": "Celesta & Harp Hall", "desc": "Delicate celesta, vibraphone, and orchestral harp" },
+        { "id": "crystal_bowl", "label": "Crystal & Vibraphone", "desc": "Luminous resonant crystal chords and warm pad" },
+        { "id": "horology", "label": "Music Box & Harp", "desc": "Delicate celestial music box, celesta, and concert harp" }
       ]
     },
     {
-      "title": "Sky & Cosmos",
+      "title": "Cinematic & Cosmos",
       "items": [
-        { "id": "aurora_choir", "label": "Aurora Choir", "desc": "Arctic wind whisper and open-fifth pad" },
-        { "id": "stratos_air", "label": "Stratosphere", "desc": "Silky high-altitude air and sunlit harmonic" },
-        { "id": "horology", "label": "Horology Orrery", "desc": "Muted brass escapement and celestial drone" },
-        { "id": "orbital_rings", "label": "Saturnian Rings", "desc": "Deep sub-harmonic pad and crystalline glints" },
-        { "id": "magnetic_lab", "label": "Magnetic Lab Hum", "desc": "Warm analog induction purr and slow pulse" }
+        { "id": "deep_swell", "label": "Ocean Cello & Strings", "desc": "Deep bowed cello swells with gentle rolling waves" },
+        { "id": "abyssal_tide", "label": "Deep-Sea Cello & Crystal", "desc": "Low meditative cello, warm pad, and crystal glints" },
+        { "id": "aurora_choir", "label": "Aurora Strings & Harp", "desc": "Slow orchestral strings, ethereal choir, and harp" },
+        { "id": "stratos_air", "label": "Cloud Harp & Piano", "desc": "Weightless concert harp arpeggios and warm pad" },
+        { "id": "orbital_rings", "label": "Cosmic Pad & Celesta", "desc": "Expansive starry synth choir and celesta notes" }
       ]
     }
   ],

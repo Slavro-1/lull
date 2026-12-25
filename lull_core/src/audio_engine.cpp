@@ -6,6 +6,9 @@
 #define MA_NO_ENGINE
 #include "miniaudio.h"
 
+#define TSF_IMPLEMENTATION
+#include "music_composer.hpp"
+
 #include "lull/audio_engine.hpp"
 
 #include <algorithm>
@@ -68,7 +71,26 @@ enum class PresetId : int {
     LoomPress,
 };
 
-PresetId parsePreset(const std::string &s) {
+std::string canonicalPresetName(const std::string &raw) {
+    if (raw == "coffeehouse" || raw == "lofi_jazz") return "vinyl_jazz";
+    if (raw == "felt_piano" || raw == "rain") return "window_rain";
+    if (raw == "koto") return "zen_ink";
+    if (raw == "music_box") return "horology";
+    if (raw == "ocean_surf" || raw == "cello") return "deep_swell";
+    if (raw == "kalimba") return "reef_flow";
+    if (raw == "forest_wind" || raw == "nylon_guitar" || raw == "guitar") return "orchard_dusk";
+    if (raw == "night_crickets") return "courtyard";
+    if (raw == "hearth_fire" || raw == "folk_guitar") return "hearth_alcove";
+    if (raw == "harp") return "stratos_air";
+    if (raw == "quiet_room") return "crystal_bowl";
+    if (raw == "vibraphone") return "magnetic_lab";
+    if (raw == "dulcimer") return "optical_atelier";
+    if (raw == "marimba") return "loom_press";
+    return raw;
+}
+
+PresetId parsePreset(const std::string &raw) {
+    const std::string s = canonicalPresetName(raw);
     if (s == "vinyl_jazz") return PresetId::VinylJazz;
     if (s == "window_rain") return PresetId::WindowRain;
     if (s == "glasshouse") return PresetId::Glasshouse;
@@ -90,6 +112,26 @@ PresetId parsePreset(const std::string &s) {
     if (s == "optical_atelier") return PresetId::OpticalAtelier;
     if (s == "loom_press") return PresetId::LoomPress;
     return PresetId::None;
+}
+
+music::BedKind layer2BedForPreset(PresetId p) {
+    switch (p) {
+        case PresetId::WindowRain:
+        case PresetId::Glasshouse:
+            return music::BedKind::SoftRain;
+        case PresetId::DeepSwell:
+        case PresetId::AbyssalTide:
+        case PresetId::ReefFlow:
+            return music::BedKind::SoftOcean;
+        case PresetId::HearthAlcove:
+            return music::BedKind::WarmHearth;
+        case PresetId::VinylJazz:
+            return music::BedKind::VinylWarmth;
+        case PresetId::None:
+            return music::BedKind::None;
+        default:
+            return music::BedKind::SoftWind;
+    }
 }
 
 /* ── Fast Real-Time Safe DSP Primitives (Zero Allocations) ─────────────────── */
@@ -1067,7 +1109,15 @@ struct AudioEngine::Impl {
     std::array<float, kPlaybackHistSize> playbackHist{};
     std::atomic<uint32_t> playbackHistPos{0};
 
-    // Smooth 2-second equal-power crossfading dual primary engines + secondary bed + stereo room reverb
+    // Real-instrument TinySoundFont musical composer + gentle layer-2 nature bed
+    music::MusicComposer composer;
+    music::SoftAmbienceBed layer2Bed;
+    std::array<float, 4096 * 2> musicBuf{};
+    std::string sf2Path;
+    PresetId musicPlayingP1 = PresetId::None;
+    float musicSwitchGain = 1.0f;
+
+    // Fallback procedural engines (used only if SoundFont file is unavailable)
     SoundscapeVoice layer1A{0x517CC1B7u};
     SoundscapeVoice layer1B{0x9E3779B9u};
     SoundscapeVoice layer2Voice{0xA5A5A5A5u};
@@ -1199,10 +1249,16 @@ struct AudioEngine::Impl {
         }
 
         if (self->touchPending.exchange(false, std::memory_order_relaxed)) {
-            SoundscapeVoice &curV = self->activeIsA ? self->layer1A : self->layer1B;
-            curV.triggerTouch(self->activeP1,
-                              self->touchX.load(std::memory_order_relaxed),
-                              self->touchY.load(std::memory_order_relaxed));
+            if (self->composer.isLoaded()) {
+                self->composer.triggerTouchNote(
+                    self->touchX.load(std::memory_order_relaxed),
+                    self->touchY.load(std::memory_order_relaxed));
+            } else {
+                SoundscapeVoice &curV = self->activeIsA ? self->layer1A : self->layer1B;
+                curV.triggerTouch(self->activeP1,
+                                  self->touchX.load(std::memory_order_relaxed),
+                                  self->touchY.load(std::memory_order_relaxed));
+            }
         }
 
         float reqClick = self->clickFreq.exchange(0.0f, std::memory_order_relaxed);
@@ -1230,7 +1286,69 @@ struct AudioEngine::Impl {
         ma_uint32 monoCount = 0;
         uint32_t hPos = self->playbackHistPos.load(std::memory_order_relaxed);
 
-        for (ma_uint32 i = 0; i < frameCount; ++i) {
+        const bool useMusical = self->composer.isLoaded();
+        if (useMusical && audible) {
+            // Smooth musical transition: fade down over ~0.35s, switch cleanly, fade up over ~0.65s
+            if (self->musicPlayingP1 == PresetId::None && wantP1 != PresetId::None) {
+                self->musicPlayingP1 = wantP1;
+                self->musicSwitchGain = 0.0f;
+            }
+            const ma_uint32 capFrames = static_cast<ma_uint32>(self->musicBuf.size() / 2);
+            ma_uint32 done = 0;
+            while (done < frameCount) {
+                const ma_uint32 chunk = std::min(capFrames, frameCount - done);
+                self->composer.renderBlock(static_cast<int>(self->musicPlayingP1), env, self->musicBuf.data(), static_cast<int>(chunk));
+                const music::BedKind l2Kind = layer2BedForPreset(p2);
+                for (ma_uint32 i = 0; i < chunk; ++i) {
+                    self->duckGain += (targetDuck - self->duckGain) * 0.0004f;
+                    self->smoothVol += (targetMaster - self->smoothVol) * 0.0003f;
+
+                    if (wantP1 != self->musicPlayingP1) {
+                        self->musicSwitchGain = std::max(0.0f, self->musicSwitchGain - 2.8f * kInvSampleRate);
+                        if (self->musicSwitchGain <= 0.001f) {
+                            self->musicPlayingP1 = wantP1;
+                            self->composer.resetForPreset(static_cast<int>(wantP1));
+                        }
+                    } else if (self->musicSwitchGain < 1.0f) {
+                        self->musicSwitchGain = std::min(1.0f, self->musicSwitchGain + 1.5f * kInvSampleRate);
+                    }
+
+                    float l = self->musicBuf[i * 2 + 0] * self->musicSwitchGain;
+                    float r = self->musicBuf[i * 2 + 1] * self->musicSwitchGain;
+
+                    if (l2Kind != music::BedKind::None && v2 > 0.005f) {
+                        float bL = 0.0f, bR = 0.0f;
+                        self->layer2Bed.render(l2Kind, v2 * 0.45f, env, bL, bR);
+                        l += bL;
+                        r += bR;
+                    }
+
+                    const float g = self->smoothVol * self->duckGain * 1.15f;
+                    l *= g;
+                    r *= g;
+
+                    if (self->clickEnv > 0.0004f) {
+                        self->clickPhase = std::fmod(self->clickPhase + self->clickHz * kInvSampleRate, 1.0);
+                        const float c = static_cast<float>(std::sin(self->clickPhase * kTau)) * self->clickEnv;
+                        l += c;
+                        r += c;
+                        self->clickEnv *= 0.992f;
+                    }
+                    self->focusBell.render(l, r);
+
+                    l = std::tanh(l);
+                    r = std::tanh(r);
+                    const ma_uint32 idx = done + i;
+                    out[idx * 2 + 0] = l;
+                    out[idx * 2 + 1] = r;
+                    const float mono = 0.5f * (l + r);
+                    self->playbackHist[hPos & (kPlaybackHistSize - 1)] = mono;
+                    ++hPos;
+                    if (monoCount < monoCap) monoBuf[monoCount++] = mono;
+                }
+                done += chunk;
+            }
+        } else for (ma_uint32 i = 0; i < frameCount; ++i) {
             self->duckGain += (targetDuck - self->duckGain) * 0.0004f;
             self->smoothVol += (targetMaster - self->smoothVol) * 0.0003f;
             if (self->xfade < 1.0f) {
@@ -1400,6 +1518,7 @@ struct AudioEngine::Impl {
 
 AudioEngine::AudioEngine(bool enablePlayback) : m_impl(std::make_unique<Impl>()) {
     m_impl->playbackRequested = enablePlayback;
+    m_impl->composer.loadDefaultSoundFont();
     if (!enablePlayback) return;
 
     ma_device_config cfg = ma_device_config_init(ma_device_type_playback);
@@ -1443,6 +1562,52 @@ AudioEngine::~AudioEngine() {
         ma_device_uninit(&m_impl->playbackDevice);
         m_impl->playbackReady = false;
     }
+}
+
+void AudioEngine::setSoundFontPath(const std::string &sf2Path) {
+    if (!m_impl || sf2Path.empty()) return;
+    m_impl->sf2Path = sf2Path;
+    if (!m_impl->playbackReady) {
+        m_impl->composer.loadSoundFont(sf2Path);
+    }
+}
+
+bool AudioEngine::hasSoundFont() const {
+    return m_impl && m_impl->composer.isLoaded();
+}
+
+bool AudioEngine::renderOfflineSamples(const std::string &presetId,
+                                       float durationSec,
+                                       std::vector<float> &outStereoInterleaved) const {
+    const PresetId pid = parsePreset(presetId);
+    if (pid == PresetId::None || durationSec <= 0.0f) return false;
+    const int totalFrames = static_cast<int>(std::clamp(durationSec, 0.25f, 60.0f) * kSampleRateF);
+    outStereoInterleaved.assign(static_cast<size_t>(totalFrames) * 2, 0.0f);
+
+    music::MusicComposer offline;
+    bool loaded = false;
+    if (m_impl && !m_impl->sf2Path.empty()) {
+        loaded = offline.loadSoundFont(m_impl->sf2Path);
+    }
+    if (!loaded) {
+        loaded = offline.loadDefaultSoundFont();
+    }
+    if (!loaded) return false;
+
+    AudioEnvState env;
+    env.nightDepth = 0.25f;
+    offline.resetForPreset(static_cast<int>(pid));
+    constexpr int kChunk = 1024;
+    int pos = 0;
+    while (pos < totalFrames) {
+        const int n = std::min(kChunk, totalFrames - pos);
+        offline.renderBlock(static_cast<int>(pid), env, outStereoInterleaved.data() + pos * 2, n);
+        for (int i = 0; i < n * 2; ++i) {
+            outStereoInterleaved[pos * 2 + i] = std::tanh(outStereoInterleaved[pos * 2 + i] * 0.95f);
+        }
+        pos += n;
+    }
+    return true;
 }
 
 void AudioEngine::configure(const AudioSettings &settings, const std::string &worldDefaultPreset) {

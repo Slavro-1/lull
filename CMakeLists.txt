@@ -36,6 +36,7 @@ target_include_directories(lull_core PUBLIC
 )
 target_include_directories(lull_core SYSTEM PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/third_party/miniaudio
+    ${CMAKE_CURRENT_SOURCE_DIR}/third_party/tinysoundfont
 )
 if(UNIX AND NOT APPLE)
     target_link_libraries(lull_core PUBLIC pthread dl m)

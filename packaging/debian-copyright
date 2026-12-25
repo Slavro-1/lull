@@ -31,6 +31,14 @@ Files: lull_platform/protocols/wlr-layer-shell-unstable-v1.xml
 Copyright: 2017 Drew DeVault
 License: HPND-sell-variant
 
+Files: data/lull_instruments.sf2
+Copyright: S. Christian Collins (derived from MuseScore_General)
+License: MIT
+
+Files: third_party/tinysoundfont/*
+Copyright: 2017-2023 Bernhard Schelling
+License: MIT
+
 License: GPL-3.0-or-later
  This software is licensed under the GNU General Public License, version 3
  or any later version. On Debian systems, the complete text of version 3 is
@@ -50,6 +58,21 @@ License: CC0-1.0
  The CC0 1.0 Universal Public Domain Dedication waives rights held by the
  affirmer to the extent permitted by law and provides a fallback license.
  On Debian systems, the full text is in /usr/share/common-licenses/CC0-1.0.
+
+License: MIT
+ Permission is hereby granted, free of charge, to any person obtaining a copy
+ of this software and associated documentation files (the "Software"), to deal
+ in the Software without restriction, including without limitation the rights
+ to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+ copies of the Software, and to permit persons to whom the Software is
+ furnished to do so, subject to the following conditions:
+ .
+ The above copyright notice and this permission notice shall be included in all
+ copies or substantial portions of the Software.
+ .
+ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
 
 License: HPND-sell-variant
  Copyright © 2017 Drew DeVault

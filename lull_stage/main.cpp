@@ -88,6 +88,12 @@ Paths resolvePaths(const QString &worldsArg) {
             p.repoRoot = dir.absolutePath();
             p.worldsDir = worldsArg.isEmpty() ? dir.filePath(QStringLiteral("worlds")) : worldsArg;
             p.rhiShadersDir = dir.filePath(QStringLiteral("lull_rhi/shaders"));
+            if (!qEnvironmentVariableIsSet("LULL_SOUNDFONT")) {
+                const QString sfPath = dir.filePath(QStringLiteral("data/lull_instruments.sf2"));
+                if (QFileInfo::exists(sfPath)) {
+                    qputenv("LULL_SOUNDFONT", sfPath.toUtf8());
+                }
+            }
             return p;
         }
         dir.cdUp();

@@ -38,3 +38,15 @@ path = "third_party/miniaudio/**"
 precedence = "override"
 SPDX-FileCopyrightText = "David Reid"
 SPDX-License-Identifier = "MIT-0 OR Unlicense"
+
+[[annotations]]
+path = "third_party/tinysoundfont/**"
+precedence = "override"
+SPDX-FileCopyrightText = "2017-2023 Bernhard Schelling"
+SPDX-License-Identifier = "MIT"
+
+[[annotations]]
+path = "data/lull_instruments.sf2"
+precedence = "override"
+SPDX-FileCopyrightText = "S. Christian Collins (MuseScore_General)"
+SPDX-License-Identifier = "MIT"

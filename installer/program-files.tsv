@@ -22,6 +22,7 @@ lull_app/studio.py	lib/lull/lull_app/studio.py
 lull_app/tray.py	lib/lull/lull_app/tray.py
 lull_app/updater.py	lib/lull/lull_app/updater.py
 lull_app/version.py	lib/lull/lull_app/version.py
+data/lull_instruments.sf2	lib/lull/data/lull_instruments.sf2
 data/studio_metadata.json	lib/lull/data/studio_metadata.json
 assets/icons/lull.svg	share/icons/hicolor/scalable/apps/lull.svg
 assets/icons/lull-symbolic.svg	share/icons/hicolor/scalable/apps/lull-symbolic.svg
