@@ -18,9 +18,9 @@ namespace lull {
 
 namespace {
 
-// Exact sRGB uint8 -> linear IEEE-754 float16 conversion for OpenGL backends,
-// where QRhiGles2 ignores/drops GL_SRGB8_ALPHA8 on mipmapped QImage uploads
-// and would otherwise double-gamma plate textures.
+// Exact sRGB uint8 -> linear IEEE-754 float16 conversion across all backends
+// (Vulkan, D3D12, Metal, OpenGL) so driver sRGB quirks can never wash out colors
+// and mipmaps are always generated in true linear space.
 QByteArray convertRgba8SrgbToRgba16F(const QImage &rgba) {
     static const auto srgbLut = []() {
         std::array<qfloat16, 256> lut{};
@@ -444,8 +444,7 @@ std::unique_ptr<QRhiTexture> RhiPipeline::loadPlateTexture(const std::string &pa
     QImage rgba = img.convertToFormat(QImage::Format_RGBA8888);
     QRhiTexture::Flags flags = QRhiTexture::MipMapped | QRhiTexture::UsedWithGenerateMips;
 
-    if (srgb && m_rhi->backend() == QRhi::OpenGLES2 &&
-        m_rhi->isTextureFormatSupported(QRhiTexture::RGBA16F)) {
+    if (srgb && m_rhi->isTextureFormatSupported(QRhiTexture::RGBA16F)) {
         std::unique_ptr<QRhiTexture> tex(m_rhi->newTexture(QRhiTexture::RGBA16F, rgba.size(), 1, flags));
         if (tex && tex->create()) {
             QByteArray linearBytes = convertRgba8SrgbToRgba16F(rgba);
@@ -936,8 +935,7 @@ void RhiPipeline::updateAlbumArtIfNeeded(QRhiResourceUpdateBatch *u) {
     if (img.isNull()) return;
 
     QImage rgba = img.convertToFormat(QImage::Format_RGBA8888);
-    const bool useLinearF16 = (m_rhi->backend() == QRhi::OpenGLES2) &&
-                              m_rhi->isTextureFormatSupported(QRhiTexture::RGBA16F);
+    const bool useLinearF16 = m_rhi->isTextureFormatSupported(QRhiTexture::RGBA16F);
     if (!m_albumArtTex || m_albumArtTex->pixelSize() != rgba.size()) {
         if (useLinearF16) {
             m_albumArtTex.reset(m_rhi->newTexture(

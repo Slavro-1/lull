@@ -1,5 +1,5 @@
 Name:           lull
-Version:        2.0.1
+Version:        2.0.2
 Release:        1%{?dist}
 Summary:        Living Canvas — real-time ambient worlds, musical soundscapes, and live wallpapers
 License:        GPL-3.0-or-later AND CC-BY-NC-SA-4.0 AND HPND-sell-variant
@@ -84,6 +84,9 @@ python3 -I installer/install_files.py validate
 %{_datadir}/doc/lull/copyright
 
 %changelog
+* Sat Dec 26 2026 Slavro-1 <Slavro-1@users.noreply.github.com> - 2.0.2-1
+- Fix washed-out colors on OpenGL and unify linear color handling across all GPUs
+
 * Sat Dec 26 2026 Slavro-1 <Slavro-1@users.noreply.github.com> - 2.0.1-1
 - Self-contained Qt 6.8 Linux runtime, scene rotation fixes, and rate-limit-free updater
 

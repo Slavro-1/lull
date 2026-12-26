@@ -343,7 +343,7 @@ private:
     QVariantMap m_worldParams; /* worldId -> QVariantMap(paramName -> double) */
     QVariantMap m_desktop;
     QVariantMap m_updateState;
-    QString m_appVersion = QStringLiteral("2.0.1");
+    QString m_appVersion = QStringLiteral("2.0.2");
     void updatePacing();
     QString m_lastWorldError;
     QVariantMap m_engineStatus;
