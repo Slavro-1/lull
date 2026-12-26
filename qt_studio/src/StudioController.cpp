@@ -1918,14 +1918,31 @@ void StudioController::toggleAmbient(bool enable) {
 }
 
 void StudioController::startScreensaver() {
+    onFlushPendingSaves();
+
+    // Close any already-running screensaver instance so we never stack duplicates
+    {
+        QLocalSocket sock;
+        sock.connectToServer(QDir(safeRuntimeDir()).filePath(QStringLiteral("lull-saver.sock")));
+        if (sock.waitForConnected(150)) {
+            sock.write("quit\n");
+            sock.flush();
+            sock.waitForBytesWritten(150);
+        }
+    }
+
+    bool launched = false;
     const QString stageBin = nativeStageBinaryPath();
     if (!stageBin.isEmpty()) {
-        QProcess::startDetached(stageBin, {QStringLiteral("--saver"), QStringLiteral("--world"), m_activeWorldId});
-        return;
+        launched = QProcess::startDetached(stageBin, {QStringLiteral("--saver")});
+    } else {
+        const QString lullBin = QDir(m_repoRoot).filePath(QStringLiteral("lull"));
+        if (QFileInfo::exists(lullBin)) {
+            launched = QProcess::startDetached(lullBin, {QStringLiteral("--saver")});
+        }
     }
-    const QString lullBin = QDir(m_repoRoot).filePath(QStringLiteral("lull"));
-    if (QFileInfo::exists(lullBin)) {
-        QProcess::startDetached(lullBin, {QStringLiteral("--saver")});
+    if (launched) {
+        QTimer::singleShot(120, this, &StudioController::quitApp);
     }
 }
 
