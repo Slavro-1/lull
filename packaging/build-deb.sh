@@ -32,7 +32,7 @@ mkdir -p "$PKG_ROOT/DEBIAN"
 INSTALLED_KB="$(du -sk "$PKG_ROOT/usr" | awk '{print $1}')"
 
 # Runtime shared-library and Python deps (Qt 6.8.3 runtime is bundled under /usr/lib/lull/qt_studio/qt6)
-DEPENDS="libc6 (>= 2.38), libvulkan1 | libgl1, libegl1, libgl1-mesa-dri, libpulse0, libx11-6, libxext6, libxcb-cursor0, libxkbcommon0, libwayland-client0, libwayland-egl1, libfontconfig1, libfreetype6, libglib2.0-0t64 | libglib2.0-0, libdbus-1-3, libssl3t64 | libssl3, python3 (>= 3.11), python3-gi, python3-cairo, python3-pil"
+DEPENDS="libc6 (>= 2.38), libvulkan1 | libgl1, libegl1, libgl1-mesa-dri, libpulse0, libx11-6, libxext6, libxcb-cursor0, libxcb-icccm4, libxcb-image0, libxcb-keysyms1, libxcb-render-util0, libxcb-shape0, libxcb-xkb1, libxkbcommon0, libxkbcommon-x11-0, libwayland-client0, libwayland-cursor0, libwayland-egl1, libfontconfig1, libfreetype6, libglib2.0-0t64 | libglib2.0-0, libdbus-1-3, libssl3t64 | libssl3, python3 (>= 3.11), python3-gi, python3-cairo, python3-pil"
 RECOMMENDS="xprintidle, ffmpeg, playerctl, wl-clipboard | xclip"
 
 cat > "$PKG_ROOT/DEBIAN/control" <<EOF
