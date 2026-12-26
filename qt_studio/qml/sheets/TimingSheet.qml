@@ -279,7 +279,7 @@ Item {
                         { id: "day_arc",    label: "Time of Day" }
                     ]
                     currentValue: String(studio.settings.order || "random")
-                    onSelected: function(v) { studio.setSetting("order", v) }
+                    onSelected: function(v) { studio.updateSettings({ order: v, day_arc: v === "day_arc" }) }
                 }
             }
         }

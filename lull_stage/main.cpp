@@ -25,6 +25,7 @@
 #include <QFileInfo>
 #include <QGuiApplication>
 #include <QImage>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QKeyEvent>
@@ -36,6 +37,7 @@
 #include <QProcess>
 #include <QScreen>
 #include <QSurfaceFormat>
+#include <QTime>
 #include <QTimer>
 #include <QWindow>
 #include <rhi/qrhi.h>
@@ -52,7 +54,9 @@
 #include <cstdlib>
 #include <functional>
 #include <memory>
+#include <random>
 #include <string>
+#include <unordered_set>
 #include <vector>
 
 #ifndef _WIN32
@@ -579,7 +583,31 @@ public:
 
     bool initFailed() const { return m_initFailed; }
     int exitCode() const { return m_exitCode; }
+    const std::string &activeWorld() const { return m_activeWorld; }
+    bool supportsCompute() const { return m_rb.rhi && m_rb.rhi->isFeatureSupported(QRhi::Compute); }
+    const lull::WorldCatalog &catalog() const { return m_pipeline.catalog(); }
     void setDismissCallback(std::function<void()> cb) { m_onDismiss = std::move(cb); }
+
+    bool switchWorld(const std::string &worldId, bool instant = false) {
+        if (worldId.empty() || worldId == m_activeWorld) return false;
+        const auto *w = m_pipeline.catalog().findById(worldId);
+        if (!w) return false;
+        if (w->usesCompute() && !supportsCompute()) return false;
+        if (!m_pipeline.selectWorld(worldId, instant)) return false;
+        m_activeWorld = worldId;
+        if (m_cfg.soundEnabled && (m_cfg.soundPreset.empty() || m_cfg.soundPreset == "auto")) {
+            lull::AudioSettings as;
+            as.enabled = m_cfg.soundEnabled;
+            as.preset = m_cfg.soundPreset;
+            as.autoFollow = true;
+            as.volume = static_cast<float>(m_cfg.soundVolume);
+            as.layer2 = m_cfg.soundLayer2;
+            as.layer2Volume = static_cast<float>(m_cfg.soundLayer2Volume);
+            as.captureReactive = m_cfg.audioReactive;
+            m_audio.configure(as, w->soundPreset);
+        }
+        return true;
+    }
 
     void triggerDismiss() {
         if (m_dismissing) return;
@@ -911,6 +939,105 @@ private:
     int64_t m_frameCount = 0;
 };
 
+static std::vector<std::string> buildRotationPool(const Paths &paths,
+                                                  const lull::WorldCatalog &catalog,
+                                                  const lull::StudioSettings &cfg,
+                                                  bool allowCompute) {
+    std::vector<std::string> allVisible;
+    std::unordered_set<std::string> visibleSet;
+    for (const auto &w : catalog.worlds()) {
+        if (w.hidden) continue;
+        if (w.usesCompute() && !allowCompute) continue;
+        allVisible.push_back(w.id);
+        visibleSet.insert(w.id);
+    }
+    if (allVisible.empty()) return allVisible;
+
+    if (cfg.playlist == "favorites" && !cfg.favorites.empty()) {
+        std::vector<std::string> favs;
+        for (const auto &id : cfg.favorites) {
+            if (visibleSet.count(id)) favs.push_back(id);
+        }
+        if (!favs.empty()) return favs;
+    }
+
+    if (!cfg.playlist.empty() && cfg.playlist != "all" && cfg.playlist != "day_arc") {
+        QFile mf(QDir(paths.repoRoot).filePath(QStringLiteral("data/studio_metadata.json")));
+        if (mf.open(QIODevice::ReadOnly)) {
+            const QJsonObject root = QJsonDocument::fromJson(mf.readAll()).object();
+            const QJsonArray moods = root.value(QStringLiteral("mood_collections")).toArray();
+            for (const QJsonValue &v : moods) {
+                const QJsonObject mo = v.toObject();
+                if (mo.value(QStringLiteral("id")).toString().toStdString() == cfg.playlist) {
+                    std::vector<std::string> subset;
+                    for (const QJsonValue &wid : mo.value(QStringLiteral("worlds")).toArray()) {
+                        const std::string id = wid.toString().toStdString();
+                        if (visibleSet.count(id)) subset.push_back(id);
+                    }
+                    if (!subset.empty()) return subset;
+                }
+            }
+        }
+    }
+
+    return allVisible;
+}
+
+static std::string pickDayArcWorld(const Paths &paths,
+                                   const std::vector<std::string> &pool) {
+    QFile mf(QDir(paths.repoRoot).filePath(QStringLiteral("data/studio_metadata.json")));
+    if (!mf.open(QIODevice::ReadOnly)) return {};
+    const QJsonObject root = QJsonDocument::fromJson(mf.readAll()).object();
+    const QJsonArray arc = root.value(QStringLiteral("day_arc")).toArray();
+    if (arc.isEmpty()) return {};
+    const int hour = QTime::currentTime().hour();
+    std::unordered_set<std::string> poolSet(pool.begin(), pool.end());
+    for (const QJsonValue &v : arc) {
+        const QJsonObject slot = v.toObject();
+        const int startH = slot.value(QStringLiteral("start_hour")).toInt(-1);
+        const int endH = slot.value(QStringLiteral("end_hour")).toInt(-1);
+        if (startH < 0 || endH < 0) continue;
+        const bool match = (startH <= endH) ? (hour >= startH && hour < endH)
+                                            : (hour >= startH || hour < endH);
+        if (match) {
+            const std::string wid = slot.value(QStringLiteral("world")).toString().toStdString();
+            if (poolSet.count(wid)) return wid;
+        }
+    }
+    return {};
+}
+
+static std::string pickNextWorld(const Paths &paths,
+                                 const std::vector<std::string> &pool,
+                                 const std::string &currentId,
+                                 const std::string &order,
+                                 std::mt19937 &rng) {
+    if (pool.empty()) return currentId;
+    if (pool.size() == 1) return pool.front();
+
+    if (order == "day_arc") {
+        const std::string arcWorld = pickDayArcWorld(paths, pool);
+        if (!arcWorld.empty() && arcWorld != currentId) return arcWorld;
+    }
+
+    if (order == "random") {
+        std::vector<std::string> candidates;
+        candidates.reserve(pool.size());
+        for (const auto &id : pool) {
+            if (id != currentId) candidates.push_back(id);
+        }
+        if (candidates.empty()) return pool.front();
+        std::uniform_int_distribution<size_t> dist(0, candidates.size() - 1);
+        return candidates[dist(rng)];
+    }
+
+    // sequential (default fallback)
+    for (size_t i = 0; i < pool.size(); ++i) {
+        if (pool[i] == currentId) return pool[(i + 1) % pool.size()];
+    }
+    return pool.front();
+}
+
 } // namespace
 
 int main(int argc, char *argv[]) {
@@ -1040,6 +1167,22 @@ int main(int argc, char *argv[]) {
     const bool enableAudio = !noAudio && (std::getenv("LULL_STAGE_NO_AUDIO") == nullptr) &&
                              (std::getenv("LULL_STUDIO_NO_AUDIO") == nullptr);
 
+    std::mt19937 rotRng(static_cast<uint32_t>(
+        std::chrono::high_resolution_clock::now().time_since_epoch().count() ^
+        static_cast<uint64_t>(QCoreApplication::applicationPid())));
+
+    // When auto-idle/saver launches without an explicit --world and Shuffle is on,
+    // start on a fresh random world from the active playlist instead of always repeating cfg.world.
+    QString initialWorldArg = worldArg;
+    if (mode == StageWindow::Mode::Saver && initialWorldArg.isEmpty() && cfg.order == "random") {
+        lull::WorldCatalog startCat;
+        startCat.loadFromDirectory(paths.worldsDir.toStdString());
+        const auto startPool = buildRotationPool(paths, startCat, cfg, true);
+        if (startPool.size() > 1) {
+            initialWorldArg = QString::fromStdString(pickNextWorld(paths, startPool, cfg.world, "random", rotRng));
+        }
+    }
+
     // Multi-Monitor Companion Mode: primary_only | mirror | pair | span
     std::vector<std::unique_ptr<StageWindow>> windows;
     const QList<QScreen *> screens = QGuiApplication::screens();
@@ -1051,12 +1194,12 @@ int main(int argc, char *argv[]) {
         QRect spanRect;
         for (QScreen *s : screens) spanRect = spanRect.united(s->geometry());
         auto w = std::make_unique<StageWindow>(
-            paths, mode, wantWindowed, worldArg, cfg, targetFps, enableAudio, true, primary, spanRect);
+            paths, mode, wantWindowed, initialWorldArg, cfg, targetFps, enableAudio, true, primary, spanRect);
         if (w->initFailed()) return w->exitCode() != 0 ? w->exitCode() : 2;
         w->startPresentation();
         windows.push_back(std::move(w));
     } else if (allowMulti && (cfg.multiMonitor == "mirror" || cfg.multiMonitor == "pair")) {
-        const QString primaryWorld = !worldArg.isEmpty() ? worldArg
+        const QString primaryWorld = !initialWorldArg.isEmpty() ? initialWorldArg
             : (!cfg.world.empty() ? QString::fromStdString(cfg.world) : QStringLiteral("rainroom"));
         QString companionWorld = primaryWorld;
         if (cfg.multiMonitor == "pair") {
@@ -1079,10 +1222,55 @@ int main(int argc, char *argv[]) {
         }
     } else {
         auto w = std::make_unique<StageWindow>(
-            paths, mode, wantWindowed, worldArg, cfg, targetFps, enableAudio, true, primary);
+            paths, mode, wantWindowed, initialWorldArg, cfg, targetFps, enableAudio, true, primary);
         if (w->initFailed()) return w->exitCode() != 0 ? w->exitCode() : 2;
         w->startPresentation();
         windows.push_back(std::move(w));
+    }
+
+    // Automatic world rotation for screensaver & live wallpaper modes (respects studio.toml minutes/order/playlist)
+    QTimer rotateTimer;
+    if ((mode == StageWindow::Mode::Saver || mode == StageWindow::Mode::Wallpaper) &&
+        worldArg.isEmpty() && !windows.empty()) {
+        auto computeIntervalMs = [](int mins) -> int {
+            if (const char *envSec = std::getenv("LULL_ROTATE_SECONDS")) {
+                const int sec = std::atoi(envSec);
+                if (sec > 0) return sec * 1000;
+            }
+            return mins > 0 ? mins * 60 * 1000 : 0;
+        };
+        const int initMs = computeIntervalMs(cfg.minutes);
+        if (initMs > 0) {
+            rotateTimer.setInterval(initMs);
+            QObject::connect(&rotateTimer, &QTimer::timeout, &app, [&]() {
+                const lull::StudioSettings liveCfg = lull::ConfigStore::loadStudioSettings();
+                const int nextMs = computeIntervalMs(liveCfg.minutes);
+                if (nextMs <= 0) return;
+                if (nextMs != rotateTimer.interval()) rotateTimer.setInterval(nextMs);
+
+                StageWindow *primaryWin = windows.front().get();
+                if (!primaryWin) return;
+                const auto pool = buildRotationPool(paths, primaryWin->catalog(), liveCfg, primaryWin->supportsCompute());
+                if (pool.size() <= 1) return;
+
+                const std::string order = !liveCfg.order.empty() ? liveCfg.order
+                    : (liveCfg.dayArc ? std::string("day_arc") : std::string("random"));
+                const std::string nextPrimary = pickNextWorld(paths, pool, primaryWin->activeWorld(), order, rotRng);
+                if (windows.size() == 1 || liveCfg.multiMonitor == "mirror") {
+                    for (auto &w : windows) {
+                        if (w) w->switchWorld(nextPrimary, false);
+                    }
+                } else {
+                    primaryWin->switchWorld(nextPrimary, false);
+                    for (size_t i = 1; i < windows.size(); ++i) {
+                        if (!windows[i]) continue;
+                        const std::string nextSec = pickNextWorld(paths, pool, nextPrimary, "random", rotRng);
+                        windows[i]->switchWorld(nextSec, false);
+                    }
+                }
+            });
+            rotateTimer.start();
+        }
     }
 
     if (mode == StageWindow::Mode::Saver && windows.size() > 1) {
