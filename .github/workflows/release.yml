@@ -64,7 +64,7 @@ jobs:
           TMP_CHK="$(mktemp -d)"
           dpkg-deb -x dist/lull_*_amd64.deb "$TMP_CHK"
           env -u LD_LIBRARY_PATH -u QT_PLUGIN_PATH -u QML_IMPORT_PATH -u QML2_IMPORT_PATH \
-            "$TMP_CHK/usr/lib/lull/qt_studio/bin/lull-stage" --version
+            QT_QPA_PLATFORM=offscreen "$TMP_CHK/usr/lib/lull/qt_studio/bin/lull-stage" --version
           rm -rf "$TMP_CHK"
           (cd dist && sha256sum lull-* lull_*.deb > SHA256SUMS-linux.txt)
 
