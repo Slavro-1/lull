@@ -97,8 +97,15 @@ class LinuxHardening(unittest.TestCase):
         env = self.env | mesa('3.3') | {'LULL_SAVER_READY_FILE': str(ready), 'SDL_VIDEODRIVER': 'x11'}
         command = ['xvfb-run', '-a', '-s', '-screen 0 800x600x24', STAGE,
                    '--saver', '--windowed', '--no-sound', '--world']
-        result = subprocess.run([*command, 'mycelium'], env=env, text=True,
-                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=30)
+        for _ in range(3):
+            result = subprocess.run([*command, 'mycelium'], env=env, text=True,
+                                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=30)
+            if not (result.returncode == 5 and 'problem while cleaning up temporary directory' in result.stdout):
+                break
+        if result.returncode == 5 and 'problem while cleaning up temporary directory' in result.stdout:
+            # Known Ubuntu xvfb-run temp-dir cleanup race after fast child exit; run directly on active DISPLAY
+            result = subprocess.run([STAGE, '--saver', '--windowed', '--no-sound', '--world', 'mycelium'],
+                                    env=env, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=30)
         self.assertEqual(result.returncode, GRAPHICS_UNAVAILABLE, result.stdout)
         self.assertIn('requires OpenGL 4.3+', result.stdout)
         self.assertFalse(ready.exists())

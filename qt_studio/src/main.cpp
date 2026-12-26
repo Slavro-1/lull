@@ -17,6 +17,7 @@
 #include <QUrl>
 #if QT_CONFIG(vulkan)
 #include <QVulkanInstance>
+#include <rhi/qrhi.h>
 #endif
 
 #include <algorithm>
@@ -142,7 +143,19 @@ int main(int argc, char *argv[]) {
 #if QT_CONFIG(vulkan)
         QVulkanInstance probeVk;
         if (probeVk.create()) {
-            vulkanOk = true;
+            QRhiVulkanInitParams vkParams;
+            vkParams.inst = &probeVk;
+            std::unique_ptr<QRhi> probeRhi(QRhi::create(QRhi::Vulkan, &vkParams));
+            if (probeRhi) {
+                const QByteArray dev = probeRhi->driverInfo().deviceName.toLower();
+                bool incomplete = false;
+                for (const char *needle : {"ivybridge", "ivy bridge", "(ivb", "hd graphics 4000", "hd graphics 2500",
+                                           "haswell", "(hsw", "baytrail", "(byt", "llvmpipe"}) {
+                    if (dev.contains(needle)) { incomplete = true; break; }
+                }
+                vulkanOk = !incomplete;
+                probeRhi.reset();
+            }
             probeVk.destroy();
         }
 #endif

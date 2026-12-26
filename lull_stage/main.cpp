@@ -134,6 +134,18 @@ struct RhiBundle {
     QString glVersionStr;
 };
 
+static bool isIncompleteVulkanDevice(const QByteArray &rawName) {
+    const QByteArray name = rawName.toLower();
+    if (name.isEmpty()) return false;
+    // Mesa ANV marks Intel Gen7/7.5 (Ivy Bridge, Haswell, Bay Trail) Vulkan support
+    // as incomplete, and llvmpipe is CPU software Vulkan; OpenGL is much cleaner on these.
+    for (const char *needle : {"ivybridge", "ivy bridge", "(ivb", "hd graphics 4000", "hd graphics 2500",
+                               "haswell", "(hsw", "baytrail", "(byt", "llvmpipe"}) {
+        if (name.contains(needle)) return true;
+    }
+    return false;
+}
+
 bool initRhi(RhiBundle &out, bool allowVulkan) {
     const QString forced = qEnvironmentVariable("LULL_RHI_BACKEND").trimmed().toLower();
     const bool forceGl = (forced == QStringLiteral("opengl")) ||
@@ -149,6 +161,9 @@ bool initRhi(RhiBundle &out, bool allowVulkan) {
         params.inst = inst.get();
         std::unique_ptr<QRhi> r(QRhi::create(QRhi::Vulkan, &params));
         if (!r) return false;
+        if (forced != QStringLiteral("vulkan") && isIncompleteVulkanDevice(r->driverInfo().deviceName)) {
+            return false;
+        }
         out.vkInst = std::move(inst);
         out.rhi = std::move(r);
         out.impl = QRhi::Vulkan;

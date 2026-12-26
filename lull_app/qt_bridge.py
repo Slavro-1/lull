@@ -10,6 +10,7 @@ from contextlib import suppress
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import threading
@@ -28,6 +29,21 @@ from .idle.runtime import Runtime as IdleRuntime
 from .paths import ROOT
 from .settings import load as load_idle_settings, save as save_idle_settings
 from .updater import apply_update, check_for_updates, detect_install_method
+
+
+def _resolve_cli(name: str) -> Path | None:
+    found = shutil.which(name)
+    if found:
+        return Path(found)
+    for cand in (
+        Path.home() / '.local' / 'bin' / name,
+        Path('/usr/bin') / name,
+        Path('/usr/local/bin') / name,
+        ROOT / name,
+    ):
+        if cand.is_file() and os.access(cand, os.X_OK):
+            return cand
+    return None
 from .version import VERSION
 
 
@@ -217,8 +233,8 @@ def handle_request(
         cfg['idle_enabled'] = enabled
         cfg['idle_minutes'] = minutes
         save_idle_settings(cfg)
-        lull_idle = ROOT / 'lull-idle'
-        if lull_idle.is_file():
+        lull_idle = _resolve_cli('lull-idle')
+        if lull_idle is not None:
             cmd = [str(lull_idle), '--start' if enabled else '--stop']
             subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         return {'id': req_id, 'op': op, 'ok': True, 'desktop': probe_desktop_state()}
@@ -239,8 +255,8 @@ def handle_request(
     if op == 'toggle_wallpaper':
         enable = bool(req.get('enable', False))
         world = str(req.get('world', ''))
-        lull_bin = ROOT / 'lull'
-        if lull_bin.is_file():
+        lull_bin = _resolve_cli('lull')
+        if lull_bin is not None:
             args = [str(lull_bin), 'wallpaper', 'apply' if enable else 'stop']
             if enable and world:
                 args.append(world)
@@ -249,24 +265,24 @@ def handle_request(
 
     if op == 'toggle_ambient':
         enable = bool(req.get('enable', False))
-        lull_bin = ROOT / 'lull'
-        if lull_bin.is_file():
+        lull_bin = _resolve_cli('lull')
+        if lull_bin is not None:
             args = [str(lull_bin), '--ambient'] if enable else [str(lull_bin), '--ambient', '--stop']
             subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         return {'id': req_id, 'op': op, 'ok': True}
 
     if op == 'start_saver':
-        lull_bin = ROOT / 'lull'
-        if lull_bin.is_file():
+        lull_bin = _resolve_cli('lull')
+        if lull_bin is not None:
             subprocess.Popen([str(lull_bin), '--saver'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         return {'id': req_id, 'op': op, 'ok': True}
 
     if op == 'export':
         mode = str(req.get('mode', 'png'))
         world = str(req.get('world', 'rainroom'))
-        lull_bin = ROOT / 'lull'
+        lull_bin = _resolve_cli('lull')
         msg = ''
-        if lull_bin.is_file():
+        if lull_bin is not None:
             if mode == 'mp4':
                 args = [str(lull_bin), 'export', world, '--mode', 'mp4', '--seconds', '15']
                 msg = f'Exporting 15s silent MP4 of {world} to ~/Pictures/lull/…'
