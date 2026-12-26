@@ -60,6 +60,12 @@ jobs:
           export SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"
           bash packaging/build-tarball.sh dist
           bash packaging/build-deb.sh dist
+          # Smoke-test the built .deb completely isolated from the runner's Qt 6.8 SDK
+          TMP_CHK="$(mktemp -d)"
+          dpkg-deb -x dist/lull_*_amd64.deb "$TMP_CHK"
+          env -u LD_LIBRARY_PATH -u QT_PLUGIN_PATH -u QML_IMPORT_PATH -u QML2_IMPORT_PATH \
+            "$TMP_CHK/usr/lib/lull/qt_studio/bin/lull-stage" --version
+          rm -rf "$TMP_CHK"
           (cd dist && sha256sum lull-* lull_*.deb > SHA256SUMS-linux.txt)
 
       - name: Upload Linux release artifacts

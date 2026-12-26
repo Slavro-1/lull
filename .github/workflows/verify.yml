@@ -50,7 +50,7 @@ jobs:
           for script in install.sh uninstall.sh installer/dependencies.sh packaging/build-deb.sh packaging/build-tarball.sh; do
             bash -n "$script" || exit 1
           done
-          /usr/bin/python3 -m py_compile lull lull-config lull-idle lull-tray packaging/stage_install.py
+          /usr/bin/python3 -m py_compile lull lull-config lull-idle lull-tray packaging/stage_install.py packaging/bundle_qt_linux.py
           /usr/bin/python3 -m compileall -q lull_app installer tests
 
       - name: Validate installer manifest
