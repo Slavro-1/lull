@@ -3,6 +3,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QFloat16>
 #include <QImage>
 #include <QOpenGLContext>
 #include <QStandardPaths>
@@ -16,6 +17,46 @@
 namespace lull {
 
 namespace {
+
+// Exact sRGB uint8 -> linear IEEE-754 float16 conversion for OpenGL backends,
+// where QRhiGles2 ignores/drops GL_SRGB8_ALPHA8 on mipmapped QImage uploads
+// and would otherwise double-gamma plate textures.
+QByteArray convertRgba8SrgbToRgba16F(const QImage &rgba) {
+    static const auto srgbLut = []() {
+        std::array<qfloat16, 256> lut{};
+        for (int i = 0; i < 256; ++i) {
+            const float c = static_cast<float>(i) / 255.0f;
+            const float lin = (c <= 0.04045f)
+                ? (c / 12.92f)
+                : std::pow((c + 0.055f) / 1.055f, 2.4f);
+            lut[static_cast<size_t>(i)] = qfloat16(lin);
+        }
+        return lut;
+    }();
+    static const auto linLut = []() {
+        std::array<qfloat16, 256> lut{};
+        for (int i = 0; i < 256; ++i) {
+            lut[static_cast<size_t>(i)] = qfloat16(static_cast<float>(i) / 255.0f);
+        }
+        return lut;
+    }();
+
+    const int w = rgba.width();
+    const int h = rgba.height();
+    QByteArray out(static_cast<qsizetype>(w) * h * 8, Qt::Uninitialized);
+    auto *dst = reinterpret_cast<qfloat16 *>(out.data());
+    for (int y = 0; y < h; ++y) {
+        const auto *src = reinterpret_cast<const uint8_t *>(rgba.constScanLine(y));
+        for (int x = 0; x < w; ++x) {
+            *dst++ = srgbLut[src[0]];
+            *dst++ = srgbLut[src[1]];
+            *dst++ = srgbLut[src[2]];
+            *dst++ = linLut[src[3]];
+            src += 4;
+        }
+    }
+    return out;
+}
 
 QByteArray generateBlueNoise64x64() {
     // Deterministic 64x64 tileable blue-noise-like R2 low-discrepancy + interleaved gradient table
@@ -402,6 +443,20 @@ std::unique_ptr<QRhiTexture> RhiPipeline::loadPlateTexture(const std::string &pa
     // Upload row 0 = top of PNG directly to t = 0 (matching legacy world.c + shader uv = vec2(v_UV.x, 1.0 - v_UV.y))
     QImage rgba = img.convertToFormat(QImage::Format_RGBA8888);
     QRhiTexture::Flags flags = QRhiTexture::MipMapped | QRhiTexture::UsedWithGenerateMips;
+
+    if (srgb && m_rhi->backend() == QRhi::OpenGLES2 &&
+        m_rhi->isTextureFormatSupported(QRhiTexture::RGBA16F)) {
+        std::unique_ptr<QRhiTexture> tex(m_rhi->newTexture(QRhiTexture::RGBA16F, rgba.size(), 1, flags));
+        if (tex && tex->create()) {
+            QByteArray linearBytes = convertRgba8SrgbToRgba16F(rgba);
+            QRhiTextureSubresourceUploadDescription sub(linearBytes);
+            sub.setDataStride(static_cast<quint32>(rgba.width()) * 8u);
+            u->uploadTexture(tex.get(), QRhiTextureUploadDescription({0, 0, sub}));
+            u->generateMips(tex.get());
+            return tex;
+        }
+    }
+
     if (srgb) flags |= QRhiTexture::sRGB;
 
     std::unique_ptr<QRhiTexture> tex(m_rhi->newTexture(QRhiTexture::RGBA8, rgba.size(), 1, flags));
@@ -881,13 +936,28 @@ void RhiPipeline::updateAlbumArtIfNeeded(QRhiResourceUpdateBatch *u) {
     if (img.isNull()) return;
 
     QImage rgba = img.convertToFormat(QImage::Format_RGBA8888);
+    const bool useLinearF16 = (m_rhi->backend() == QRhi::OpenGLES2) &&
+                              m_rhi->isTextureFormatSupported(QRhiTexture::RGBA16F);
     if (!m_albumArtTex || m_albumArtTex->pixelSize() != rgba.size()) {
-        m_albumArtTex.reset(m_rhi->newTexture(
-            QRhiTexture::RGBA8, rgba.size(), 1,
-            QRhiTexture::sRGB | QRhiTexture::MipMapped | QRhiTexture::UsedWithGenerateMips));
+        if (useLinearF16) {
+            m_albumArtTex.reset(m_rhi->newTexture(
+                QRhiTexture::RGBA16F, rgba.size(), 1,
+                QRhiTexture::MipMapped | QRhiTexture::UsedWithGenerateMips));
+        } else {
+            m_albumArtTex.reset(m_rhi->newTexture(
+                QRhiTexture::RGBA8, rgba.size(), 1,
+                QRhiTexture::sRGB | QRhiTexture::MipMapped | QRhiTexture::UsedWithGenerateMips));
+        }
         if (!m_albumArtTex->create()) return;
     }
-    u->uploadTexture(m_albumArtTex.get(), rgba);
+    if (useLinearF16) {
+        QByteArray linearBytes = convertRgba8SrgbToRgba16F(rgba);
+        QRhiTextureSubresourceUploadDescription sub(linearBytes);
+        sub.setDataStride(static_cast<quint32>(rgba.width()) * 8u);
+        u->uploadTexture(m_albumArtTex.get(), QRhiTextureUploadDescription({0, 0, sub}));
+    } else {
+        u->uploadTexture(m_albumArtTex.get(), rgba);
+    }
     u->generateMips(m_albumArtTex.get());
     m_uploadedArtRev = m_live.mediaArtRevision;
     m_uploadedArtPath = artPath;
