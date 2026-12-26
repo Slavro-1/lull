@@ -182,8 +182,8 @@ jobs:
           gh release create "${GITHUB_REF_NAME}" upload/* \
             --title "Lull ${GITHUB_REF_NAME}" \
             --notes "## What's New in Lull ${GITHUB_REF_NAME}
-          - **Cross-platform C++20 / Qt 6.8 QRhi engine** — Vulkan & OpenGL on Linux, DirectX 12 & OpenGL on Windows, up to 144 Hz.
-          - **Real-instrument musical soundscapes** — 20 acoustic instruments (nylon guitar, felt piano, Rhodes jazz, Japanese koto, cello, kalimba, harp, and more) with stereo concert-hall reverb and optional soft nature beds.
-          - **Custom photo & video worlds (no coding required)** — turn your own photos or videos into living screensavers and wallpapers with optional weather/particle overlays.
-          - **Cross-distro auto-idle & live wallpapers** — improved X11/Wayland support on Linux and native installer + screensaver (\`Lull.scr\`) on Windows.
-          - **Refreshed monochrome floating-paper app icon** and plain-English in-app updater."
+          - **Self-contained Linux packages:** Bundled the required runtime inside both the \`.deb\` and \`.tar.xz\` packages so Lull installs and runs cleanly on Ubuntu 24.04, Zorin OS 18, Pop!_OS, Mint, and Debian without extra setup.
+          - **Automatic scene rotation:** Fixed scheduled scene cycling, mood playlists, Time of Day rotation, and Shuffle start in screensaver and live wallpaper modes.
+          - **Screensaver, thumbnails & Wayland fixes:** Fixed launching Start Screensaver from Studio, live-loading scene preview thumbnails on first run, Wayland live wallpaper toggle, and MP4 export on packaged installs.
+          - **Reliable in-app updates:** Update checks no longer fail under GitHub API rate limits and now install and relaunch directly.
+          - **Smoother Studio UI:** Added smooth wheel/touchpad scrolling, unified dock + cursor fade-out timing, and streamlined Auto-Idle + Pause controls under the dock clock icon."

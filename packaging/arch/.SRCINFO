@@ -1,6 +1,6 @@
 pkgbase = lull
 	pkgdesc = Living Canvas — real-time ambient worlds, musical soundscapes, and live wallpapers
-	pkgver = 2.0.0
+	pkgver = 2.0.1
 	pkgrel = 1
 	url = https://github.com/Slavro-1/lull
 	arch = x86_64
@@ -34,7 +34,7 @@ pkgbase = lull
 	optdepends = playerctl: MPRIS media playback controls
 	optdepends = wl-clipboard: Wayland clipboard diagnostics copy
 	optdepends = xclip: X11 clipboard diagnostics copy
-	source = lull-2.0.0.tar.gz::https://github.com/Slavro-1/lull/archive/refs/tags/v2.0.0.tar.gz
+	source = lull-2.0.1.tar.gz::https://github.com/Slavro-1/lull/archive/refs/tags/v2.0.1.tar.gz
 	sha256sums = 48411977c8a2ebed35d50931cb36275ecdde73c5df11f7ccebdd2a84ef264a76
 
 pkgname = lull

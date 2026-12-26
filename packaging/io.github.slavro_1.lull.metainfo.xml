@@ -47,6 +47,14 @@
     <binary>lull-tray</binary>
   </provides>
   <releases>
+    <release version="2.0.1" date="2026-12-26">
+      <description>
+        <p>Bundles a self-contained Qt 6.8 runtime in Linux packages so Lull runs out of
+          the box on Ubuntu 24.04, Zorin OS 18, Pop!_OS, and Debian; fixes automatic scene
+          rotation, screensaver launch, live preview thumbnails, Wayland wallpaper toggle,
+          and update checks.</p>
+      </description>
+    </release>
     <release version="2.0.0" date="2026-12-25">
       <description>
         <p>Major rebuild on C++20 and Qt 6.8 QRhi (Vulkan, DirectX 12, OpenGL), adding

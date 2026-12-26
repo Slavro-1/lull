@@ -735,15 +735,23 @@ void StudioController::onCatalogLoaded() {
             break;
         }
     }
-    if (missingThumbs) {
+    const bool isBench = QCoreApplication::arguments().contains(QStringLiteral("--bench")) ||
+                         qEnvironmentVariableIntValue("LULL_QT_BRIDGE_NO_LIVE") != 0;
+    if (missingThumbs && !isBench) {
         if (!m_thumbGenStarted) {
             m_thumbGenStarted = true;
             const QString stageBin = nativeStageBinaryPath();
             if (!stageBin.isEmpty()) {
-                QProcess::startDetached(stageBin, {
+                QProcess proc;
+                proc.setProgram(stageBin);
+                proc.setArguments({
                     QStringLiteral("--worlds-dir"), QDir(m_repoRoot).filePath(QStringLiteral("worlds")),
                     QStringLiteral("--gen-thumbs"),
                 });
+                proc.setStandardInputFile(QProcess::nullDevice());
+                proc.setStandardOutputFile(QProcess::nullDevice());
+                proc.setStandardErrorFile(QProcess::nullDevice());
+                proc.startDetached();
             }
         }
         m_thumbPollCount = 0;

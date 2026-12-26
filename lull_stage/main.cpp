@@ -543,7 +543,7 @@ public:
         // Early compute capability check before creating window or marking saver ready
         if (const auto *w = m_pipeline.catalog().findById(m_activeWorld)) {
             if (w->usesCompute() && !m_rb.rhi->isFeatureSupported(QRhi::Compute)) {
-                if (m_mode == Mode::Saver || m_mode == Mode::Wallpaper) {
+                if (worldId.isEmpty() && (m_mode == Mode::Saver || m_mode == Mode::Wallpaper)) {
                     m_activeWorld = "rainroom";
                 } else {
                     const QString det = m_rb.glVersionStr.isEmpty() ? QStringLiteral("3.3") : m_rb.glVersionStr;
@@ -1144,7 +1144,7 @@ int main(int argc, char *argv[]) {
 
     if (wantVersion) {
         QFile vf(QDir(paths.repoRoot).filePath(QStringLiteral("VERSION")));
-        QString ver = QStringLiteral("2.0.0");
+        QString ver = QStringLiteral("2.0.1");
         if (vf.open(QIODevice::ReadOnly)) ver = QString::fromUtf8(vf.readAll()).trimmed();
         std::printf("lull-stage (QRhi C++20) %s\n", ver.toUtf8().constData());
         return 0;

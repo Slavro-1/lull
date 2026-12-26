@@ -65,15 +65,15 @@ Every scene includes a matching clock that you can switch to a clean corner cloc
 Get the latest version from [GitHub Releases](https://github.com/Slavro-1/lull/releases) or [Itch.io](https://slavro2.itch.io/lull).
 
 **Windows 10 & 11**
-- Download `Lull-2.0.0-Setup-x64.exe` and run it to install with a Start Menu shortcut.
-- Or download `Lull-2.0.0-Windows-x64.zip`, unzip it anywhere, and open `lull-studio.exe`.
+- Download `Lull-2.0.1-Setup-x64.exe` and run it to install with a Start Menu shortcut.
+- Or download `Lull-2.0.1-Windows-x64.zip`, unzip it anywhere, and open `lull-studio.exe`.
 - To use Lull as your Windows screensaver, right-click `Lull.scr` and choose **Install**.
 
 **Ubuntu, Pop!_OS & Debian**
-- Download `lull_2.0.0_amd64.deb` and double-click it to install (or run `sudo apt install ./lull_2.0.0_amd64.deb`).
+- Download `lull_2.0.1_amd64.deb` and double-click it to install (or run `sudo apt install ./lull_2.0.1_amd64.deb`).
 
 **Other Linux distros (portable)**
-- Download `lull-2.0.0-linux-x86_64.tar.xz`, extract it, and run `./bin/lull --studio` (or `./install-user.sh` to add it to your app launcher).
+- Download `lull-2.0.1-linux-x86_64.tar.xz`, extract it, and run `./bin/lull --studio` (or `./install-user.sh` to add it to your app launcher).
 
 **Privacy**
 Lull runs locally on your computer with no accounts or tracking. Weather sync is off by default, and any photos or videos you add stay on your device. See [PRIVACY.md](PRIVACY.md) for details.
