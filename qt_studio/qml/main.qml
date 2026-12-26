@@ -324,9 +324,18 @@ Window {
         dampingRatio: 0.86
     }
 
+    property string localHintText: ""
+
+    Timer {
+        id: localHintTimer
+        interval: 3400
+        repeat: false
+        onTriggered: win.localHintText = ""
+    }
+
     SpringValue {
         id: toastSpring
-        target: studio.toastText.length > 0 ? 1.0 : 0.0
+        target: (studio.toastText.length > 0 || win.localHintText.length > 0) ? 1.0 : 0.0
         stiffness: 420
         dampingRatio: 0.88
     }
@@ -513,6 +522,8 @@ Window {
             hoverEnabled: true
             property real lastWakeX: -999
             property real lastWakeY: -999
+            property int rapidClickCount: 0
+            property double lastRapidClickMs: 0
 
             onEntered: win.wakeDock()
             onPressed: function(mouse) {
@@ -521,6 +532,18 @@ Window {
                     studio.closeSheets()
                     keyScope.forceActiveFocus()
                     return
+                }
+                var nowMs = Date.now()
+                if (nowMs - lastRapidClickMs <= 1100) {
+                    rapidClickCount += 1
+                } else {
+                    rapidClickCount = 1
+                }
+                lastRapidClickMs = nowMs
+                if (rapidClickCount >= 20) {
+                    rapidClickCount = 0
+                    win.localHintText = "im tired"
+                    localHintTimer.restart()
                 }
                 if (Boolean(studio.settings.touch_canvas !== undefined ? studio.settings.touch_canvas : true)) {
                     lullCanvas.touchCanvas(mouse.x / Math.max(1, win.width), 1.0 - mouse.y / Math.max(1, win.height), 0.95, true)
@@ -1237,7 +1260,7 @@ Window {
             Text {
                 id: toastLbl
                 anchors.centerIn: parent
-                text: studio.toastText
+                text: studio.toastText.length > 0 ? studio.toastText : win.localHintText
                 color: "#F6CE91"
                 font.pixelSize: 13
                 font.weight: Font.Medium
