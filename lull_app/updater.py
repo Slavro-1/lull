@@ -233,6 +233,32 @@ def _select_release_assets(assets: list[dict[str, Any]], method: str) -> tuple[s
     return '', '', checksums_url
 
 
+def _fetch_latest_release_via_redirect(timeout: float = NETWORK_TIMEOUT) -> dict[str, Any]:
+    """Resolve latest release tag via github.com redirect (avoids api.github.com 60/hr IP rate limits)."""
+    req = Request(f'{RELEASES_PAGE}/latest', headers={'User-Agent': USER_AGENT}, method='HEAD')
+    try:
+        with urlopen(req, timeout=timeout) as resp:
+            final_url = resp.geturl()
+    except (HTTPError, URLError, HTTPException, OSError) as exc:
+        raise UpdateError(f'Could not reach GitHub releases ({exc})') from exc
+    marker = '/releases/tag/'
+    if marker not in final_url:
+        raise UpdateError('Unexpected GitHub release redirect')
+    tag = final_url.split(marker, 1)[1].split('?', 1)[0].strip()
+    ver = tag[1:] if tag.lower().startswith('v') else tag
+    dl_base = f'{RELEASES_PAGE}/download/{tag}'
+    return {
+        'tag_name': tag,
+        'html_url': final_url,
+        'body': '',
+        'assets': [
+            {'name': f'lull-{ver}-linux-x86_64.tar.xz', 'browser_download_url': f'{dl_base}/lull-{ver}-linux-x86_64.tar.xz'},
+            {'name': f'lull_{ver}_amd64.deb', 'browser_download_url': f'{dl_base}/lull_{ver}_amd64.deb'},
+            {'name': 'SHA256SUMS.txt', 'browser_download_url': f'{dl_base}/SHA256SUMS.txt'},
+        ],
+    }
+
+
 def _fetch_json(url: str, etag: str = '', timeout: float = NETWORK_TIMEOUT) -> tuple[int, Any, str]:
     headers = {
         'Accept': 'application/vnd.github+json',
@@ -379,10 +405,19 @@ def check_for_updates(
         if r_status == 200 and isinstance(r_data, dict):
             rel_payload = r_data
     except UpdateError as exc:
-        base_state['state'] = 'error'
-        base_state['error'] = str(exc)
-        base_state['message'] = str(exc)
-        return base_state
+        if fetcher is None and 'HTTP 403' in str(exc):
+            try:
+                rel_payload = _fetch_latest_release_via_redirect(NETWORK_TIMEOUT)
+            except UpdateError as fb_exc:
+                base_state['state'] = 'error'
+                base_state['error'] = str(fb_exc)
+                base_state['message'] = str(fb_exc)
+                return base_state
+        else:
+            base_state['state'] = 'error'
+            base_state['error'] = str(exc)
+            base_state['message'] = str(exc)
+            return base_state
 
     # Also fetch latest commit on main (best-effort; never fails the release check)
     with suppress(UpdateError):
