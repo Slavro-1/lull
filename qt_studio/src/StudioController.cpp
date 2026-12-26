@@ -103,13 +103,31 @@ bool pingLocalSocket(const QString &sockName) {
     return ok;
 }
 
+QString resolveLullBinary(const QString &repoRoot) {
+    const QString inPath = QStandardPaths::findExecutable(QStringLiteral("lull"));
+    if (!inPath.isEmpty()) return inPath;
+    for (const QString &cand : {
+             QDir::homePath() + QStringLiteral("/.local/bin/lull"),
+             QStringLiteral("/usr/bin/lull"),
+             QStringLiteral("/usr/local/bin/lull"),
+             QDir(repoRoot).filePath(QStringLiteral("lull")),
+         }) {
+        if (QFileInfo::exists(cand) && QFileInfo(cand).isExecutable()) return cand;
+    }
+    return {};
+}
+
 QString resolveLullIdleBinary(const QString &repoRoot) {
     const QString inPath = QStandardPaths::findExecutable(QStringLiteral("lull-idle"));
     if (!inPath.isEmpty()) return inPath;
-    const QString localBin = QDir::homePath() + QStringLiteral("/.local/bin/lull-idle");
-    if (QFileInfo::exists(localBin)) return localBin;
-    const QString inRepo = QDir(repoRoot).filePath(QStringLiteral("lull-idle"));
-    if (QFileInfo::exists(inRepo)) return inRepo;
+    for (const QString &cand : {
+             QDir::homePath() + QStringLiteral("/.local/bin/lull-idle"),
+             QStringLiteral("/usr/bin/lull-idle"),
+             QStringLiteral("/usr/local/bin/lull-idle"),
+             QDir(repoRoot).filePath(QStringLiteral("lull-idle")),
+         }) {
+        if (QFileInfo::exists(cand) && QFileInfo(cand).isExecutable()) return cand;
+    }
     return {};
 }
 
@@ -229,6 +247,9 @@ StudioController::StudioController(const QString &repoRoot,
         m_toastText.clear();
         emit toastChanged();
     });
+
+    m_thumbTimer.setInterval(2000);
+    connect(&m_thumbTimer, &QTimer::timeout, this, &StudioController::refreshCatalogThumbnails);
 }
 
 StudioController::~StudioController() {
@@ -702,6 +723,64 @@ void StudioController::onCatalogLoaded() {
     emit catalogChanged();
     emit activeWorldChanged();
     emit rotationChanged();
+
+    // If any supported world is missing a cached thumbnail (e.g. first launch), generate
+    // them in the background and populate thumbUrl live as files land on disk.
+    bool missingThumbs = false;
+    for (const QVariant &v : m_catalog) {
+        const QVariantMap m = v.toMap();
+        if (m.value(QStringLiteral("supported"), true).toBool() &&
+            m.value(QStringLiteral("thumbUrl")).toString().isEmpty()) {
+            missingThumbs = true;
+            break;
+        }
+    }
+    if (missingThumbs) {
+        if (!m_thumbGenStarted) {
+            m_thumbGenStarted = true;
+            const QString stageBin = nativeStageBinaryPath();
+            if (!stageBin.isEmpty()) {
+                QProcess::startDetached(stageBin, {
+                    QStringLiteral("--worlds-dir"), QDir(m_repoRoot).filePath(QStringLiteral("worlds")),
+                    QStringLiteral("--gen-thumbs"),
+                });
+            }
+        }
+        m_thumbPollCount = 0;
+        if (!m_thumbTimer.isActive()) m_thumbTimer.start();
+    }
+}
+
+void StudioController::refreshCatalogThumbnails() {
+    ++m_thumbPollCount;
+    const QString cacheBase = qEnvironmentVariableIsSet("XDG_CACHE_HOME")
+        ? (qEnvironmentVariable("XDG_CACHE_HOME") + QStringLiteral("/lull"))
+        : (QDir::homePath() + QStringLiteral("/.cache/lull"));
+    const QString thumbDir = cacheBase + QStringLiteral("/thumbs/");
+
+    bool changed = false;
+    bool stillMissing = false;
+    for (int i = 0; i < m_catalog.size(); ++i) {
+        QVariantMap m = m_catalog[i].toMap();
+        if (!m.value(QStringLiteral("supported"), true).toBool()) continue;
+        if (!m.value(QStringLiteral("thumbUrl")).toString().isEmpty()) continue;
+        const QString id = m.value(QStringLiteral("id")).toString();
+        const QString thumbPath = thumbDir + id + QStringLiteral(".png");
+        if (QFileInfo::exists(thumbPath)) {
+            m.insert(QStringLiteral("thumbUrl"), QUrl::fromLocalFile(thumbPath).toString());
+            m_catalog[i] = m;
+            changed = true;
+        } else {
+            stillMissing = true;
+        }
+    }
+    if (changed) {
+        emit catalogChanged();
+        emit activeWorldChanged();
+    }
+    if (!stillMissing || m_thumbPollCount >= 30) {
+        m_thumbTimer.stop();
+    }
 }
 
 int StudioController::displayRefreshHz() const {
@@ -1876,8 +1955,8 @@ void StudioController::toggleWallpaper(bool enable) {
             }
         }
     } else {
-        const QString lullBin = QDir(m_repoRoot).filePath(QStringLiteral("lull"));
-        if (QFileInfo::exists(lullBin)) {
+        const QString lullBin = resolveLullBinary(m_repoRoot);
+        if (!lullBin.isEmpty()) {
             QStringList args = {QStringLiteral("wallpaper"), enable ? QStringLiteral("apply") : QStringLiteral("stop")};
             if (enable && !m_activeWorldId.isEmpty()) args.append(m_activeWorldId);
             QProcess::startDetached(lullBin, args);
@@ -1906,8 +1985,8 @@ void StudioController::toggleAmbient(bool enable) {
             }
         }
     } else {
-        const QString lullBin = QDir(m_repoRoot).filePath(QStringLiteral("lull"));
-        if (QFileInfo::exists(lullBin)) {
+        const QString lullBin = resolveLullBinary(m_repoRoot);
+        if (!lullBin.isEmpty()) {
             QStringList args = {QStringLiteral("--ambient")};
             if (!enable) args.append(QStringLiteral("--stop"));
             QProcess::startDetached(lullBin, args);
@@ -1932,17 +2011,22 @@ void StudioController::startScreensaver() {
     }
 
     bool launched = false;
-    const QString stageBin = nativeStageBinaryPath();
-    if (!stageBin.isEmpty()) {
-        launched = QProcess::startDetached(stageBin, {QStringLiteral("--saver")});
-    } else {
-        const QString lullBin = QDir(m_repoRoot).filePath(QStringLiteral("lull"));
-        if (QFileInfo::exists(lullBin)) {
-            launched = QProcess::startDetached(lullBin, {QStringLiteral("--saver")});
+#if !defined(Q_OS_WIN)
+    const QString lullBin = resolveLullBinary(m_repoRoot);
+    if (!lullBin.isEmpty()) {
+        launched = QProcess::startDetached(lullBin, {QStringLiteral("--saver")});
+    }
+#endif
+    if (!launched) {
+        const QString stageBin = nativeStageBinaryPath();
+        if (!stageBin.isEmpty()) {
+            launched = QProcess::startDetached(stageBin, {QStringLiteral("--saver")});
         }
     }
     if (launched) {
-        QTimer::singleShot(120, this, &StudioController::quitApp);
+        QTimer::singleShot(300, this, &StudioController::quitApp);
+    } else {
+        showToast(QStringLiteral("Could not start screensaver"), 3000);
     }
 }
 
@@ -1968,8 +2052,8 @@ void StudioController::exportCapture(const QString &mode) {
         return;
     }
 
-    const QString lullBin = QDir(m_repoRoot).filePath(QStringLiteral("lull"));
-    if (QFileInfo::exists(lullBin)) {
+    const QString lullBin = resolveLullBinary(m_repoRoot);
+    if (!lullBin.isEmpty()) {
         QStringList args;
         QString msg;
         if (mode == QStringLiteral("mp4")) {

@@ -543,13 +543,17 @@ public:
         // Early compute capability check before creating window or marking saver ready
         if (const auto *w = m_pipeline.catalog().findById(m_activeWorld)) {
             if (w->usesCompute() && !m_rb.rhi->isFeatureSupported(QRhi::Compute)) {
-                const QString det = m_rb.glVersionStr.isEmpty() ? QStringLiteral("3.3") : m_rb.glVersionStr;
-                std::fprintf(stderr, "lull-stage: world '%s' requires OpenGL 4.3+ compute shaders (detected OpenGL %s)\n",
-                             m_activeWorld.c_str(), det.toUtf8().constData());
-                std::fflush(stderr);
-                m_initFailed = true;
-                m_exitCode = EX_CONFIG;
-                return;
+                if (m_mode == Mode::Saver || m_mode == Mode::Wallpaper) {
+                    m_activeWorld = "rainroom";
+                } else {
+                    const QString det = m_rb.glVersionStr.isEmpty() ? QStringLiteral("3.3") : m_rb.glVersionStr;
+                    std::fprintf(stderr, "lull-stage: world '%s' requires OpenGL 4.3+ compute shaders (detected OpenGL %s)\n",
+                                 m_activeWorld.c_str(), det.toUtf8().constData());
+                    std::fflush(stderr);
+                    m_initFailed = true;
+                    m_exitCode = EX_CONFIG;
+                    return;
+                }
             }
         }
 
@@ -708,7 +712,7 @@ protected:
             case QEvent::MouseMove: {
                 auto *me = static_cast<QMouseEvent *>(e);
                 if (m_mode == Mode::Saver) {
-                    if (m_startTimer.elapsed() > 450) {
+                    if (m_startTimer.elapsed() > 900) {
                         if (!m_hasSaverMouse) {
                             m_saverMouseOrigin = me->globalPosition();
                             m_hasSaverMouse = true;

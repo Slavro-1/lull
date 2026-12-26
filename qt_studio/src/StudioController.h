@@ -304,6 +304,7 @@ private slots:
     void onPeriodicTick();
     void onFlushPendingSaves();
     void onIpcNewConnection();
+    void refreshCatalogThumbnails();
 
 private:
     void buildStaticCatalogs();
@@ -353,6 +354,9 @@ private:
     QTimer m_saveDebounceTimer;
     QTimer m_periodicTimer;
     QTimer m_toastTimer;
+    QTimer m_thumbTimer;
+    int m_thumbPollCount = 0;
+    bool m_thumbGenStarted = false;
 
     QString m_activeWorldId = QStringLiteral("rainroom");
     QString m_activeSheet;
