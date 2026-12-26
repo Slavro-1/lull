@@ -8,8 +8,6 @@ on:
       - "assets/gallery/trailer_poster.jpg"
       - "assets/icons/lull.svg"
       - ".github/workflows/pages.yml"
-  release:
-    types: [published, edited]
   workflow_dispatch:
 
 permissions:

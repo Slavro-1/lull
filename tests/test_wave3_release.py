@@ -31,8 +31,9 @@ class TestWave3Release(unittest.TestCase):
         packaging = ROOT / 'packaging'
         deb = (packaging / 'build-deb.sh').read_text()
         self.assertIn('Package: lull', deb.splitlines())
-        self.assertIn('qt6-wayland', deb)
-        self.assertIn('qt6-wayland', (packaging / 'build-tarball.sh').read_text())
+        self.assertIn('bundle_qt_linux.py', deb)
+        self.assertIn('libwayland-client0', deb)
+        self.assertIn('bundle_qt_linux.py', (packaging / 'build-tarball.sh').read_text())
         arch = (packaging / 'arch/PKGBUILD').read_text().splitlines()
         self.assertIn('pkgname=lull', arch)
         self.assertIn(f'pkgver={version.VERSION}', arch)
