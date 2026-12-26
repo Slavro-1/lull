@@ -23,6 +23,7 @@ BUNDLE_DIR="$STAGE/$BUNDLE_NAME"
 mkdir -p "$BUNDLE_DIR"
 
 /usr/bin/python3 -I "$ROOT/packaging/stage_install.py" --destdir "$BUNDLE_DIR" --prefix "" --no-doc
+/usr/bin/python3 -I "$ROOT/packaging/bundle_qt_linux.py" --stage-root "$BUNDLE_DIR/lib/lull/qt_studio"
 cp -R "$ROOT/LICENSE" "$ROOT/LICENSES" "$BUNDLE_DIR/"
 
 cat > "$BUNDLE_DIR/install-user.sh" <<'EOF'

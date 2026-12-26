@@ -169,8 +169,8 @@ add_executable(lull-studio
 add_dependencies(lull-studio studio_qsb_shaders)
 set_target_properties(lull-studio PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/qt_studio/bin"
-    BUILD_RPATH "${Qt6_DIR}/../.."
-    INSTALL_RPATH "$ORIGIN/../../lib;${Qt6_DIR}/../.."
+    BUILD_RPATH "\$ORIGIN/../qt6/lib;${Qt6_DIR}/../.."
+    INSTALL_RPATH "\$ORIGIN/../qt6/lib;\$ORIGIN/../../lib"
 )
 target_link_libraries(lull-studio PRIVATE
     lull_rhi
@@ -205,8 +205,8 @@ add_executable(lull-stage
 )
 set_target_properties(lull-stage PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/qt_studio/bin"
-    BUILD_RPATH "${Qt6_DIR}/../.."
-    INSTALL_RPATH "$ORIGIN/../../lib;${Qt6_DIR}/../.."
+    BUILD_RPATH "\$ORIGIN/../qt6/lib;${Qt6_DIR}/../.."
+    INSTALL_RPATH "\$ORIGIN/../qt6/lib;\$ORIGIN/../../lib"
 )
 target_link_libraries(lull-stage PRIVATE
     lull_rhi

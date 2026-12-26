@@ -26,13 +26,14 @@ PKG_ROOT="$STAGE/pkg"
 mkdir -p "$PKG_ROOT/DEBIAN"
 
 /usr/bin/python3 -I "$ROOT/packaging/stage_install.py" --destdir "$PKG_ROOT" --prefix /usr
+/usr/bin/python3 -I "$ROOT/packaging/bundle_qt_linux.py" --stage-root "$PKG_ROOT/usr/lib/lull/qt_studio"
 
 # Compute installed size in KiB
 INSTALLED_KB="$(du -sk "$PKG_ROOT/usr" | awk '{print $1}')"
 
-# Runtime shared-library and Python deps: match Ubuntu 24.04 / Debian 13+ / Pop!_OS 24.04+
-DEPENDS="libc6 (>= 2.38), libvulkan1 | libgl1, libegl1, libgl1-mesa-dri, libpulse0, libx11-6, libxext6, libwayland-client0, libqt6core6t64 | libqt6core6, libqt6gui6t64 | libqt6gui6, libqt6qml6, libqt6qmlmodels6, libqt6quick6, libqt6network6t64 | libqt6network6, libqt6dbus6t64 | libqt6dbus6, qml6-module-qtqml, qml6-module-qtqml-models, qml6-module-qtqml-workerscript, qml6-module-qtquick, qml6-module-qtquick-window, qml6-module-qtquick-layouts, python3 (>= 3.11), python3-gi, python3-cairo, python3-pil"
-RECOMMENDS="qt6-wayland, xprintidle, ffmpeg, playerctl, wl-clipboard | xclip"
+# Runtime shared-library and Python deps (Qt 6.8.3 runtime is bundled under /usr/lib/lull/qt_studio/qt6)
+DEPENDS="libc6 (>= 2.38), libvulkan1 | libgl1, libegl1, libgl1-mesa-dri, libpulse0, libx11-6, libxext6, libxcb-cursor0, libxkbcommon0, libwayland-client0, libwayland-egl1, libfontconfig1, libfreetype6, libglib2.0-0t64 | libglib2.0-0, libdbus-1-3, libssl3t64 | libssl3, python3 (>= 3.11), python3-gi, python3-cairo, python3-pil"
+RECOMMENDS="xprintidle, ffmpeg, playerctl, wl-clipboard | xclip"
 
 cat > "$PKG_ROOT/DEBIAN/control" <<EOF
 Package: lull
