@@ -853,7 +853,7 @@ def _run_stage(args, *, live):
         command.append('--ui-clicks')
     if abs(float(settings['pair_luma_bal']) - 1.0) > 1e-4:
         command.extend(('--pair-luma', str(settings['pair_luma_bal'])))
-    if world:
+    if world and (options.world is not None or '--saver' not in passthrough):
         command.extend(('--world', world))
     if options.studio:
         command.append('--studio')

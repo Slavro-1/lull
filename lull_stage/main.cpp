@@ -939,6 +939,26 @@ private:
     int64_t m_frameCount = 0;
 };
 
+static std::vector<std::string> dayArcWorldsForHour(const Paths &paths,
+                                                    const std::unordered_set<std::string> &allowedSet) {
+    QFile mf(QDir(paths.repoRoot).filePath(QStringLiteral("data/studio_metadata.json")));
+    if (!mf.open(QIODevice::ReadOnly)) return {};
+    const QJsonObject root = QJsonDocument::fromJson(mf.readAll()).object();
+    const QJsonObject arc = root.value(QStringLiteral("day_arc")).toObject();
+    if (arc.isEmpty()) return {};
+    const int hour = QTime::currentTime().hour();
+    QString slotKey = QStringLiteral("night");
+    if (hour >= 6 && hour < 12) slotKey = QStringLiteral("morning");
+    else if (hour >= 12 && hour < 17) slotKey = QStringLiteral("afternoon");
+    else if (hour >= 17 && hour < 21) slotKey = QStringLiteral("evening");
+    std::vector<std::string> out;
+    for (const QJsonValue &wid : arc.value(slotKey).toArray()) {
+        const std::string id = wid.toString().toStdString();
+        if (allowedSet.count(id)) out.push_back(id);
+    }
+    return out;
+}
+
 static std::vector<std::string> buildRotationPool(const Paths &paths,
                                                   const lull::WorldCatalog &catalog,
                                                   const lull::StudioSettings &cfg,
@@ -961,50 +981,33 @@ static std::vector<std::string> buildRotationPool(const Paths &paths,
         if (!favs.empty()) return favs;
     }
 
+    if (cfg.playlist == "day_arc") {
+        auto arcPool = dayArcWorldsForHour(paths, visibleSet);
+        if (!arcPool.empty()) return arcPool;
+    }
+
     if (!cfg.playlist.empty() && cfg.playlist != "all" && cfg.playlist != "day_arc") {
         QFile mf(QDir(paths.repoRoot).filePath(QStringLiteral("data/studio_metadata.json")));
         if (mf.open(QIODevice::ReadOnly)) {
             const QJsonObject root = QJsonDocument::fromJson(mf.readAll()).object();
-            const QJsonArray moods = root.value(QStringLiteral("mood_collections")).toArray();
-            for (const QJsonValue &v : moods) {
-                const QJsonObject mo = v.toObject();
-                if (mo.value(QStringLiteral("id")).toString().toStdString() == cfg.playlist) {
-                    std::vector<std::string> subset;
-                    for (const QJsonValue &wid : mo.value(QStringLiteral("worlds")).toArray()) {
-                        const std::string id = wid.toString().toStdString();
-                        if (visibleSet.count(id)) subset.push_back(id);
+            const QStringList listKeys = {QStringLiteral("playlists"), QStringLiteral("mood_collections")};
+            for (const QString &key : listKeys) {
+                for (const QJsonValue &v : root.value(key).toArray()) {
+                    const QJsonObject mo = v.toObject();
+                    if (mo.value(QStringLiteral("id")).toString().toStdString() == cfg.playlist) {
+                        std::vector<std::string> subset;
+                        for (const QJsonValue &wid : mo.value(QStringLiteral("worlds")).toArray()) {
+                            const std::string id = wid.toString().toStdString();
+                            if (visibleSet.count(id)) subset.push_back(id);
+                        }
+                        if (!subset.empty()) return subset;
                     }
-                    if (!subset.empty()) return subset;
                 }
             }
         }
     }
 
     return allVisible;
-}
-
-static std::string pickDayArcWorld(const Paths &paths,
-                                   const std::vector<std::string> &pool) {
-    QFile mf(QDir(paths.repoRoot).filePath(QStringLiteral("data/studio_metadata.json")));
-    if (!mf.open(QIODevice::ReadOnly)) return {};
-    const QJsonObject root = QJsonDocument::fromJson(mf.readAll()).object();
-    const QJsonArray arc = root.value(QStringLiteral("day_arc")).toArray();
-    if (arc.isEmpty()) return {};
-    const int hour = QTime::currentTime().hour();
-    std::unordered_set<std::string> poolSet(pool.begin(), pool.end());
-    for (const QJsonValue &v : arc) {
-        const QJsonObject slot = v.toObject();
-        const int startH = slot.value(QStringLiteral("start_hour")).toInt(-1);
-        const int endH = slot.value(QStringLiteral("end_hour")).toInt(-1);
-        if (startH < 0 || endH < 0) continue;
-        const bool match = (startH <= endH) ? (hour >= startH && hour < endH)
-                                            : (hour >= startH || hour < endH);
-        if (match) {
-            const std::string wid = slot.value(QStringLiteral("world")).toString().toStdString();
-            if (poolSet.count(wid)) return wid;
-        }
-    }
-    return {};
 }
 
 static std::string pickNextWorld(const Paths &paths,
@@ -1016,8 +1019,18 @@ static std::string pickNextWorld(const Paths &paths,
     if (pool.size() == 1) return pool.front();
 
     if (order == "day_arc") {
-        const std::string arcWorld = pickDayArcWorld(paths, pool);
-        if (!arcWorld.empty() && arcWorld != currentId) return arcWorld;
+        std::unordered_set<std::string> poolSet(pool.begin(), pool.end());
+        auto arcPool = dayArcWorldsForHour(paths, poolSet);
+        const auto &activePool = arcPool.empty() ? pool : arcPool;
+        std::vector<std::string> candidates;
+        candidates.reserve(activePool.size());
+        for (const auto &id : activePool) {
+            if (id != currentId) candidates.push_back(id);
+        }
+        if (!candidates.empty()) {
+            std::uniform_int_distribution<size_t> dist(0, candidates.size() - 1);
+            return candidates[dist(rng)];
+        }
     }
 
     if (order == "random") {
@@ -1049,8 +1062,8 @@ int main(int argc, char *argv[]) {
     bool wantSaver = false, wantWallpaper = false, wantAmbient = false, wantWindowed = false;
     bool wantGenThumbs = false, wantForceThumbs = false, noAudio = false;
     QString worldArg, worldsDirArg, qualityArg, clockModeArg, captureWorld, outPath = QStringLiteral("capture.png");
-    QString timesCsv, multiMonArg, pairWorldArg;
-    int targetFps = 0, capW = 1920, capH = 1080, capFrames = 10;
+    QString timesCsv, multiMonArg, pairWorldArg, orderArg, playlistArg;
+    int targetFps = 0, minutesArg = -1, capW = 1920, capH = 1080, capFrames = 10;
     double benchSec = 0.0;
 
     for (int i = 1; i < argc; ++i) {
@@ -1080,6 +1093,9 @@ int main(int argc, char *argv[]) {
         else if (a == QStringLiteral("--world") || a == QStringLiteral("--scene")) worldArg = nextVal();
         else if (a == QStringLiteral("--worlds-dir")) worldsDirArg = nextVal();
         else if (a == QStringLiteral("--fps")) targetFps = nextVal().toInt();
+        else if (a == QStringLiteral("--minutes")) minutesArg = nextVal().toInt();
+        else if (a == QStringLiteral("--order")) orderArg = nextVal();
+        else if (a == QStringLiteral("--playlist")) playlistArg = nextVal();
         else if (a == QStringLiteral("--render-quality")) qualityArg = nextVal();
         else if (a == QStringLiteral("--clock-mode")) clockModeArg = nextVal();
         else if (a == QStringLiteral("--multi-monitor")) multiMonArg = nextVal();
@@ -1140,6 +1156,9 @@ int main(int argc, char *argv[]) {
     }
 
     lull::StudioSettings cfg = lull::ConfigStore::loadStudioSettings();
+    if (minutesArg >= 0) cfg.minutes = minutesArg;
+    if (!orderArg.isEmpty()) cfg.order = orderArg.toStdString();
+    if (!playlistArg.isEmpty()) cfg.playlist = playlistArg.toStdString();
     if (!qualityArg.isEmpty()) cfg.renderQuality = qualityArg.toStdString();
     if (!multiMonArg.isEmpty()) cfg.multiMonitor = multiMonArg.toStdString();
     if (!pairWorldArg.isEmpty()) cfg.pairWorld = pairWorldArg.toStdString();
@@ -1230,8 +1249,7 @@ int main(int argc, char *argv[]) {
 
     // Automatic world rotation for screensaver & live wallpaper modes (respects studio.toml minutes/order/playlist)
     QTimer rotateTimer;
-    if ((mode == StageWindow::Mode::Saver || mode == StageWindow::Mode::Wallpaper) &&
-        worldArg.isEmpty() && !windows.empty()) {
+    if ((mode == StageWindow::Mode::Saver || mode == StageWindow::Mode::Wallpaper) && !windows.empty()) {
         auto computeIntervalMs = [](int mins) -> int {
             if (const char *envSec = std::getenv("LULL_ROTATE_SECONDS")) {
                 const int sec = std::atoi(envSec);
