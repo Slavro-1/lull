@@ -211,7 +211,7 @@ def _select_release_assets(assets: list[dict[str, Any]], method: str) -> tuple[s
         if not name or not _is_trusted_download_url(url):
             continue
         by_name[name] = url
-        if name == 'SHA256SUMS':
+        if name in ('SHA256SUMS', 'SHA256SUMS.txt'):
             checksums_url = url
 
     patterns: list[str]
