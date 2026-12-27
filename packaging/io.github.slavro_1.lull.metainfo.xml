@@ -47,6 +47,13 @@
     <binary>lull-tray</binary>
   </provides>
   <releases>
+    <release version="2.0.3" date="2026-12-27">
+      <description>
+        <p>Adds the new Midnight Sleeper world (a cozy alpine night train carriage) and
+          fixes an auto-idle issue on Linux where background system speech streams could
+          repeatedly stop and relaunch the screensaver.</p>
+      </description>
+    </release>
     <release version="2.0.2" date="2026-12-26">
       <description>
         <p>Fixes washed-out scene colors on OpenGL laptops and unifies linear color handling

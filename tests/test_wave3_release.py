@@ -23,9 +23,9 @@ class TestWave3Release(unittest.TestCase):
     def test_canonical_version_file_and_module(self):
         ver_file = ROOT / 'VERSION'
         self.assertTrue(ver_file.is_file())
-        self.assertEqual(ver_file.read_text(encoding='utf-8').strip(), '2.0.2')
-        self.assertEqual(version.VERSION, '2.0.2')
-        self.assertEqual(version._FALLBACK_VERSION, '2.0.2')
+        self.assertEqual(ver_file.read_text(encoding='utf-8').strip(), '2.0.3')
+        self.assertEqual(version.VERSION, '2.0.3')
+        self.assertEqual(version._FALLBACK_VERSION, '2.0.3')
 
     def test_linux_package_identity(self):
         packaging = ROOT / 'packaging'
@@ -45,7 +45,7 @@ class TestWave3Release(unittest.TestCase):
         self.assertIn("  'qt6-wayland'", arch)
         fedora = (packaging / 'fedora/lull.spec').read_text()
         self.assertRegex(fedora, r'(?m)^Name:[ \t]+lull$')
-        self.assertRegex(fedora, r'(?m)^Version:[ \t]+2\.0\.2$')
+        self.assertRegex(fedora, r'(?m)^Version:[ \t]+2\.0\.3$')
         self.assertRegex(fedora, r'(?m)^Requires:[ \t]+qt6-qtwayland$')
         self.assertRegex(
             fedora, r'(?m)^License:[ \t]+GPL-3\.0-or-later AND CC-BY-NC-SA-4\.0 AND HPND-sell-variant$',
@@ -57,6 +57,38 @@ class TestWave3Release(unittest.TestCase):
         self.assertEqual(appstream.findtext('metadata_license'), 'CC0-1.0')
         self.assertEqual(appstream.findtext('project_license'), 'GPL-3.0-or-later AND CC-BY-NC-SA-4.0')
         self.assertEqual(appstream.find('releases/release').attrib['version'], version.VERSION)
+
+    def test_idle_audio_blocker_ignores_speech_dispatcher_and_lull(self):
+        from lull_app.idle import session as idle_session
+
+        sinks_running = '183\talsa_output.pci\tPipeWire\ts32le 2ch 48000Hz\tRUNNING\n'
+        dummy_and_lull = (
+            'Sink Input #271\n'
+            '\tCorked: no\n'
+            '\tMute: no\n'
+            '\tProperties:\n'
+            '\t\tapplication.name = "speech-dispatcher-dummy"\n'
+            '\t\tapplication.process.binary = "sd_dummy"\n'
+            'Sink Input #806\n'
+            '\tCorked: no\n'
+            '\tMute: no\n'
+            '\tProperties:\n'
+            '\t\tapplication.name = "lull-stage"\n'
+            '\t\tapplication.process.binary = "lull-stage"\n'
+        )
+        with patch.object(idle_session, 'output', side_effect=[sinks_running, dummy_and_lull]):
+            self.assertFalse(idle_session.active_audio_stream())
+
+        external_media = dummy_and_lull + (
+            'Sink Input #799\n'
+            '\tCorked: no\n'
+            '\tMute: no\n'
+            '\tProperties:\n'
+            '\t\tapplication.name = "Firefox"\n'
+            '\t\tapplication.process.binary = "firefox-bin"\n'
+        )
+        with patch.object(idle_session, 'output', side_effect=[sinks_running, external_media]):
+            self.assertTrue(idle_session.active_audio_stream())
 
     def test_release_license_notices(self):
         licenses = ('GPL-3.0-or-later', 'CC-BY-NC-SA-4.0', 'HPND-sell-variant', 'CC0-1.0')

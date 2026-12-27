@@ -123,6 +123,9 @@ worlds/rainroom/main.frag	lib/lull/worlds/rainroom/main.frag
 worlds/rainroom/world.toml	lib/lull/worlds/rainroom/world.toml
 worlds/selvedge/main.frag	lib/lull/worlds/selvedge/main.frag
 worlds/selvedge/world.toml	lib/lull/worlds/selvedge/world.toml
+worlds/sleeper/build_plates.py	lib/lull/worlds/sleeper/build_plates.py
+worlds/sleeper/main.frag	lib/lull/worlds/sleeper/main.frag
+worlds/sleeper/world.toml	lib/lull/worlds/sleeper/world.toml
 worlds/stratos/main.frag	lib/lull/worlds/stratos/main.frag
 worlds/stratos/world.toml	lib/lull/worlds/stratos/world.toml
 worlds/sumi/flow.frag	lib/lull/worlds/sumi/flow.frag

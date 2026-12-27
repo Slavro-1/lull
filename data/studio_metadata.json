@@ -19,7 +19,7 @@
     {
       "id": "cozy",
       "label": "Cozy",
-      "worlds": ["rainroom", "hifi", "alcove", "yukimi", "calyx", "greenhouse"]
+      "worlds": ["rainroom", "sleeper", "hifi", "alcove", "yukimi", "calyx", "greenhouse"]
     },
     {
       "id": "focus",
@@ -41,7 +41,7 @@
     "morning": ["sumi", "counterform", "cistern", "greenhouse", "carillon", "coral"],
     "afternoon": ["selvedge", "pelagic", "iris", "prism", "ferro", "chladni"],
     "evening": ["stratos", "aerostat", "alcove", "calyx", "yukimi", "mycelium"],
-    "night": ["observatory", "cydippe", "rainroom", "vesper", "aurora", "hifi"]
+    "night": ["observatory", "cydippe", "rainroom", "sleeper", "vesper", "aurora", "hifi"]
   },
   "playlists": [
     { "id": "all", "label": "All Worlds" },
@@ -55,12 +55,12 @@
     {
       "id": "late_night",
       "label": "Late Night",
-      "worlds": ["rainroom", "hifi", "alcove", "observatory", "vesper", "aurora", "cydippe", "yukimi"]
+      "worlds": ["rainroom", "sleeper", "hifi", "alcove", "observatory", "vesper", "aurora", "cydippe", "yukimi"]
     },
     {
       "id": "calm_focus",
       "label": "Calm Focus",
-      "worlds": ["rainroom", "sumi", "alcove", "greenhouse", "carillon", "pelagic", "calyx", "stratos"]
+      "worlds": ["rainroom", "sleeper", "sumi", "alcove", "greenhouse", "carillon", "pelagic", "calyx", "stratos"]
     }
   ],
   "sound_preset_order": [
@@ -213,6 +213,7 @@
     "pelagic": "Open-ocean twilight swell",
     "prism": "Refracted light through glass",
     "selvedge": "Woven linen and quiet rhythm",
+    "sleeper": "Night train past moonlit alpine peaks",
     "stratos": "Sunlit clouds above the horizon",
     "vesper": "Saturnian rings in stillness",
     "yukimi": "Snowfall past winter eaves"
@@ -238,6 +239,7 @@
     "prism": "Refracted Spectral Caustics",
     "rainroom": "Brass Studio Desk Clock",
     "selvedge": "Jacquard Gold-Bullion Sash",
+    "sleeper": "Brass Railway Chronometer",
     "stratos": "Volumetric Cloud Numerals",
     "sumi": "Wet-on-Washi Brush Calligraphy",
     "vesper": "Orbital Ring-Plane & Moons",

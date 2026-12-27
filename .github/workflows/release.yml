@@ -182,5 +182,5 @@ jobs:
           gh release create "${GITHUB_REF_NAME}" upload/* \
             --title "Lull ${GITHUB_REF_NAME}" \
             --notes "## What's New in Lull ${GITHUB_REF_NAME}
-          - **Fixed washed-out scene colors on OpenGL & unified color accuracy:** Scenes, custom photo/video worlds, and album art now render with identical deep contrast and accurate colors across every GPU and display (Vulkan, DirectX 12, Metal, and OpenGL).
-          - **Includes all v2.0.1 fixes:** Self-contained Linux packages (no system Qt 6 needed), automatic scene rotation, live preview thumbnails, Wayland wallpaper & screensaver fixes, and rate-limit-free update checks."
+          - **New world — Midnight Sleeper:** Look out the window of a warm mahogany night train gliding past snow-covered alpine peaks, a stone viaduct, a moonlit lake, and sleepy villages, with a glowing brass table lamp, steaming teacup, travel journal, and live railway clock.
+          - **Fixed auto-idle screensaver restart loop on Linux:** Background system speech services (like speech-dispatcher) no longer trick auto-idle into stopping and relaunching the screensaver when Lull's own ambient sound is playing."

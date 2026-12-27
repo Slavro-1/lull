@@ -1,5 +1,5 @@
 Name:           lull
-Version:        2.0.2
+Version:        2.0.3
 Release:        1%{?dist}
 Summary:        Living Canvas — real-time ambient worlds, musical soundscapes, and live wallpapers
 License:        GPL-3.0-or-later AND CC-BY-NC-SA-4.0 AND HPND-sell-variant
@@ -50,7 +50,7 @@ Recommends:     wl-clipboard
 Recommends:     xclip
 
 %description
-Lull (Living Canvas) ships 24 real-time GPU ambient worlds (Vulkan / OpenGL),
+Lull (Living Canvas) ships 25 real-time GPU ambient worlds (Vulkan / OpenGL),
 custom photo and video worlds, real-instrument generative musical soundscapes,
 bespoke clocks, live X11 and Wayland (zwlr_layer_shell_v1) wallpapers,
 graphical-session idle activation, and a StatusNotifierItem system tray.
@@ -84,6 +84,9 @@ python3 -I installer/install_files.py validate
 %{_datadir}/doc/lull/copyright
 
 %changelog
+* Sun Dec 27 2026 Slavro-1 <Slavro-1@users.noreply.github.com> - 2.0.3-1
+- Add Midnight Sleeper alpine night train world and fix auto-idle audio blocker loop
+
 * Sat Dec 26 2026 Slavro-1 <Slavro-1@users.noreply.github.com> - 2.0.2-1
 - Fix washed-out colors on OpenGL and unify linear color handling across all GPUs
 

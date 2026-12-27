@@ -124,15 +124,32 @@ def active_audio_stream():
     raw = output('pactl', 'list', 'sink-inputs')
     if not raw:
         return False
+    ignored_tokens = (
+        'lull-soundscape',
+        'application.name = "lull-stage"',
+        'application.name = "lull-studio"',
+        'application.process.binary = "lull-stage"',
+        'application.process.binary = "lull-studio"',
+        # Ubuntu/Pop!_OS/Debian keep a permanent uncorked dummy stream open for
+        # speech-dispatcher; when Lull's own audio wakes the PipeWire sink from
+        # SUSPENDED -> RUNNING, treating sd_dummy as active media would kill the
+        # screensaver in an endless 4-second restart loop.
+        'speech-dispatcher',
+        'application.process.binary = "sd_dummy"',
+        'application.process.binary = "sd_espeak',
+        'application.process.binary = "sd_generic"',
+        'application.process.binary = "sd_flite"',
+        'media.role = "event"',
+        'media.role = "notification"',
+        'media.role = "a11y"',
+        'application.name = "libcanberra"',
+        'application.name = "easyeffects"',
+        'application.name = "pulseeffects"',
+        'application.name = "jamesdsp"',
+    )
     for block in raw.split('Sink Input #')[1:]:
         lower = block.lower()
-        if any(tok in lower for tok in (
-            'lull-soundscape',
-            'application.name = "lull-stage"',
-            'application.name = "lull-studio"',
-            'application.process.binary = "lull-stage"',
-            'application.process.binary = "lull-studio"',
-        )):
+        if any(tok in lower for tok in ignored_tokens):
             continue
         if 'Corked: yes' in block or 'Mute: yes' in block:
             continue

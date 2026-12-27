@@ -1,0 +1,48 @@
+name = "Midnight Sleeper"
+subtitle = "Mahogany sleeper carriage gliding past moonlit peaks, stone viaducts, and alpine villages"
+category = "2.5D Diorama"
+tags = "train, night, cozy, mountains, rain, brass, lamp, alpine"
+main_shader = "main.frag"
+sound = "window_rain"
+clock_zone = "diegetic"
+solar_reactive = true
+plasma_compatible = true
+bloom_intensity = 0.26
+bloom_threshold = 0.66
+exposure = 1.0
+vignette = 0.17
+grain = 0.007
+
+[plates]
+albedo = "albedo.png"
+normal = "normal.png"
+depth = "depth.png"
+emissive = "emissive.png"
+
+[[param]]
+name = "speed"
+label = "Train speed"
+min = 0.0
+max = 1.0
+default = 0.48
+
+[[param]]
+name = "warmth"
+label = "Cabin lamp"
+min = 0.0
+max = 1.0
+default = 0.66
+
+[[param]]
+name = "rain"
+label = "Window rain"
+min = 0.0
+max = 1.0
+default = 0.36
+
+[[param]]
+name = "signals"
+label = "Passing lights"
+min = 0.0
+max = 1.0
+default = 0.68
