@@ -556,7 +556,7 @@ def gamepad_connected():
     return _gamepad.active_recently()
 
 
-def conditions(sid, rt=None, *, ignore_pause=False):
+def conditions(sid, rt=None, *, ignore_pause=False, saver_running=False):
     reasons = session.blockers(session.properties(sid) if sid else {})
     if rt is not None and not ignore_pause:
         rem = rt.paused_remaining()
@@ -571,7 +571,10 @@ def conditions(sid, rt=None, *, ignore_pause=False):
         reasons.append('charger unplugged')
     if not os.getenv('LULL_IDLE_NO_FULLSCREEN') and session.fullscreen_window_active():
         reasons.append('fullscreen application active')
-    if BLOCK_ON_AUDIO and not os.getenv('LULL_IDLE_NO_AUDIO') and session.active_audio_stream():
+    # Only block *launching* on active audio playback; never kill an already-running
+    # screensaver over a brief notification chime (which would otherwise stop and
+    # immediately relaunch a new random scene a couple seconds later).
+    if not saver_running and BLOCK_ON_AUDIO and not os.getenv('LULL_IDLE_NO_AUDIO') and session.active_audio_stream():
         reasons.append('active audio playback')
     if BLOCK_ON_GAMEPAD and not os.getenv('LULL_IDLE_NO_GAMEPAD') and gamepad_connected():
         reasons.append('active gamepad input')
@@ -760,7 +763,9 @@ class Watcher:
         if self.latched and not self.proc:
             return
         if not self.proc or now >= self.policy_at:
-            self.blocked = conditions(self.sid, self.rt, ignore_pause=testing)
+            self.blocked = conditions(
+                self.sid, self.rt, ignore_pause=testing, saver_running=self.proc is not None,
+            )
             self.policy_at = now + 2
         if self.blocked:
             self.reason = 'blocked: ' + ', '.join(self.blocked)

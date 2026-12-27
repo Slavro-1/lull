@@ -90,6 +90,18 @@ class TestWave3Release(unittest.TestCase):
         with patch.object(idle_session, 'output', side_effect=[sinks_running, external_media]):
             self.assertTrue(idle_session.active_audio_stream())
 
+        with patch.object(watcher, 'CHARGING_ONLY', False, create=True), \
+             patch.object(watcher, 'BLOCK_ON_AUDIO', True, create=True), \
+             patch.object(watcher, 'BLOCK_ON_GAMEPAD', False, create=True), \
+             patch.object(idle_session, 'blockers', side_effect=lambda *_: []), \
+             patch.object(watcher, 'lid_open', return_value=True), \
+             patch.object(watcher, 'on_ac', return_value=True), \
+             patch.object(idle_session, 'fullscreen_window_active', return_value=False), \
+             patch.object(watcher, 'gamepad_connected', return_value=False), \
+             patch.object(idle_session, 'active_audio_stream', return_value=True):
+            self.assertIn('active audio playback', watcher.conditions(None, saver_running=False))
+            self.assertNotIn('active audio playback', watcher.conditions(None, saver_running=True))
+
     def test_release_license_notices(self):
         licenses = ('GPL-3.0-or-later', 'CC-BY-NC-SA-4.0', 'HPND-sell-variant', 'CC0-1.0')
         notice = (ROOT / 'LICENSE').read_text(encoding='utf-8')
