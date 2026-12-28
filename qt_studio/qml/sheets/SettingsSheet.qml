@@ -612,7 +612,10 @@ Item {
 
                             readonly property string updState: String(studio.updateState.state || "idle")
                             readonly property string updMsg: String(studio.updateState.message || ("Lull v" + studio.appVersion))
-                            readonly property string updSummary: String(studio.updateState.summary || "")
+                            readonly property string updErr: String(studio.updateState.error || "")
+                            readonly property string updSummary: updState === "error" && updErr.length > 0
+                                ? updErr
+                                : String(studio.updateState.summary || "")
                             readonly property string updMethodLabel: String(studio.updateState.install_label || "Installed")
                             readonly property bool updCanInstall: Boolean(studio.updateState.can_auto_install)
                             readonly property bool updIsCommit: String(studio.updateState.update_kind || "") === "commit"

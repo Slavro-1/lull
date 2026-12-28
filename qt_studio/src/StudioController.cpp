@@ -640,18 +640,19 @@ QString StudioController::resolveGitSourceDir() const {
 }
 
 QString StudioController::currentLocalCommit() const {
-#if defined(LULL_BUILD_COMMIT)
-    const QString built = QStringLiteral(LULL_BUILD_COMMIT).trimmed();
-    if (!built.isEmpty()) return built;
-#endif
     const QString gitDir = resolveGitSourceDir();
     if (!gitDir.isEmpty()) {
         QProcess p;
         p.start(QStringLiteral("git"), {QStringLiteral("-C"), gitDir, QStringLiteral("rev-parse"), QStringLiteral("HEAD")});
         if (p.waitForFinished(1500) && p.exitCode() == 0) {
-            return QString::fromUtf8(p.readAllStandardOutput()).trimmed();
+            const QString liveSha = QString::fromUtf8(p.readAllStandardOutput()).trimmed();
+            if (!liveSha.isEmpty()) return liveSha;
         }
     }
+#if defined(LULL_BUILD_COMMIT)
+    const QString built = QStringLiteral(LULL_BUILD_COMMIT).trimmed();
+    if (!built.isEmpty()) return built;
+#endif
     return {};
 }
 
