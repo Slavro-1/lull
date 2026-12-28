@@ -40,34 +40,63 @@ void main() {
     vec2 q = (v_UV-.5)*u_Resolution/u_Resolution.y;
     vec2 cycle = smoothstep(vec2(-.27,.13),vec2(.07,.53),vec2(u_SunElev));
     float night = 1.-cycle.x;
+    float moonIllum = .5 - .5 * cos(u_MoonPhase * 6.2831853);
     vec3 view = normalize(vec3(q+.015*u_Parallax,1.04));
     view.yz = mat2(.9895,.1445,-.1445,.9895)*view.yz;
-    vec3 sun = normalize(vec3(.33,.036+.32*max(0.,u_SunElev)+night*.155,1.));
+    // Gentle real-sky lunar arc on the right side (stays cleanly clear of the left cumulus clock)
+    float nightPhase = fract(u_Clock.w + .5) - .5;
+    float moonArc = clamp((nightPhase - (u_MoonPhase - .5) * .35) * 1.30, -1., 1.);
+    vec3 nightMoon = normalize(vec3(.34 + moonArc * .11, .195 - moonArc * moonArc * .026, 1.));
+    vec3 daySun    = normalize(vec3(.33, .036 + .32 * max(0., u_SunElev), 1.));
+    vec3 sun = normalize(mix(daySun, nightMoon, night));
     float mu = max(0.,dot(view,sun));
     float theta = length(view-sun);
+    float nightHaloScale = mix(1., .42 + .68 * moonIllum, night);
     vec3 horizon = grade(vec3(.148,.079,.228),vec3(1.15,.322,.119),vec3(.47,.83,1.31),cycle);
     vec3 zenith = grade(vec3(.003,.006,.032),vec3(.029,.079,.213),vec3(.009,.071,.292),cycle);
-    vec3 solar = grade(vec3(.24,.315,.61),vec3(1.55,.725,.313),vec3(1.,.96,.84),cycle);
+    vec3 solar = grade(vec3(.24,.315,.61)*(.74 + .34 * moonIllum),vec3(1.55,.725,.313),vec3(1.,.96,.84),cycle);
     vec3 mid = grade(vec3(.032,.031,.12),vec3(.46,.225,.255),vec3(.069,.37,.925),cycle);
     // Rayleigh sky, with a compact aerosol aureole around the light.
     float y = max(view.y,0.);
     float phaseR = .65+.35*mu*mu;
     vec3 sky = mix(zenith,mid,exp(-7.*y))*phaseR;
     sky = mix(sky,horizon*phaseR,exp(-y*18.));
-    sky += solar*(.011/(.015+theta*theta)+.085*exp(-theta*12.));
-    float disk = 1.-smoothstep(.016,.0176,theta);
-    float maria = 1.;
-    if (disk>0. && night>0.) {
-        vec2 moon = (view-sun).xy*112.;
-        maria = .46+.46*fun_fbm(moon+1.7)+.24*fun_fbm(moon*4.);
+    sky += solar*(.011/(.015+theta*theta)+.085*exp(-theta*12.))*nightHaloScale;
+    float radius = mix(.0168, .0245, night);
+    float disk = 1.-smoothstep(radius - .0008, radius + .0008, theta);
+    if (disk > .001) {
+        if (night > .5) {
+            // Real-location 3D spherical Moon phase synced to u_MoonPhase
+            vec3 mRight = normalize(cross(vec3(0., 1., 0.), sun));
+            vec3 mUp    = cross(sun, mRight);
+            vec3 dVec   = view - sun;
+            vec2 mn     = vec2(dot(dVec, mRight), dot(dVec, mUp)) / radius;
+            float mz    = sqrt(max(0., 1. - dot(mn, mn)));
+            vec3 nM     = vec3(mn.x, mn.y, mz);
+            float phaseAng = u_MoonPhase * 6.2831853;
+            vec3 moonSunDir = normalize(vec3(sin(phaseAng), .14 * sin(phaseAng), -cos(phaseAng)));
+            float ndl   = dot(nM, moonSunDir);
+            float lit   = smoothstep(-.04, .14, ndl);
+
+            float mare  = smoothstep(.40, .76, fun_fbm(mn * 2.6 + vec2(1.7, 2.3))) * .30
+                        + smoothstep(.46, .80, fun_fbm(mn * 5.8 - vec2(1.2, .9))) * .14;
+            float albedo = 1. - mare;
+            float limb   = .80 + .20 * pow(mz, .45);
+
+            vec3 earthshine = sky * .46 + vec3(.026, .024, .058) * albedo;
+            vec3 litMoon    = solar * mix(2.55, 3.85, smoothstep(0., .65, ndl)) * albedo * limb;
+            sky = mix(sky, mix(earthshine, litMoon, lit), disk * smoothstep(.5, .85, night));
+        } else {
+            sky += solar * disk * 12. * (1. - smoothstep(.2, .6, night));
+        }
     }
-    sky += solar*disk*mix(12.,3.4*maria,night);
     if(view.y>.0) {
         vec2 uv = view.xy/view.z;
-        sky += night*smoothstep(.018,.17,y)*(stars(uv*94.)+.58*stars(uv*162.+11.));
+        float starBoost = mix(1.25, .82, moonIllum);
+        sky += night*starBoost*smoothstep(.018,.17,y)*(stars(uv*94.)+.58*stars(uv*162.+11.));
         vec2 cirrus = uv/(y+.04);
         float veil = fun_fbm(cirrus*vec2(1.1,6.)+vec2(17.+.009*u_Time,9.));
-        sky += solar*.21*smoothstep(.48,.79,veil)*smoothstep(.0,.16,y);
+        sky += solar*.21*smoothstep(.48,.79,veil)*smoothstep(.0,.16,y)*nightHaloScale;
     }
 
     vec3 ro = vec3(3.73,1.27,2.5)+vec3(.018*u_Time,.024*sin(u_Time*.13),.065*u_Time);

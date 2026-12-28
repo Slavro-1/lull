@@ -131,6 +131,8 @@ void main() {
     vec2 p=uv*size;
     float sun=clamp(u_SunElev,-1.,1.);
     float day=smoothstep(-.24,.26,sun);
+    float night=1.-day;
+    float moonIllum=.5-.5*cos(u_MoonPhase*tau);
     float twilight=1.-smoothstep(0.,.38,abs(sun));
     vec3 m=textureLod(u_PlateDepth,uv,1.6).rgb;
     float leaf=smoothstep(.18,.44,m.b)*(1.-smoothstep(.58,.84,m.b));
@@ -143,7 +145,11 @@ void main() {
     float glass=smoothstep(.75,.99,m.b);
     if(u_Precip>.1 && glass>.02)
         base=mix(base,rain(uv,base,u_Precip),glass);
-    vec2 source=vec2(1730.-545.*sun,-347.-160.*sun);
+    // Gentle real-sky lunar arc through the upper-right glass dome arch (framed clear of clock & palms)
+    float nightPhase=fract(u_Clock.w+.5)-.5;
+    float moonArc=clamp((nightPhase-(u_MoonPhase-.5)*.35)*1.25,-1.,1.);
+    vec2 moonPos=vec2(1135.+moonArc*68.,148.+moonArc*moonArc*18.);
+    vec2 source=mix(moonPos+vec2(180.,-210.),vec2(1730.-545.*sun,-347.-160.*sun),day);
     vec2 delta=source-p;
     vec3 L=normalize(vec3(delta,436.));
     float cloud=fun_noise2(vec2((p.x+p.y*.69)*.0026-u_Time*.026,p.y*.0016));
@@ -152,11 +158,73 @@ void main() {
     float wax=pow(max(0.,dot(n,normalize(L+vec3(0,0,1)))),26.);
     float through=leaf*max(0.,-dot(n,L));
     vec3 solar=mix(vec3(.94,.77,.46),vec3(1.2,.61,.23),twilight);
-    vec3 ambient=mix(vec3(.13,.30,.46),vec3(.49,.63,.69),day);
-    vec3 direct=mix(vec3(.16,.34,.56),solar,day)*transmission;
+    vec3 ambient=mix(vec3(.13,.30,.46)*(.84+.24*moonIllum),vec3(.49,.63,.69),day);
+    vec3 direct=mix(vec3(.16,.34,.56)*(.68+.48*moonIllum),solar,day)*transmission;
     vec3 col=base*(ambient+direct*(lit*1.35+.24+through*1.2));
     col+=direct*wax*(1.-m.g)*.18;
     col+=glass*base*mix(vec3(-.084,-.15,-.08),vec3(.52,.46,.34),day);
+
+    // Real-location astronomical Moon & delicate night stars visible behind the conservatory glass roof
+    if (night > .02 && glass > .01) {
+        float skyBand = smoothstep(520., 160., p.y);
+        // Deepen upper glass panes into a clear twilight-indigo night sky so the Moon reads cleanly
+        vec3 nightSkyTint = mix(vec3(.028, .056, .112), vec3(.012, .026, .062), smoothstep(440., 40., p.y));
+        col = mix(col, mix(col, nightSkyTint, .62 * skyBand), night * glass);
+
+        // Soft stars twinkling through the upper conservatory glass
+        if (skyBand > .01) {
+            float starBoost = mix(1.22, .82, moonIllum);
+            vec2 sp = p + u_Parallax * vec2(8., 4.);
+            vec2 sCell = floor(sp * (1. / 46.));
+            vec2 sSeed = fun_hash22(sCell + vec2(9.1, 4.7));
+            if (sSeed.x > .64) {
+                vec2 sq = (fract(sp * (1. / 46.)) - .18 - .64 * sSeed) * 46.;
+                float sd = length(sq);
+                float tw = .65 + .35 * sin(u_Time * .85 + sSeed.y * 71.);
+                float st = exp(-sd * sd * .42) * smoothstep(.64, .99, sSeed.x) * tw;
+                vec3 sTint = mix(vec3(.76, .88, 1.08), vec3(1.06, .92, .74), sSeed.y);
+                col += sTint * st * skyBand * night * glass * starBoost * (1. - u_Precip * .55) * .68;
+            }
+        }
+
+        // Real-location 3D spherical Moon phase seen through the glass dome (ribs & ferns silhouette in front!)
+        float moonVis = smoothstep(.18, .72, night) * (1. - u_Precip * .28);
+        if (moonVis > .01) {
+            vec2 mq = p - moonPos;
+            float md2 = dot(mq, mq);
+            if (md2 < 220000.) {
+                float md = sqrt(md2);
+                float coronaPow = (.20 + .80 * moonIllum) * moonVis * glass;
+                col += vec3(.22, .36, .60) * (.22 * exp(-md * md / 28000.) + .24 * exp(-md * md / 5600.)) * coronaPow;
+                col += vec3(.52, .48, .38) * .20 * exp(-md * md / 2400.) * coronaPow;
+
+                float mR = 44.;
+                float aa = max(.7, 1080. / max(u_Resolution.y, 1.));
+                if (md < mR + aa + 1.) {
+                    float diskM = 1. - smoothstep(mR - aa, mR + aa, md);
+                    if (diskM > .001) {
+                        vec2 mn = mq / mR;
+                        float mz = sqrt(max(0., 1. - dot(mn, mn)));
+                        vec3 nM = vec3(mn.x, -mn.y, mz);
+                        float phaseAng = u_MoonPhase * tau;
+                        vec3 moonSunDir = normalize(vec3(sin(phaseAng), .14 * sin(phaseAng), -cos(phaseAng)));
+                        float ndl = dot(nM, moonSunDir);
+                        float litM = smoothstep(-.04, .14, ndl);
+
+                        float mare = smoothstep(.42, .76, fun_noise2(mn * 2.5 + vec2(1.8, 1.1))) * .18
+                                   + smoothstep(.48, .80, fun_noise2(mn * 4.5 - vec2(.8, 1.4))) * .09;
+                        float softAlb = 1. - mare;
+                        float limb = .82 + .18 * pow(mz, .45);
+
+                        vec3 earthshine = col * .32 + vec3(.012, .022, .046) * softAlb;
+                        vec3 litMoon = mix(vec3(.96, .98, 1.06), vec3(1.56, 1.48, 1.28), smoothstep(0., .65, ndl))
+                                     * softAlb * limb;
+                        col = mix(col, mix(earthshine, litMoon, litM), diskM * moonVis * glass * .96);
+                    }
+                }
+            }
+        }
+    }
     // Integrate the illuminated haze towards the solar entry point, sampling
     // actual glazing coverage so the ribs and passing foliage break the rays.
     vec2 dir=normalize(delta);

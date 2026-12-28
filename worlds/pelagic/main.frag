@@ -75,15 +75,18 @@ vec3 facet(vec2 p,float range) {
 
 vec2 cycle;
 vec3 lamp, lightColor, highSky, lowSky, haze;
+float moonIllum;
 vec3 tint(vec3 night,vec3 dusk,vec3 day) {
     return mix(mix(night,dusk,cycle.x),day,cycle.y);
 }
 vec3 atmosphere(vec3 d) {
     float y = max(.0,d.y);
     float angle = 1.-min(1.,dot(d,lamp));
+    float night = 1.-cycle.x;
+    float haloScale = mix(1., .38 + .72 * moonIllum, night);
     vec3 sky = mix(highSky,lowSky,exp(-5.3*y));
     sky = mix(sky,haze,exp(-y*24.));
-    return sky+lightColor*(.0105/(.009+angle)+.035*exp(-3.*angle));
+    return sky+lightColor*(.0105/(.009+angle)+.035*exp(-3.*angle))*haloScale;
 }
 float stars(vec2 uv) {
     vec2 i = floor(uv);
@@ -91,25 +94,104 @@ float stars(vec2 uv) {
     float m = smoothstep(.926,1.,fun_hash12(i+1.));
     return m*m*(.15+fun_hash12(i+21.))*exp(-dot(d,d)*295.);
 }
+vec3 applyMarineClouds(vec3 sky, vec3 rd, float angle, float night) {
+    if (rd.y <= .002) return sky;
+    float horizonFade = smoothstep(.004, .095, rd.y);
+    float zenithFade  = 1. - smoothstep(.58, .92, rd.y);
+    float moonScale   = mix(1., .42 + .68 * moonIllum, night);
+
+    // Layer 1: High-altitude wind-swept cirrus veils (drifting steadily across the upper sky)
+    vec2 cHigh = rd.xz / (rd.y + .065) + vec2(-.024, .011) * u_Time;
+    float wHigh = fun_fbm(cHigh * vec2(.88, 1.15) + 1.4);
+    float sHigh = fun_fbm(cHigh * vec2(1.45, 3.10) + vec2(wHigh * 1.1, wHigh * 3.8));
+    float cirrus = smoothstep(.38, .76, .48 * wHigh + .56 * sHigh) * horizonFade * zenithFade;
+    vec3 cirrusLit = tint(vec3(.14, .21, .34) * moonScale,
+                          vec3(.92, .44, .24),
+                          vec3(.88, .92, .97))
+                   + lightColor * (.14 + .46 * exp(-angle * 9.0)) * moonScale;
+    sky = mix(sky, sky * .64 + cirrusLit * (.26 + .24 * sHigh), cirrus * .68);
+
+    // Layer 2: Fuller mid-altitude marine stratocumulus banks (sculpted, moving visibly across the sea)
+    vec2 cMid = rd.xz / (rd.y + .115) * 1.18 + vec2(-.052, .026) * u_Time;
+    float warp = fun_fbm(cMid * .65 + vec2(4.2, 1.9));
+    float baseN = fun_fbm(cMid * vec2(1.05, 1.25) + vec2(warp * .85, -warp * .55));
+    float puffN = fun_fbm(cMid * vec2(2.35, 2.65) - vec2(.014 * u_Time, -.009 * u_Time) + baseN * 1.1);
+    float density = .62 * baseN + .44 * puffN;
+    float bank = smoothstep(.42, .74, density) * smoothstep(.010, .125, rd.y);
+
+    if (bank > .001) {
+        // Directional 2D self-shadow sample toward the moon/sun for silver linings & warm sunset undersides
+        vec2 lightStep = normalize(lamp.xz - rd.xz + vec2(1e-4)) * .16;
+        float litSample = fun_fbm((cMid + lightStep) * vec2(1.05, 1.25) + vec2(warp * .85, -warp * .55));
+        float litEdge = clamp(1.0 - (litSample - baseN) * 3.4, 0.0, 1.0);
+        float topLit  = smoothstep(.36, .78, puffN) * .55 + litEdge * .45;
+        float rimGlow = smoothstep(.04, .34, bank) * (1. - smoothstep(.36, .88, bank));
+
+        vec3 belly = tint(vec3(.014, .024, .054),
+                          vec3(.13,  .072, .115),
+                          vec3(.30,  .40,  .56));
+        vec3 crest = tint(vec3(.12,  .18,  .30) * moonScale,
+                          vec3(.96,  .46,  .22),
+                          vec3(.95,  .96,  .98));
+        vec3 cloudCol = mix(belly, crest, clamp(topLit, 0., 1.));
+        float fwd = exp(-angle * 6.5) * (0.45 + 0.55 * rimGlow) * moonScale;
+        cloudCol += lightColor * (fwd * .52 + rimGlow * .16 * moonScale);
+        // Atmospheric distance fade near the horizon so cloud banks settle naturally into sea mist
+        cloudCol = mix(haze * .88, cloudCol, smoothstep(.01, .17, rd.y));
+        sky = mix(sky, cloudCol, clamp(bank * .84, 0., .88));
+    }
+    return sky;
+}
+vec3 applyMarineCloudsRefl(vec3 sky, vec3 rd, float night) {
+    if (rd.y <= .005) return sky;
+    float moonScale = mix(1., .42 + .68 * moonIllum, night);
+    vec2 cMid = rd.xz / (rd.y + .115) * 1.18 + vec2(-.052, .026) * u_Time;
+    float n = fun_noise2(cMid * vec2(1.15, 1.35));
+    float bank = smoothstep(.38, .78, n) * smoothstep(.01, .14, rd.y);
+    vec3 cCol = tint(vec3(.07, .11, .20) * moonScale,
+                     vec3(.62, .28, .18),
+                     vec3(.78, .82, .88));
+    return mix(sky, cCol, bank * .52);
+}
 vec3 skyColor(vec3 rd) {
     vec3 sky = atmosphere(rd);
     float angle = length(rd-lamp);
     float night = 1.-cycle.x;
-    vec2 uv = rd.xy/rd.z;
-    sky += night*(stars(uv*109.)+stars(uv*63.+19.)*.52)*smoothstep(.045,.19,rd.y);
-    float radius = mix(.019,.023,night);
+    vec2 uv = rd.xy/max(rd.z, .05);
+    float starBoost = mix(1.25, .82, moonIllum);
+    sky += night*starBoost*(stars(uv*109.)+stars(uv*63.+19.)*.52)*smoothstep(.045,.19,rd.y);
+    float radius = mix(.019,.0195,night);
     float disk = 1.-smoothstep(radius-.00065,radius+.00065,angle);
-    vec2 crater = (rd-lamp).xy*105.;
-    float lunar = .29+.95*fun_fbm(crater+17.)+.5*fun_fbm(crater*4.8);
-    sky += disk*lightColor*mix(14.,3.6*lunar,night);
-    // Long parallel cirrus streaks above low offshore haze.
-    vec2 c = rd.xz/(rd.y+.042);
-    c += vec2(-.027,.013)*u_Time;
-    float weather = fun_fbm(c*vec2(1.19,1.42)+1.4);
-    float streak = fun_fbm(c*vec2(1.68,3.7)+vec2(weather,weather*4.5));
-    float cloud = smoothstep(.455,.79,.46*weather+.59*streak)*smoothstep(0.,.072,rd.y);
-    vec3 silver = lightColor*(.029+exp(-angle*16.)*.51+streak*.135);
-    sky = mix(sky,sky*.58+silver,cloud*.76);
+    if (disk > .001) {
+        if (night > .5) {
+            // Real-location 3D spherical Moon phase (u_MoonPhase: 0=New, 0.25=1st Qtr, 0.5=Full, 0.75=3rd Qtr)
+            vec3 mRight = normalize(cross(vec3(0., 1., 0.), lamp));
+            vec3 mUp    = cross(lamp, mRight);
+            vec3 dVec   = rd - lamp;
+            vec2 mn     = vec2(dot(dVec, mRight), dot(dVec, mUp)) / radius;
+            float r2    = dot(mn, mn);
+            float mz    = sqrt(max(0., 1. - r2));
+            vec3 nM     = vec3(mn.x, mn.y, mz);
+            float phaseAng = u_MoonPhase * 6.2831853;
+            vec3 moonSunDir = normalize(vec3(sin(phaseAng), .14 * sin(phaseAng), -cos(phaseAng)));
+            float ndl   = dot(nM, moonSunDir);
+            float lit   = smoothstep(-.04, .14, ndl);
+
+            vec2 crater = mn * 2.55;
+            float mare  = smoothstep(.40, .76, fun_fbm(crater + vec2(3.1, 1.7))) * .34
+                        + smoothstep(.46, .80, fun_fbm(crater * 2.7 - vec2(1.4, 2.2))) * .16;
+            float albedo = 1. - mare;
+            float limb   = .78 + .22 * pow(mz, .45);
+
+            vec3 earthshine = sky * .42 + vec3(.018, .028, .052) * albedo;
+            vec3 litMoon    = lightColor * mix(2.35, 3.65, smoothstep(0., .65, ndl)) * albedo * limb;
+            vec3 moonCol    = mix(earthshine, litMoon, lit);
+            sky = mix(sky, moonCol, disk * smoothstep(.5, .85, night));
+        } else {
+            sky += disk * lightColor * 14. * (1. - smoothstep(.2, .6, night));
+        }
+    }
+    sky = applyMarineClouds(sky, rd, angle, night);
     return sky;
 }
 
@@ -124,11 +206,13 @@ vec3 ocean(vec3 ro, vec3 rd) {
     float nv = clamp(dot(-rd,n),0.,1.);
     float fresnel = .0204+.9796*pow(1.-nv,5.);
     vec3 r = reflect(rd,n);
+    vec3 reflSky = applyMarineCloudsRefl(atmosphere(r), r, night);
     vec3 reflected = mix(tint(vec3(.009,.019,.038),vec3(.064,.054,.065),vec3(.06,.162,.252)),
-                          atmosphere(r),smoothstep(-.015,.105,r.y));
+                          reflSky,smoothstep(-.015,.105,r.y));
+    float moonReflect = mix(1., .36 + .76 * moonIllum, night);
     float delta = max(0.,1.-dot(lamp,r));
     float gloss = mix(1050.,190.,smoothstep(12.,100.,t));
-    reflected += lightColor*(38.*exp(-gloss*delta)+1.43*exp(-110.*delta));
+    reflected += lightColor*(38.*exp(-gloss*delta)+1.43*exp(-110.*delta))*moonReflect;
     float crest = smoothstep(-.22,.54,p.y);
     float scatter = pow(max(dot(rd,lamp),0.),4.)*crest*crest;
     vec3 depth = tint(vec3(.001,.004,.015),vec3(.003,.021,.039),vec3(.001,.034,.077));
@@ -173,8 +257,16 @@ vec3 ocean(vec3 ro, vec3 rd) {
 void main() {
     cycle = smoothstep(vec2(-.29,.13),vec2(.06,.56),vec2(u_SunElev));
     float night = 1.-cycle.x;
-    lamp = normalize(vec3(-.264,.036+night*.136+.37*max(0.,u_SunElev),1.));
-    lightColor = tint(vec3(.272,.386,.62),vec3(1.82,.79,.245),vec3(1.24,1.27,1.23));
+    moonIllum = .5 - .5 * cos(u_MoonPhase * 6.2831853);
+    // Natural high ocean-sky lunar arc at night (keeps the Moon high and serene above the sea)
+    float nightPhase = fract(u_Clock.w + .5) - .5;
+    float moonArc = clamp((nightPhase - (u_MoonPhase - .5) * .35) * 1.25, -1., 1.);
+    float moonX = -.25 + moonArc * .14;
+    float moonY = .228 - moonArc * moonArc * .022;
+    vec3 nightLamp = normalize(vec3(moonX, moonY, 1.));
+    vec3 dayLamp   = normalize(vec3(-.264, .036 + .37 * max(0., u_SunElev), 1.));
+    lamp = normalize(mix(dayLamp, nightLamp, night));
+    lightColor = tint(vec3(.272,.386,.62)*(.76 + .32 * moonIllum),vec3(1.82,.79,.245),vec3(1.24,1.27,1.23));
     highSky = tint(vec3(.0024,.0041,.022),vec3(.018,.038,.102),vec3(.016,.139,.497));
     lowSky = tint(vec3(.028,.038,.127),vec3(.32,.144,.152),vec3(.208,.577,1.04));
     haze = tint(vec3(.131,.17,.284),vec3(1.01,.307,.084),vec3(.849,1.08,1.31));
