@@ -91,6 +91,15 @@ void LiveTelemetryService::start() {
     }
 }
 
+void LiveTelemetryService::setPaused(bool paused) {
+    if (paused) {
+        m_hwTimer.stop();
+    } else if (!m_hwTimer.isActive()) {
+        pollHardwareAndEmit();
+        m_hwTimer.start();
+    }
+}
+
 void LiveTelemetryService::configure(bool weatherEnabled, double lat, double lon, const QString &city) {
     const bool changed = (m_weatherEnabled != weatherEnabled) ||
                          (std::abs(m_cfgLat - lat) > 1e-4) ||

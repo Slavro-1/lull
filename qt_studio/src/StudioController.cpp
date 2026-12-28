@@ -4,6 +4,7 @@
 #include "SpringSolver.h"
 #include "StudioMetadata.h"
 #include "lull/config_store.hpp"
+#include "lull/platform_host.hpp"
 
 #include <QClipboard>
 #include <QCoreApplication>
@@ -388,10 +389,23 @@ void StudioController::attachRuntime(QQuickWindow *window, LullCanvasItem *canva
     if (m_window) {
         connect(m_window, &QWindow::visibilityChanged, this, [this](QWindow::Visibility) {
             emit fullscreenChanged();
+            checkStudioOcclusion();
+        });
+        connect(m_window, &QWindow::activeChanged, this, [this]() {
+            if (m_window && m_window->isActive() && m_clock) {
+                m_clock->setExternalPaused(false);
+            } else {
+                checkStudioOcclusion();
+            }
         });
     }
     if (m_clock) {
         m_clock->setReducedMotion(m_settings.value(QStringLiteral("reduced_motion"), false).toBool());
+        connect(m_clock, &SpringClock::pausedChanged, this, [this]() {
+            if (m_telemetry && m_clock) {
+                m_telemetry->setPaused(m_clock->paused());
+            }
+        });
     }
     if (m_canvas) {
         connect(m_canvas, &LullCanvasItem::catalogChanged, this, &StudioController::onCatalogLoaded);
@@ -400,8 +414,40 @@ void StudioController::attachRuntime(QQuickWindow *window, LullCanvasItem *canva
         pushAllStateToEngine();
     }
 
+    m_occlusionTimer.setInterval(600);
+    connect(&m_occlusionTimer, &QTimer::timeout, this, &StudioController::checkStudioOcclusion);
+    m_occlusionTimer.start();
+
     startIpcServer();
     m_periodicTimer.start();
+}
+
+void StudioController::checkStudioOcclusion() {
+    if (!m_clock || !m_window) return;
+    if (!m_window->isVisible() || (m_window->windowStates() & Qt::WindowMinimized)) {
+        m_clock->setExternalPaused(false);
+        return;
+    }
+    if (m_window->isActive() || isFullscreen()) {
+        // Active or fullscreen Studio window itself is never paused by another fullscreen app
+        const bool saverRunning = pingLocalSocket(QStringLiteral("lull-saver.sock"));
+        m_clock->setExternalPaused(saverRunning, saverRunning ? QStringLiteral("saver") : QString());
+        return;
+    }
+    if (pingLocalSocket(QStringLiteral("lull-saver.sock"))) {
+        m_clock->setExternalPaused(true, QStringLiteral("saver"));
+        return;
+    }
+    const auto occ = lull::platform::checkWindowOcclusion(m_window, true);
+    if (occ == lull::platform::OcclusionReason::FullscreenApp) {
+        m_clock->setExternalPaused(true, QStringLiteral("fullscreen"));
+    } else if (occ == lull::platform::OcclusionReason::OtherDesktop) {
+        m_clock->setExternalPaused(true, QStringLiteral("workspace"));
+    } else if (occ == lull::platform::OcclusionReason::DisplayOff) {
+        m_clock->setExternalPaused(true, QStringLiteral("display_off"));
+    } else {
+        m_clock->setExternalPaused(false);
+    }
 }
 
 void StudioController::setCursorHidden(bool hidden) {
@@ -492,7 +538,7 @@ QJsonObject StudioController::handleIpcCommand(const QString &cmd) {
             {QStringLiteral("wm"), qEnvironmentVariableIsSet("WAYLAND_DISPLAY") ? QStringLiteral("Wayland") : QStringLiteral("X11")},
             {QStringLiteral("layer_role"), QStringLiteral("window")},
             {QStringLiteral("paused"), paused},
-            {QStringLiteral("pause_reason"), paused ? QStringLiteral("minimized") : QString()},
+            {QStringLiteral("pause_reason"), paused ? m_clock->pauseReason() : QString()},
             {QStringLiteral("world"), m_activeWorldId},
             {QStringLiteral("world_title"), activeWorldName()},
             {QStringLiteral("sound"), m_settings.value(QStringLiteral("sound_enabled"), false).toBool()},

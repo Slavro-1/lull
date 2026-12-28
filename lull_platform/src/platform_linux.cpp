@@ -5,9 +5,11 @@
 #include <QScreen>
 
 #if defined(__linux__)
+#include <algorithm>
 #include <cstdlib>
 #include <cstring>
 #include <dlfcn.h>
+#include <unistd.h>
 
 #if defined(LULL_HAS_WAYLAND_LAYER_SHELL)
 #include <wayland-client.h>
@@ -271,6 +273,283 @@ bool attachWallpaperWindow(QWindow *window) {
 #else
     window->show();
     return false;
+#endif
+}
+
+OcclusionReason checkWindowOcclusion(QWindow *window, bool checkOtherDesktop) {
+    if (!window) return OcclusionReason::None;
+
+#if defined(__linux__)
+    if (QGuiApplication::platformName() != QStringLiteral("xcb")) {
+        return OcclusionReason::None;
+    }
+
+    // Minimal X11 structs matching standard Xlib ABI (64-bit / 32-bit safe)
+    struct XWinAttrs {
+        int x, y, width, height, border_width, depth;
+        void *visual;
+        XWindow root;
+        int c_class, bit_gravity, win_gravity, backing_store;
+        unsigned long backing_planes, backing_pixel;
+        int save_under;
+        unsigned long colormap;
+        int map_installed, map_state;
+        long all_event_masks, your_event_mask, do_not_propagate_mask;
+        int override_redirect;
+        void *screen;
+    };
+    struct XErrEvt {
+        int type;
+        XDisplay *display;
+        unsigned long resourceid;
+        unsigned long serial;
+        unsigned char error_code;
+        unsigned char request_code;
+        unsigned char minor_code;
+    };
+    using ErrorHandlerFn = int (*)(XDisplay *, XErrEvt *);
+
+    struct X11OcclusionCache {
+        void *x11 = nullptr;
+        void *xext = nullptr;
+        XDisplay *dpy = nullptr;
+        bool initTried = false;
+
+        using OpenDisplayFn = XDisplay *(*)(const char *);
+        using DefaultRootFn = XWindow (*)(XDisplay *);
+        using InternAtomFn = XAtom (*)(XDisplay *, const char *, int);
+        using GetPropFn = int (*)(XDisplay *, XWindow, XAtom, long, long, int, XAtom,
+                                  XAtom *, int *, unsigned long *, unsigned long *, unsigned char **);
+        using FreeFn = int (*)(void *);
+        using GetAttrsFn = int (*)(XDisplay *, XWindow, XWinAttrs *);
+        using TranslateFn = int (*)(XDisplay *, XWindow, XWindow, int, int, int *, int *, XWindow *);
+        using SetErrHandlerFn = ErrorHandlerFn (*)(ErrorHandlerFn);
+        using DpmsInfoFn = int (*)(XDisplay *, unsigned short *, unsigned char *);
+
+        DefaultRootFn xDefaultRoot = nullptr;
+        InternAtomFn xIntern = nullptr;
+        GetPropFn xGetProp = nullptr;
+        FreeFn xFree = nullptr;
+        GetAttrsFn xGetAttrs = nullptr;
+        TranslateFn xTranslate = nullptr;
+        SetErrHandlerFn xSetErr = nullptr;
+        DpmsInfoFn dpmsInfo = nullptr;
+
+        XAtom aClientStacking = 0;
+        XAtom aClientList = 0;
+        XAtom aCurDesktop = 0;
+        XAtom aWmDesktop = 0;
+        XAtom aWmState = 0;
+        XAtom aStateFullscreen = 0;
+        XAtom aStateHidden = 0;
+        XAtom aWmType = 0;
+        XAtom aTypeDesktop = 0;
+        XAtom aTypeDock = 0;
+        XAtom aWmPid = 0;
+
+        bool ensureInit() {
+            if (initTried) return dpy != nullptr;
+            initTried = true;
+            x11 = ::dlopen("libX11.so.6", RTLD_LAZY | RTLD_LOCAL);
+            if (!x11) return false;
+            auto xOpen = reinterpret_cast<OpenDisplayFn>(::dlsym(x11, "XOpenDisplay"));
+            xDefaultRoot = reinterpret_cast<DefaultRootFn>(::dlsym(x11, "XDefaultRootWindow"));
+            xIntern = reinterpret_cast<InternAtomFn>(::dlsym(x11, "XInternAtom"));
+            xGetProp = reinterpret_cast<GetPropFn>(::dlsym(x11, "XGetWindowProperty"));
+            xFree = reinterpret_cast<FreeFn>(::dlsym(x11, "XFree"));
+            xGetAttrs = reinterpret_cast<GetAttrsFn>(::dlsym(x11, "XGetWindowAttributes"));
+            xTranslate = reinterpret_cast<TranslateFn>(::dlsym(x11, "XTranslateCoordinates"));
+            xSetErr = reinterpret_cast<SetErrHandlerFn>(::dlsym(x11, "XSetErrorHandler"));
+            if (!xOpen || !xDefaultRoot || !xIntern || !xGetProp || !xFree || !xGetAttrs || !xTranslate) {
+                return false;
+            }
+            dpy = xOpen(nullptr);
+            if (!dpy) return false;
+
+            aClientStacking = xIntern(dpy, "_NET_CLIENT_LIST_STACKING", 0);
+            aClientList = xIntern(dpy, "_NET_CLIENT_LIST", 0);
+            aCurDesktop = xIntern(dpy, "_NET_CURRENT_DESKTOP", 0);
+            aWmDesktop = xIntern(dpy, "_NET_WM_DESKTOP", 0);
+            aWmState = xIntern(dpy, "_NET_WM_STATE", 0);
+            aStateFullscreen = xIntern(dpy, "_NET_WM_STATE_FULLSCREEN", 0);
+            aStateHidden = xIntern(dpy, "_NET_WM_STATE_HIDDEN", 0);
+            aWmType = xIntern(dpy, "_NET_WM_WINDOW_TYPE", 0);
+            aTypeDesktop = xIntern(dpy, "_NET_WM_WINDOW_TYPE_DESKTOP", 0);
+            aTypeDock = xIntern(dpy, "_NET_WM_WINDOW_TYPE_DOCK", 0);
+            aWmPid = xIntern(dpy, "_NET_WM_PID", 0);
+
+            xext = ::dlopen("libXext.so.6", RTLD_LAZY | RTLD_LOCAL);
+            if (xext) {
+                dpmsInfo = reinterpret_cast<DpmsInfoFn>(::dlsym(xext, "DPMSInfo"));
+            }
+            return true;
+        }
+
+        bool readSingleCardinal(XWindow w, XAtom prop, unsigned long &out) {
+            XAtom actualType = 0;
+            int actualFormat = 0;
+            unsigned long nItems = 0, bytesAfter = 0;
+            unsigned char *data = nullptr;
+            if (xGetProp(dpy, w, prop, 0, 1, 0, 0 /* AnyPropertyType */,
+                         &actualType, &actualFormat, &nItems, &bytesAfter, &data) != 0 || !data) {
+                return false;
+            }
+            bool ok = false;
+            if (nItems >= 1 && actualFormat == 32) {
+                out = *reinterpret_cast<unsigned long *>(data);
+                ok = true;
+            }
+            xFree(data);
+            return ok;
+        }
+
+        bool atomListContains(XWindow w, XAtom prop, XAtom needle) {
+            XAtom actualType = 0;
+            int actualFormat = 0;
+            unsigned long nItems = 0, bytesAfter = 0;
+            unsigned char *data = nullptr;
+            if (xGetProp(dpy, w, prop, 0, 64, 0, 4 /* XA_ATOM */,
+                         &actualType, &actualFormat, &nItems, &bytesAfter, &data) != 0 || !data) {
+                return false;
+            }
+            bool found = false;
+            if (actualFormat == 32) {
+                const auto *atoms = reinterpret_cast<const XAtom *>(data);
+                for (unsigned long i = 0; i < nItems; ++i) {
+                    if (atoms[i] == needle) {
+                        found = true;
+                        break;
+                    }
+                }
+            }
+            xFree(data);
+            return found;
+        }
+    };
+
+    static X11OcclusionCache cache;
+    if (!cache.ensureInit()) return OcclusionReason::None;
+
+    auto quietErr = [](XDisplay *, XErrEvt *) -> int { return 0; };
+    ErrorHandlerFn prevErr = cache.xSetErr ? cache.xSetErr(quietErr) : nullptr;
+    auto restoreErr = [&]() {
+        if (cache.xSetErr && prevErr) cache.xSetErr(prevErr);
+    };
+
+    // 1. Check DPMS monitor power state (Standby / Suspend / Off -> pause rendering!)
+    if (cache.dpmsInfo) {
+        unsigned short powerLevel = 0;
+        unsigned char state = 0;
+        if (cache.dpmsInfo(cache.dpy, &powerLevel, &state) && state != 0 && powerLevel != 0) {
+            restoreErr();
+            return OcclusionReason::DisplayOff;
+        }
+    }
+
+    const XWindow root = cache.xDefaultRoot(cache.dpy);
+    const XWindow selfWin = static_cast<XWindow>(window->winId());
+    if (!selfWin) {
+        restoreErr();
+        return OcclusionReason::None;
+    }
+
+    unsigned long curDesk = 0;
+    const bool hasCurDesk = cache.readSingleCardinal(root, cache.aCurDesktop, curDesk);
+
+    // 2. For non-sticky windows (Studio), pause if switched onto another virtual desktop
+    if (checkOtherDesktop && hasCurDesk) {
+        unsigned long selfDesk = 0;
+        if (cache.readSingleCardinal(selfWin, cache.aWmDesktop, selfDesk)) {
+            if (selfDesk != 0xFFFFFFFFUL && selfDesk != curDesk) {
+                restoreErr();
+                return OcclusionReason::OtherDesktop;
+            }
+        }
+    }
+
+    // 3. Measure our target window's exact root-space pixel rectangle
+    XWinAttrs selfAttr{};
+    int selfX = 0, selfY = 0;
+    XWindow dummyChild = 0;
+    if (!cache.xGetAttrs(cache.dpy, selfWin, &selfAttr) || selfAttr.width <= 0 || selfAttr.height <= 0 ||
+        !cache.xTranslate(cache.dpy, selfWin, root, 0, 0, &selfX, &selfY, &dummyChild)) {
+        restoreErr();
+        return OcclusionReason::None;
+    }
+    const long long selfArea = static_cast<long long>(selfAttr.width) * selfAttr.height;
+    const unsigned long selfPid = static_cast<unsigned long>(::getpid());
+
+    // Fetch stacking order (bottom -> top)
+    XAtom actualType = 0;
+    int actualFormat = 0;
+    unsigned long nWins = 0, bytesAfter = 0;
+    unsigned char *winData = nullptr;
+    if (cache.xGetProp(cache.dpy, root, cache.aClientStacking, 0, 2048, 0, 33 /* XA_WINDOW */,
+                       &actualType, &actualFormat, &nWins, &bytesAfter, &winData) != 0 || !winData || nWins == 0) {
+        if (winData) { cache.xFree(winData); winData = nullptr; }
+        if (cache.xGetProp(cache.dpy, root, cache.aClientList, 0, 2048, 0, 33 /* XA_WINDOW */,
+                           &actualType, &actualFormat, &nWins, &bytesAfter, &winData) != 0 || !winData) {
+            restoreErr();
+            return OcclusionReason::None;
+        }
+    }
+
+    OcclusionReason result = OcclusionReason::None;
+    if (actualFormat == 32 && nWins > 0) {
+        const auto *wins = reinterpret_cast<const XWindow *>(winData);
+        // Walk top-down and stop once we reach our own window: only windows ABOVE us can occlude us
+        for (long idx = static_cast<long>(nWins) - 1; idx >= 0; --idx) {
+            const XWindow w = wins[idx];
+            if (w == selfWin) break;
+
+            unsigned long pid = 0;
+            if (cache.readSingleCardinal(w, cache.aWmPid, pid) && pid == selfPid) continue;
+
+            if (cache.atomListContains(w, cache.aWmType, cache.aTypeDesktop) ||
+                cache.atomListContains(w, cache.aWmType, cache.aTypeDock)) {
+                continue;
+            }
+            if (cache.atomListContains(w, cache.aWmState, cache.aStateHidden)) continue;
+
+            if (hasCurDesk) {
+                unsigned long wDesk = 0;
+                if (cache.readSingleCardinal(w, cache.aWmDesktop, wDesk) &&
+                    wDesk != 0xFFFFFFFFUL && wDesk != curDesk) {
+                    continue;
+                }
+            }
+
+            XWinAttrs attr{};
+            if (!cache.xGetAttrs(cache.dpy, w, &attr) || attr.map_state != 2 /* IsViewable */) continue;
+            if (attr.width <= 0 || attr.height <= 0) continue;
+
+            int wx = 0, wy = 0;
+            if (!cache.xTranslate(cache.dpy, w, root, 0, 0, &wx, &wy, &dummyChild)) continue;
+
+            const int ix0 = std::max(selfX, wx);
+            const int iy0 = std::max(selfY, wy);
+            const int ix1 = std::min(selfX + selfAttr.width, wx + attr.width);
+            const int iy1 = std::min(selfY + selfAttr.height, wy + attr.height);
+            if (ix1 <= ix0 || iy1 <= iy0) continue;
+
+            const long long interArea = static_cast<long long>(ix1 - ix0) * (iy1 - iy0);
+            const bool isFsAtom = cache.atomListContains(w, cache.aWmState, cache.aStateFullscreen);
+            const bool coversExactMonitor = (wx <= selfX + 2 && wy <= selfY + 2 &&
+                                             wx + attr.width >= selfX + selfAttr.width - 2 &&
+                                             wy + attr.height >= selfY + selfAttr.height - 2);
+            if ((isFsAtom && interArea * 100 >= selfArea * 80) || (!checkOtherDesktop && coversExactMonitor)) {
+                result = OcclusionReason::FullscreenApp;
+                break;
+            }
+        }
+    }
+
+    cache.xFree(winData);
+    restoreErr();
+    return result;
+#else
+    (void)checkOtherDesktop;
+    return OcclusionReason::None;
 #endif
 }
 

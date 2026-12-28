@@ -302,6 +302,7 @@ private slots:
     void onCatalogLoaded();
     void onCanvasStatusUpdated();
     void onPeriodicTick();
+    void checkStudioOcclusion();
     void onFlushPendingSaves();
     void onIpcNewConnection();
     void refreshCatalogThumbnails();
@@ -355,6 +356,7 @@ private:
     bool m_pendingWorldParamsSave = false;
     QTimer m_saveDebounceTimer;
     QTimer m_periodicTimer;
+    QTimer m_occlusionTimer;
     QTimer m_toastTimer;
     QTimer m_thumbTimer;
     int m_thumbPollCount = 0;

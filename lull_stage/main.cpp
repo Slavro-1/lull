@@ -525,6 +525,31 @@ int runAmbientDaemon(const Paths &paths, const QString &worldArg, lull::StudioSe
     return rc;
 }
 
+static void notifyWallpaperSaverState(bool active) {
+    const QString wpSock = runtimeSocketPath(QStringLiteral("lull-wallpaper.sock"));
+    if (!QFileInfo::exists(wpSock)) return;
+    QLocalSocket sock;
+    sock.connectToServer(wpSock);
+    if (sock.waitForConnected(80)) {
+        sock.write(active ? "pause saver\n" : "resume saver\n");
+        sock.flush();
+        sock.waitForBytesWritten(80);
+        sock.disconnectFromServer();
+    }
+}
+
+static bool isSaverSocketActive() {
+    const QString saverSock = runtimeSocketPath(QStringLiteral("lull-saver.sock"));
+    if (!QFileInfo::exists(saverSock)) return false;
+    QLocalSocket sock;
+    sock.connectToServer(saverSock);
+    if (sock.waitForConnected(40)) {
+        sock.disconnectFromServer();
+        return true;
+    }
+    return false;
+}
+
 /* ── Interactive / Screensaver / Wallpaper QRhi Window ────────────────────── */
 class StageWindow : public QWindow {
 public:
@@ -617,7 +642,8 @@ public:
         if (w->usesCompute() && !supportsCompute()) return false;
         if (!m_pipeline.selectWorld(worldId, instant)) return false;
         m_activeWorld = worldId;
-        if (m_cfg.soundEnabled && (m_cfg.soundPreset.empty() || m_cfg.soundPreset == "auto")) {
+        if (m_mode != Mode::Wallpaper && m_cfg.soundEnabled &&
+            (m_cfg.soundPreset.empty() || m_cfg.soundPreset == "auto")) {
             lull::AudioSettings as;
             as.enabled = m_cfg.soundEnabled;
             as.preset = m_cfg.soundPreset;
@@ -631,11 +657,25 @@ public:
         return true;
     }
 
+    void setSaverPauseCallback(std::function<void(bool)> cb) { m_onSaverPauseChanged = std::move(cb); }
+
+    void setSaverPaused(bool paused) {
+        m_saverPaused = paused;
+        if (paused) {
+            m_saverPauseTimer.restart();
+        }
+        updateWallpaperOcclusion();
+    }
+
+    bool isRenderPaused() const { return m_renderPaused; }
+    QString pauseReason() const { return m_pauseReason; }
+
     void triggerDismiss() {
         if (m_dismissing) return;
         m_dismissing = true;
         m_dismissTimer.start();
         m_frameTimer.setInterval(8); // ~120 Hz buttery dissolve during the short 290ms exit
+        if (!m_frameTimer.isActive()) m_frameTimer.start();
         requestUpdate();
     }
 
@@ -670,7 +710,9 @@ public:
             resize(std::clamp(m_cfg.windowW, 640, 3840), std::clamp(m_cfg.windowH, 400, 2160));
             show();
         }
-        const int intervalMs = m_targetFps > 0 ? std::max(1, static_cast<int>(std::lround(1000.0 / m_targetFps))) : 16;
+        // When VSync-paced (m_targetFps <= 0), renderNow() already chains requestUpdate() on VSync.
+        // Keep m_frameTimer at a quiet 200ms heartbeat for SIGTERM/dismiss checks instead of waking 60x/s!
+        const int intervalMs = m_targetFps > 0 ? std::max(1, static_cast<int>(std::lround(1000.0 / m_targetFps))) : 200;
         m_frameTimer.setInterval(intervalMs);
         QObject::connect(&m_frameTimer, &QTimer::timeout, this, [this]() {
             if (g_termRequested.load(std::memory_order_relaxed)) {
@@ -693,11 +735,30 @@ public:
                     QCoreApplication::quit();
                     return;
                 }
+                requestUpdate();
+            } else if (m_targetFps > 0 && !m_renderPaused) {
+                requestUpdate();
             }
-            requestUpdate();
         });
         m_frameTimer.start();
-        requestUpdate();
+
+        // Live wallpaper auto-pause watcher: suspends GPU rendering whenever a fullscreen app covers
+        // this monitor, the Lull screensaver is running, or the display is powered off/locked.
+        if (m_mode == Mode::Wallpaper) {
+            m_occlusionTimer.setInterval(400);
+            QObject::connect(&m_occlusionTimer, &QTimer::timeout, this, [this]() {
+                if (g_termRequested.load(std::memory_order_relaxed)) {
+                    QCoreApplication::quit();
+                    return;
+                }
+                updateWallpaperOcclusion();
+            });
+            m_occlusionTimer.start();
+            updateWallpaperOcclusion();
+        }
+        if (!m_renderPaused) {
+            requestUpdate();
+        }
     }
 
     lull::TelemetrySnapshot telemetry() const { return m_pipeline.telemetry(); }
@@ -829,10 +890,22 @@ private:
                                        : (m_mode == Mode::Wallpaper ? QStringLiteral("wallpaper") : QStringLiteral("windowed")));
                             rep.insert(QStringLiteral("backend"), QString::fromStdString(t.backendName));
                             rep.insert(QStringLiteral("world"), QString::fromStdString(t.worldId));
-                            rep.insert(QStringLiteral("fps"), std::round(m_fpsEma * 10.0) / 10.0);
+                            rep.insert(QStringLiteral("fps"), m_renderPaused ? 0.0 : std::round(m_fpsEma * 10.0) / 10.0);
+                            rep.insert(QStringLiteral("paused"), m_renderPaused);
+                            rep.insert(QStringLiteral("pause_reason"), m_pauseReason);
                             rep.insert(QStringLiteral("scene_w"), t.sceneWidth);
                             rep.insert(QStringLiteral("scene_h"), t.sceneHeight);
                             rep.insert(QStringLiteral("dynamic_scale"), t.dynamicScale);
+                        } else if (verb == QStringLiteral("pause")) {
+                            if (m_mode == Mode::Wallpaper) {
+                                if (m_onSaverPauseChanged) m_onSaverPauseChanged(true);
+                                else setSaverPaused(true);
+                            }
+                        } else if (verb == QStringLiteral("resume")) {
+                            if (m_mode == Mode::Wallpaper) {
+                                if (m_onSaverPauseChanged) m_onSaverPauseChanged(false);
+                                else setSaverPaused(false);
+                            }
                         } else if (verb == QStringLiteral("quit")) {
                             QTimer::singleShot(0, qApp, &QCoreApplication::quit);
                         } else if (verb == QStringLiteral("world") && !arg.isEmpty()) {
@@ -872,8 +945,55 @@ private:
         }
     }
 
+    void updateWallpaperOcclusion() {
+        if (m_mode != Mode::Wallpaper) return;
+
+        bool nextPaused = false;
+        QString nextReason;
+
+        const bool saverLive = isSaverSocketActive();
+        if (m_saverPaused) {
+            // Auto-recover if the screensaver exited unexpectedly without sending "resume"
+            if (saverLive || (m_saverPauseTimer.isValid() && m_saverPauseTimer.elapsed() < 1500)) {
+                nextPaused = true;
+                nextReason = QStringLiteral("saver");
+            } else {
+                m_saverPaused = false;
+            }
+        }
+        if (!nextPaused && saverLive) {
+            nextPaused = true;
+            nextReason = QStringLiteral("saver");
+        }
+        if (!nextPaused) {
+            const auto occ = lull::platform::checkWindowOcclusion(this, false);
+            if (occ == lull::platform::OcclusionReason::FullscreenApp) {
+                nextPaused = true;
+                nextReason = QStringLiteral("fullscreen");
+            } else if (occ == lull::platform::OcclusionReason::DisplayOff) {
+                nextPaused = true;
+                nextReason = QStringLiteral("display_off");
+            }
+        }
+
+        if (nextPaused != m_renderPaused || nextReason != m_pauseReason) {
+            const bool wasPaused = m_renderPaused;
+            m_renderPaused = nextPaused;
+            m_pauseReason = nextReason;
+            if (m_renderPaused && !wasPaused) {
+                m_frameTimer.stop();
+            } else if (!m_renderPaused && wasPaused) {
+                m_lastFrame = std::chrono::steady_clock::now();
+                const int intervalMs = m_targetFps > 0 ? std::max(1, static_cast<int>(std::lround(1000.0 / m_targetFps))) : 200;
+                m_frameTimer.setInterval(intervalMs);
+                m_frameTimer.start();
+                requestUpdate();
+            }
+        }
+    }
+
     void renderNow() {
-        if (!isExposed() || m_initFailed || !m_rb.rhi) return;
+        if (m_renderPaused || !isExposed() || m_initFailed || !m_rb.rhi) return;
         ensureSwapChain();
         if (!m_swapChain) return;
 
@@ -949,10 +1069,16 @@ private:
     QLocalServer m_ipcServer;
     QString m_ipcPath;
     QTimer m_frameTimer;
+    QTimer m_occlusionTimer;
     QElapsedTimer m_startTimer;
     QElapsedTimer m_dismissTimer;
+    QElapsedTimer m_saverPauseTimer;
     bool m_dismissing = false;
+    bool m_renderPaused = false;
+    bool m_saverPaused = false;
+    QString m_pauseReason;
     std::function<void()> m_onDismiss;
+    std::function<void(bool)> m_onSaverPauseChanged;
     bool m_hasSaverMouse = false;
     QPointF m_saverMouseOrigin;
 
@@ -1205,6 +1331,11 @@ int main(int argc, char *argv[]) {
     if (wantSaver) mode = StageWindow::Mode::Saver;
     else if (wantWallpaper) mode = StageWindow::Mode::Wallpaper;
 
+    // Immediately pause any running live wallpaper while the fullscreen screensaver is active
+    if (mode == StageWindow::Mode::Saver) {
+        notifyWallpaperSaverState(true);
+    }
+
     // Live desktop wallpaper is always silent by default (Background ambient audio handles 24/7 sound)
     const bool enableAudio = (mode != StageWindow::Mode::Wallpaper) && !noAudio &&
                              (std::getenv("LULL_STAGE_NO_AUDIO") == nullptr) &&
@@ -1292,6 +1423,14 @@ int main(int argc, char *argv[]) {
 
                 StageWindow *primaryWin = windows.front().get();
                 if (!primaryWin) return;
+                // Skip rotating/recompiling shaders while all wallpaper windows are paused behind fullscreen/saver
+                if (mode == StageWindow::Mode::Wallpaper) {
+                    bool anyActive = false;
+                    for (const auto &w : windows) {
+                        if (w && !w->isRenderPaused()) { anyActive = true; break; }
+                    }
+                    if (!anyActive) return;
+                }
                 const auto pool = buildRotationPool(paths, primaryWin->catalog(), liveCfg, primaryWin->supportsCompute());
                 if (pool.size() <= 1) return;
 
@@ -1326,6 +1465,17 @@ int main(int argc, char *argv[]) {
         }
     }
 
+    if (mode == StageWindow::Mode::Wallpaper && windows.size() > 1) {
+        auto setAllSaverPaused = [&windows](bool paused) {
+            for (auto &w : windows) {
+                if (w) w->setSaverPaused(paused);
+            }
+        };
+        for (auto &w : windows) {
+            if (w) w->setSaverPauseCallback(setAllSaverPaused);
+        }
+    }
+
     if (benchSec > 0.0 && !windows.empty()) {
         StageWindow *primaryWin = windows.front().get();
         QTimer::singleShot(static_cast<int>(benchSec * 1000.0), &app, [&, primaryWin]() {
@@ -1339,5 +1489,9 @@ int main(int argc, char *argv[]) {
         });
     }
 
-    return app.exec();
+    const int rc = app.exec();
+    if (mode == StageWindow::Mode::Saver) {
+        notifyWallpaperSaverState(false);
+    }
+    return rc;
 }

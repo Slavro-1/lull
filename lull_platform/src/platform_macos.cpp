@@ -33,4 +33,8 @@ void configureScreensaverWindow(QWindow *window) {
     window->showFullScreen();
 }
 
+OcclusionReason checkWindowOcclusion(QWindow * /*window*/, bool /*checkOtherDesktop*/) {
+    return OcclusionReason::None;
+}
+
 } // namespace lull::platform

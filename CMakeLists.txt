@@ -174,6 +174,7 @@ set_target_properties(lull-studio PROPERTIES
 )
 target_link_libraries(lull-studio PRIVATE
     lull_rhi
+    lull_platform
     Qt6::Qml
     Qt6::Quick
     Qt6::Network

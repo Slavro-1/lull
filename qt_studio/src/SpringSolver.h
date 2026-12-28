@@ -58,6 +58,8 @@ public:
     double springStepsPerSec() const { return m_springStepsPerSec; }
     int activeSprings() const { return m_activeSprings; }
     bool paused() const { return m_paused; }
+    QString pauseReason() const { return m_pauseReason; }
+    void setExternalPaused(bool paused, const QString &reason = QString());
     bool reducedMotion() const { return m_reducedMotion; }
     void setReducedMotion(bool rm);
 
@@ -87,6 +89,9 @@ private:
     bool m_hasSync = false;
     bool m_hasSwap = false;
     bool m_paused = false;
+    bool m_externalPaused = false;
+    QString m_externalReason;
+    QString m_pauseReason;
     bool m_reducedMotion = false;
     qint64 m_frameIndex = 0;
 

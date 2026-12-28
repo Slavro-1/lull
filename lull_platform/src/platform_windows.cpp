@@ -71,4 +71,50 @@ void configureScreensaverWindow(QWindow *window) {
     window->showFullScreen();
 }
 
+OcclusionReason checkWindowOcclusion(QWindow *window, bool /*checkOtherDesktop*/) {
+    if (!window) return OcclusionReason::None;
+#if defined(_WIN32)
+    // Pause when workstation is locked or on secure desktop
+    HDESK hDesk = OpenInputDesktop(0, FALSE, DESKTOP_READOBJECTS);
+    if (!hDesk) {
+        return OcclusionReason::DisplayOff;
+    }
+    CloseDesktop(hDesk);
+
+    HWND fg = GetForegroundWindow();
+    if (!fg || !IsWindowVisible(fg) || IsIconic(fg)) return OcclusionReason::None;
+
+    DWORD fgPid = 0;
+    GetWindowThreadProcessId(fg, &fgPid);
+    if (fgPid == GetCurrentProcessId()) return OcclusionReason::None;
+
+    wchar_t cls[64] = {};
+    if (GetClassNameW(fg, cls, 64) > 0) {
+        if (wcscmp(cls, L"Progman") == 0 || wcscmp(cls, L"WorkerW") == 0 ||
+            wcscmp(cls, L"Shell_TrayWnd") == 0 || wcscmp(cls, L"Shell_SecondaryTrayWnd") == 0) {
+            return OcclusionReason::None;
+        }
+    }
+
+    HWND selfHwnd = reinterpret_cast<HWND>(window->winId());
+    if (!selfHwnd) return OcclusionReason::None;
+
+    HMONITOR selfMon = MonitorFromWindow(selfHwnd, MONITOR_DEFAULTTONEAREST);
+    HMONITOR fgMon = MonitorFromWindow(fg, MONITOR_DEFAULTTONEAREST);
+    if (!selfMon || selfMon != fgMon) return OcclusionReason::None;
+
+    MONITORINFO mi{};
+    mi.cbSize = sizeof(mi);
+    RECT fgRect{};
+    if (!GetMonitorInfoW(selfMon, &mi) || !GetWindowRect(fg, &fgRect)) return OcclusionReason::None;
+
+    const RECT &mr = mi.rcMonitor;
+    if (fgRect.left <= mr.left + 2 && fgRect.top <= mr.top + 2 &&
+        fgRect.right >= mr.right - 2 && fgRect.bottom >= mr.bottom - 2) {
+        return OcclusionReason::FullscreenApp;
+    }
+#endif
+    return OcclusionReason::None;
+}
+
 } // namespace lull::platform

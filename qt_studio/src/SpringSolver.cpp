@@ -115,19 +115,31 @@ void SpringClock::onVisibleChanged(bool) {
     updatePauseState();
 }
 
+void SpringClock::setExternalPaused(bool paused, const QString &reason) {
+    if (m_externalPaused == paused && m_externalReason == reason) return;
+    m_externalPaused = paused;
+    m_externalReason = paused ? reason : QString();
+    updatePauseState();
+}
+
 void SpringClock::updatePauseState() {
-    const bool nextPaused = !m_window || !m_window->isVisible() ||
-                            (m_window->windowStates() & Qt::WindowMinimized);
+    const bool winHidden = !m_window || !m_window->isVisible() ||
+                           (m_window->windowStates() & Qt::WindowMinimized);
+    const bool nextPaused = winHidden || m_externalPaused;
+    const QString nextReason = winHidden ? QStringLiteral("minimized")
+                                         : (m_externalPaused ? m_externalReason : QString());
+    m_pauseReason = nextReason;
     if (nextPaused != m_paused) {
         m_paused = nextPaused;
         if (std::getenv("LULL_STUDIO_LOG_LIFECYCLE")) {
-            std::fprintf(stderr, "[LIFECYCLE] paused=%d\n", m_paused ? 1 : 0);
+            std::fprintf(stderr, "[LIFECYCLE] paused=%d reason=%s\n",
+                         m_paused ? 1 : 0, m_pauseReason.toUtf8().constData());
             std::fflush(stderr);
         }
         if (!m_paused) {
             m_hasSync = false;
             m_hasSwap = false;
-            m_window->update();
+            if (m_window) m_window->update();
         }
         emit pausedChanged();
     }

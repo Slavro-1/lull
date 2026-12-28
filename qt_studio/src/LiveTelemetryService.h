@@ -20,6 +20,7 @@ public:
     ~LiveTelemetryService() override;
 
     void start();
+    void setPaused(bool paused);
     void configure(bool weatherEnabled, double lat, double lon, const QString &city = QString());
     void searchCity(const QString &cityName);
     void clearManualLocation();
