@@ -1067,8 +1067,7 @@ def open_travel_journal():
 def crystal_tumbler_ticket_and_compass():
     # Cut-Crystal Heavy-Base Sleeper Water Tumbler resting solidly on the mahogany table (x=1398, y: 760..884)
     gx, gy_top, gy_bot = 1398, 760, 884
-    halo(gx + 16, gy_bot + 9, 82, 20, '14090e', 0.78)
-    halo(gx + 48, gy_bot + 7, 74, 18, 'ffaa44', 0.36)
+    halo(gx + 10, gy_bot + 8, 66, 17, '14090e', 0.72)
 
     mat(228, 26, 0, cylinder(gx - 44, 88))
     glass_shape = [
