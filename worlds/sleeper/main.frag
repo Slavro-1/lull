@@ -483,13 +483,15 @@ vec3 drawLampPullChain(vec3 col, vec2 p, float t, float speed, float warmth, flo
 
 // 2. Live Concentric Rail-Vibration Ripples & Rising Curling Steam above the Bone-China Teacup (764, 780)
 vec3 drawTeaLife(vec3 col, vec2 p, float t, float speed, float clack, float warmth, float day, float sweep) {
-    // Subtle concentric vibration rings on the dark amber tea surface (ellipse at 764, 783, rx=75, ry=10)
+    // Smooth, continuous concentric ripples gliding softly across the dark tea/coffee surface
     vec2 tq = (p - vec2(764.0, 783.0)) / vec2(74.0, 10.0);
     float tr = length(tq);
     if (tr < 1.0) {
-        float wave = sin(tr * 24.0 - t * (5.2 + 4.0 * speed)) * (0.28 + 0.72 * clack);
-        float ring = smoothstep(0.35, 1.0, wave) * (1.0 - tr * tr) * smoothstep(0.05, 0.35, tr);
-        col += vec3(0.88, 0.56, 0.24) * ring * (0.09 + 0.14 * warmth + 0.10 * sweep);
+        float phase = tr * 18.0 - t * (2.4 + 1.8 * speed);
+        float crest = pow(0.5 + 0.5 * sin(phase), 3.0);
+        float env = (1.0 - tr * tr) * smoothstep(0.04, 0.30, tr);
+        float amp = 0.55 + 0.45 * clack;
+        col += vec3(0.88, 0.56, 0.24) * crest * env * amp * (0.065 + 0.095 * warmth + 0.07 * sweep);
     }
 
     // 3 soft translucent wisps of warm steam curling up from the hot tea
@@ -657,11 +659,15 @@ void main() {
     float liveRain = (u_Weather.w > 0.5) ? clamp(u_Precip * 0.85, 0.0, 0.85) : 0.0;
     float rainAmt  = clamp(max(rainP, liveRain), 0.0, 1.0);
 
-    // Organic train suspension sway + realistic European twin-axle rail-joint clack-clack rhythm
+    // Organic train suspension sway + C1-smooth twin-axle rail-joint rhythm (zero sudden frame jumps!)
     float railRate = 0.42 + 0.68 * u_Param0.x;
-    float clack = exp(-fract(t * railRate) * 14.0) + 0.68 * exp(-fract(t * railRate + 0.13) * 14.0);
+    float u1 = fract(t * railRate);
+    float u2 = fract(t * railRate + 0.14);
+    float p1 = smoothstep(0.0, 0.07, u1) * exp(-u1 * 9.0) * 1.45;
+    float p2 = smoothstep(0.0, 0.07, u2) * exp(-u2 * 9.0) * 1.05;
+    float clack = clamp(p1 + p2, 0.0, 1.0);
     float swayX = sin(t * 0.58) * 1.4 + sin(t * 1.37) * 0.45;
-    float swayY = sin(t * 1.16) * 0.9 + clack * 0.85;
+    float swayY = sin(t * 1.16) * 0.9 + clack * 0.65;
 
     // 2.5D PBR depth parallax + subtle live curtain hem & right-side leaf sway!
     vec2 uv = vec2(v_UV.x, 1.0 - v_UV.y);
