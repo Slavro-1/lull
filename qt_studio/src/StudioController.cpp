@@ -357,6 +357,24 @@ bool StudioController::startBridgeAndLoadSync() {
         qEnvironmentVariableIntValue("LULL_QT_BRIDGE_NO_LIVE") == 0) {
         QTimer::singleShot(2400, this, [this]() { checkForUpdates(false); });
     }
+
+    // Stop any background ambient daemon from when Lull was closed so Studio never duplicates audio
+    m_ambientOnClose = m_desktop.value(QStringLiteral("ambient_active"), false).toBool();
+    if (pingLocalSocket(QStringLiteral("lull-ambient.sock"))) {
+        QLocalSocket sock;
+        sock.connectToServer(QDir(safeRuntimeDir()).filePath(QStringLiteral("lull-ambient.sock")));
+        if (sock.waitForConnected(250)) {
+            sock.write("quit\n");
+            sock.flush();
+            sock.waitForBytesWritten(250);
+            sock.waitForReadyRead(350);
+            sock.disconnectFromServer();
+        }
+#if !defined(Q_OS_WIN)
+        QProcess::execute(QStringLiteral("pkill"), {QStringLiteral("-TERM"), QStringLiteral("-f"),
+                                                    QStringLiteral("lull-stage --ambient")});
+#endif
+    }
     return true;
 }
 
@@ -413,6 +431,19 @@ void StudioController::saveWindowGeometryAndShutdown() {
         m_pendingSettingsSave.insert(QStringLiteral("window_fullscreen"), isFs);
     }
     onFlushPendingSaves();
+
+    // Hand off ambient audio to the headless daemon ONLY when closing Studio (never while Studio is open)
+    if (m_ambientOnClose && !m_suppressAmbientOnExit) {
+        const QString stageBin = nativeStageBinaryPath();
+        if (!stageBin.isEmpty()) {
+            QProcess::startDetached(stageBin, {QStringLiteral("--ambient"), QStringLiteral("--world"), m_activeWorldId});
+        } else {
+            const QString lullBin = resolveLullBinary(m_repoRoot);
+            if (!lullBin.isEmpty()) {
+                QProcess::startDetached(lullBin, {QStringLiteral("--ambient")});
+            }
+        }
+    }
 }
 
 void StudioController::startIpcServer() {
@@ -659,6 +690,7 @@ QString StudioController::currentLocalCommit() const {
 QVariantMap StudioController::probeDesktopStateNative() const {
     bool idleEnabled = false;
     int idleMinutes = 13;
+    bool ambientBg = false;
     const QString idleCfgPath = QDir(QString::fromStdString(lull::ConfigStore::defaultConfigDir()))
                                     .filePath(QStringLiteral("settings.toml"));
     auto parsed = lull::toml::parseFile(idleCfgPath.toStdString());
@@ -667,24 +699,18 @@ QVariantMap StudioController::probeDesktopStateNative() const {
         if (const auto *v = lull::toml::findKey(parsed.root, "idle_minutes")) {
             idleMinutes = static_cast<int>(std::lround(v->asDouble(13.0)));
         }
+        if (const auto *v = lull::toml::findKey(parsed.root, "ambient_background")) {
+            ambientBg = v->asBool(false);
+        }
     }
 
     const bool wpActive = pingLocalSocket(QStringLiteral("lull-wallpaper.sock"));
-    const bool ambActive = pingLocalSocket(QStringLiteral("lull-ambient.sock"));
 
-#if defined(Q_OS_WIN)
-    const QString wpStatus = wpActive ? QStringLiteral("Live wallpaper is running")
-                                      : QStringLiteral("Ready for your desktop");
     const bool wpSupported = true;
-#elif defined(Q_OS_MACOS)
-    const QString wpStatus = wpActive ? QStringLiteral("Live wallpaper is running")
-                                      : QStringLiteral("Ready for your desktop");
-    const bool wpSupported = true;
-#else
-    const bool wpSupported = true;
-    const QString wpStatus = wpActive ? QStringLiteral("Live wallpaper is running")
-                                      : QStringLiteral("Ready for your desktop");
-#endif
+    const QString wpStatus = wpActive
+        ? (ambientBg ? QStringLiteral("Live wallpaper is running")
+                     : QStringLiteral("Live wallpaper is running · Silent unless background audio is on"))
+        : QStringLiteral("Ready for your desktop · Silent unless background audio is on");
 
     return QVariantMap{
         {QStringLiteral("idle_enabled"), idleEnabled},
@@ -693,7 +719,7 @@ QVariantMap StudioController::probeDesktopStateNative() const {
         {QStringLiteral("wallpaper_supported"), wpSupported},
         {QStringLiteral("wallpaper_status"), wpStatus},
         {QStringLiteral("wallpaper_active"), wpActive},
-        {QStringLiteral("ambient_active"), ambActive},
+        {QStringLiteral("ambient_active"), ambientBg},
     };
 }
 
@@ -1944,24 +1970,33 @@ void StudioController::applySnooze(const QString &mode) {
     QTimer::singleShot(450, this, &StudioController::refreshDesktopState);
 }
 
+static void stopStageDaemon(const QString &sockName, const QString &modeFlag) {
+    const QString sockPath = QDir(safeRuntimeDir()).filePath(sockName);
+    QLocalSocket sock;
+    sock.connectToServer(sockPath);
+    if (sock.waitForConnected(250)) {
+        sock.write("quit\n");
+        sock.flush();
+        sock.waitForBytesWritten(250);
+        sock.waitForReadyRead(350);
+        sock.disconnectFromServer();
+    }
+#if !defined(Q_OS_WIN)
+    // Ensure any orphaned duplicate daemon (whose socket was replaced) is also terminated
+    QProcess::execute(QStringLiteral("pkill"), {QStringLiteral("-TERM"), QStringLiteral("-f"),
+                                                QStringLiteral("lull-stage ") + modeFlag});
+#endif
+}
+
 void StudioController::toggleWallpaper(bool enable) {
     m_desktop.insert(QStringLiteral("wallpaper_active"), enable);
     emit desktopStateChanged();
     const QString stageBin = nativeStageBinaryPath();
     const bool useNative = !stageBin.isEmpty() && !qEnvironmentVariableIsSet("WAYLAND_DISPLAY");
     if (useNative) {
+        stopStageDaemon(QStringLiteral("lull-wallpaper.sock"), QStringLiteral("--wallpaper"));
         if (enable) {
             QProcess::startDetached(stageBin, {QStringLiteral("--wallpaper"), QStringLiteral("--world"), m_activeWorldId});
-        } else {
-            const QString runtimeDir = qEnvironmentVariableIsSet("XDG_RUNTIME_DIR")
-                ? qEnvironmentVariable("XDG_RUNTIME_DIR") : QStringLiteral("/tmp");
-            QLocalSocket sock;
-            sock.connectToServer(QDir(runtimeDir).filePath(QStringLiteral("lull-wallpaper.sock")));
-            if (sock.waitForConnected(200)) {
-                sock.write("quit\n");
-                sock.flush();
-                sock.waitForBytesWritten(200);
-            }
         }
     } else {
         const QString lullBin = resolveLullBinary(m_repoRoot);
@@ -1976,33 +2011,42 @@ void StudioController::toggleWallpaper(bool enable) {
 }
 
 void StudioController::toggleAmbient(bool enable) {
+    m_ambientOnClose = enable;
     m_desktop.insert(QStringLiteral("ambient_active"), enable);
     emit desktopStateChanged();
-    const QString stageBin = nativeStageBinaryPath();
-    if (!stageBin.isEmpty()) {
-        if (enable) {
-            QProcess::startDetached(stageBin, {QStringLiteral("--ambient"), QStringLiteral("--world"), m_activeWorldId});
-        } else {
-            const QString runtimeDir = qEnvironmentVariableIsSet("XDG_RUNTIME_DIR")
-                ? qEnvironmentVariable("XDG_RUNTIME_DIR") : QStringLiteral("/tmp");
-            QLocalSocket sock;
-            sock.connectToServer(QDir(runtimeDir).filePath(QStringLiteral("lull-ambient.sock")));
-            if (sock.waitForConnected(200)) {
-                sock.write("quit\n");
-                sock.flush();
-                sock.waitForBytesWritten(200);
-            }
-        }
-    } else {
-        const QString lullBin = resolveLullBinary(m_repoRoot);
-        if (!lullBin.isEmpty()) {
-            QStringList args = {QStringLiteral("--ambient")};
-            if (!enable) args.append(QStringLiteral("--stop"));
-            QProcess::startDetached(lullBin, args);
+
+    // Persist preference in settings.toml; daemon only runs after Studio closes so audio never duplicates
+    const QString cfgPath = QDir(QString::fromStdString(lull::ConfigStore::defaultConfigDir()))
+                                .filePath(QStringLiteral("settings.toml"));
+    lull::toml::Table tbl;
+    auto parsed = lull::toml::parseFile(cfgPath.toStdString());
+    if (parsed.ok) tbl = std::move(parsed.root);
+    tbl["ambient_background"] = lull::toml::Value{enable};
+
+    QString out;
+    for (const auto &[k, v] : tbl) {
+        const QString qk = QString::fromStdString(k);
+        if (v.isBool()) {
+            out += QStringLiteral("%1 = %2\n").arg(qk, v.asBool() ? QStringLiteral("true") : QStringLiteral("false"));
+        } else if (v.isInt()) {
+            out += QStringLiteral("%1 = %2\n").arg(qk).arg(static_cast<qlonglong>(v.asInt()));
+        } else if (v.isDouble()) {
+            out += QStringLiteral("%1 = %2\n").arg(qk).arg(v.asDouble());
+        } else if (v.isString()) {
+            QString s = QString::fromStdString(v.asString());
+            s.replace(QLatin1Char('\\'), QStringLiteral("\\\\"));
+            s.replace(QLatin1Char('"'), QStringLiteral("\\\""));
+            out += QStringLiteral("%1 = \"%2\"\n").arg(qk, s);
         }
     }
-    showToast(enable ? QStringLiteral("Background ambient audio enabled") : QStringLiteral("Background ambient audio stopped"), 2400);
-    QTimer::singleShot(900, this, &StudioController::refreshDesktopState);
+    lull::ConfigStore::atomicWriteFile(cfgPath.toStdString(), out.toStdString());
+
+    // Never run the headless ambient daemon while Studio itself is open
+    stopStageDaemon(QStringLiteral("lull-ambient.sock"), QStringLiteral("--ambient"));
+
+    showToast(enable ? QStringLiteral("Background ambient audio on — keeps playing after you close Lull")
+                     : QStringLiteral("Background ambient audio off"), 2800);
+    QTimer::singleShot(300, this, &StudioController::refreshDesktopState);
 }
 
 void StudioController::startScreensaver() {
@@ -2033,6 +2077,7 @@ void StudioController::startScreensaver() {
         }
     }
     if (launched) {
+        m_suppressAmbientOnExit = true;
         QTimer::singleShot(300, this, &StudioController::quitApp);
     } else {
         showToast(QStringLiteral("Could not start screensaver"), 3000);
@@ -2336,6 +2381,7 @@ void StudioController::installUpdate() {
                     emit statusPillsChanged();
                     showToast(QStringLiteral("Update installed · Restarting Lull…"), 2200);
                     const QString exe = QCoreApplication::applicationFilePath();
+                    m_suppressAmbientOnExit = true;
                     QProcess::startDetached(exe, {QStringLiteral("--no-tour")});
                     QTimer::singleShot(450, this, &StudioController::quitApp);
                 } else {

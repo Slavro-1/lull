@@ -487,6 +487,9 @@ int runAmbientDaemon(const Paths &paths, const QString &worldArg, lull::StudioSe
                     reply.insert(QStringLiteral("volume"), cfg.soundVolume);
                     reply.insert(QStringLiteral("active"), snap.active);
                 } else if (verb == QStringLiteral("quit")) {
+                    lull::AudioSettings off;
+                    off.enabled = false;
+                    audio.configure(off, "silent");
                     QTimer::singleShot(0, qApp, &QCoreApplication::quit);
                 } else if (verb == QStringLiteral("preset") && !arg.isEmpty()) {
                     cfg.soundPreset = arg.toStdString();
@@ -790,7 +793,7 @@ private:
         }
 
         lull::AudioSettings as;
-        as.enabled = m_cfg.soundEnabled;
+        as.enabled = (m_mode != Mode::Wallpaper) && m_cfg.soundEnabled;
         as.preset = m_cfg.soundPreset;
         as.autoFollow = (m_cfg.soundPreset.empty() || m_cfg.soundPreset == "auto");
         as.volume = static_cast<float>(m_cfg.soundVolume);
@@ -1202,7 +1205,9 @@ int main(int argc, char *argv[]) {
     if (wantSaver) mode = StageWindow::Mode::Saver;
     else if (wantWallpaper) mode = StageWindow::Mode::Wallpaper;
 
-    const bool enableAudio = !noAudio && (std::getenv("LULL_STAGE_NO_AUDIO") == nullptr) &&
+    // Live desktop wallpaper is always silent by default (Background ambient audio handles 24/7 sound)
+    const bool enableAudio = (mode != StageWindow::Mode::Wallpaper) && !noAudio &&
+                             (std::getenv("LULL_STAGE_NO_AUDIO") == nullptr) &&
                              (std::getenv("LULL_STUDIO_NO_AUDIO") == nullptr);
 
     std::mt19937 rotRng(static_cast<uint32_t>(

@@ -187,48 +187,56 @@ bool attachWallpaperWindow(QWindow *window) {
     if (QScreen *scr = window->screen() ? window->screen() : QGuiApplication::primaryScreen()) {
         window->setGeometry(scr->geometry());
     }
-    window->show();
 
 #if defined(__linux__)
     if (QGuiApplication::platformName() != QStringLiteral("xcb")) {
+        window->show();
         return false;
     }
 
+    // Create the native X11 window before mapping so EWMH properties take effect immediately
+    // (KWin/Mutter ignore raw _NET_WM_STATE property writes performed after MapWindow).
+    window->create();
+
     void *x11 = ::dlopen("libX11.so.6", RTLD_LAZY | RTLD_LOCAL);
-    if (!x11) return false;
+    if (!x11) {
+        window->show();
+        return false;
+    }
 
     using OpenDisplayFn = XDisplay *(*)(const char *);
     using CloseDisplayFn = int (*)(XDisplay *);
     using InternAtomFn = XAtom (*)(XDisplay *, const char *, int);
     using ChangePropFn = int (*)(XDisplay *, XWindow, XAtom, XAtom, int, int, const unsigned char *, int);
     using FlushFn = int (*)(XDisplay *);
-    using LowerWinFn = int (*)(XDisplay *, XWindow);
 
     auto xOpen = reinterpret_cast<OpenDisplayFn>(::dlsym(x11, "XOpenDisplay"));
     auto xClose = reinterpret_cast<CloseDisplayFn>(::dlsym(x11, "XCloseDisplay"));
     auto xIntern = reinterpret_cast<InternAtomFn>(::dlsym(x11, "XInternAtom"));
     auto xChangeProp = reinterpret_cast<ChangePropFn>(::dlsym(x11, "XChangeProperty"));
     auto xFlush = reinterpret_cast<FlushFn>(::dlsym(x11, "XFlush"));
-    auto xLower = reinterpret_cast<LowerWinFn>(::dlsym(x11, "XLowerWindow"));
 
     if (!xOpen || !xClose || !xIntern || !xChangeProp || !xFlush) {
         ::dlclose(x11);
+        window->show();
         return false;
     }
 
     XDisplay *dpy = xOpen(nullptr);
     if (!dpy) {
         ::dlclose(x11);
+        window->show();
         return false;
     }
 
     const XWindow xwin = static_cast<XWindow>(window->winId());
-    const XAtom xaAtom = 4; // XA_ATOM
-    const XAtom wmType = xIntern(dpy, "_NET_WM_WINDOW_TYPE", 0);
-    const XAtom wmTypeDesktop = xIntern(dpy, "_NET_WM_WINDOW_TYPE_DESKTOP", 0);
-    xChangeProp(dpy, xwin, wmType, xaAtom, 32, kPropModeReplace,
-                reinterpret_cast<const unsigned char *>(&wmTypeDesktop), 1);
+    const XAtom xaAtom = 4;     // XA_ATOM
+    const XAtom xaCardinal = 6; // XA_CARDINAL
 
+    // Keep the live wallpaper in the EWMH BELOW layer (strictly above Plasma/Nautilus/XFCE's
+    // opaque DESKTOP window, yet strictly below all normal windows, docks, and panels).
+    // Setting _NET_WM_WINDOW_TYPE_DESKTOP + XLowerWindow caused KDE Plasma's opaque desktop
+    // window to cover Lull completely.
     const XAtom wmState = xIntern(dpy, "_NET_WM_STATE", 0);
     const XAtom states[4] = {
         xIntern(dpy, "_NET_WM_STATE_BELOW", 0),
@@ -239,6 +247,13 @@ bool attachWallpaperWindow(QWindow *window) {
     xChangeProp(dpy, xwin, wmState, xaAtom, 32, kPropModeReplace,
                 reinterpret_cast<const unsigned char *>(states), 4);
 
+    // Pin to all virtual desktops (0xFFFFFFFF)
+    const XAtom wmDesktop = xIntern(dpy, "_NET_WM_DESKTOP", 0);
+    const unsigned long allDesktops = 0xFFFFFFFFUL;
+    xChangeProp(dpy, xwin, wmDesktop, xaCardinal, 32, kPropModeReplace,
+                reinterpret_cast<const unsigned char *>(&allDesktops), 1);
+
+    // Make the window 100% click-through so desktop clicks pass right through to the DE
     if (void *xext = ::dlopen("libXext.so.6", RTLD_LAZY | RTLD_LOCAL)) {
         using ShapeRectsFn = void (*)(XDisplay *, XWindow, int, int, int, XRect *, int, int, int);
         if (auto shapeFn = reinterpret_cast<ShapeRectsFn>(::dlsym(xext, "XShapeCombineRectangles"))) {
@@ -247,12 +262,14 @@ bool attachWallpaperWindow(QWindow *window) {
         ::dlclose(xext);
     }
 
-    if (xLower) xLower(dpy, xwin);
     xFlush(dpy);
     xClose(dpy);
     ::dlclose(x11);
+
+    window->show();
     return true;
 #else
+    window->show();
     return false;
 #endif
 }

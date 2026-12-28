@@ -342,6 +342,8 @@ private:
     QVariantMap m_settings;
     QVariantMap m_worldParams; /* worldId -> QVariantMap(paramName -> double) */
     QVariantMap m_desktop;
+    bool m_ambientOnClose = false;
+    bool m_suppressAmbientOnExit = false;
     QVariantMap m_updateState;
     QString m_appVersion = QStringLiteral("2.0.2");
     void updatePacing();
