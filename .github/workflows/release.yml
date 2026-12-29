@@ -8,7 +8,34 @@ permissions:
   contents: write
 
 jobs:
+  bake-plates:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Install Cairo & Pillow and pre-bake 2.5D diorama plates
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends python3-cairo python3-pil fonts-dejavu-core
+          mkdir -p baked_plates
+          for script in worlds/*/build_plates.py; do
+            wid="$(basename "$(dirname "$script")")"
+            echo "Baking 2.5D plates for ${wid}..."
+            python3 "$script" "baked_plates/${wid}" 1920 1080
+          done
+          ls -lh baked_plates/*/*.png
+
+      - name: Upload pre-baked 2.5D plates
+        uses: actions/upload-artifact@v4
+        with:
+          name: Lull-Baked-Plates
+          path: baked_plates/
+
   build-linux:
+    needs: [bake-plates]
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
@@ -44,11 +71,18 @@ jobs:
           modules: 'qtshadertools'
           cache: 'true'
 
+      - name: Download pre-baked 2.5D diorama plates
+        uses: actions/download-artifact@v4
+        with:
+          name: Lull-Baked-Plates
+          path: baked_plates
+
       - name: Build and verify
         run: |
           cmake -B build-v2 -G Ninja \
             -DCMAKE_PREFIX_PATH="${Qt6_DIR}" \
-            -DCMAKE_BUILD_TYPE=Release
+            -DCMAKE_BUILD_TYPE=Release \
+            -DLULL_REQUIRE_WAYLAND_LAYER_SHELL=ON
           cmake --build build-v2
           ./build-v2/test_lull_core_and_shaders .
           /usr/bin/python3 installer/install_files.py validate
@@ -58,6 +92,7 @@ jobs:
       - name: Build Linux tarball and Debian/Ubuntu .deb
         run: |
           export SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"
+          export LULL_BAKED_PLATES_DIR="$PWD/baked_plates"
           bash packaging/build-tarball.sh dist
           bash packaging/build-deb.sh dist
           # Smoke-test the built .deb completely isolated from the runner's Qt 6.8 SDK
@@ -65,7 +100,15 @@ jobs:
           dpkg-deb -x dist/lull_*_amd64.deb "$TMP_CHK"
           env -u LD_LIBRARY_PATH -u QT_PLUGIN_PATH -u QML_IMPORT_PATH -u QML2_IMPORT_PATH \
             QT_QPA_PLATFORM=offscreen "$TMP_CHK/usr/lib/lull/qt_studio/bin/lull-stage" --version
+          # Verify 512px icon and all 8 pre-baked 2.5D diorama plate sets are bundled
+          test -f "$TMP_CHK/usr/share/icons/hicolor/512x512/apps/lull.png"
+          for wid in aerostat greenhouse hifi iris observatory rainroom sleeper yukimi; do
+            ls "$TMP_CHK/usr/lib/lull/worlds/${wid}"/*.png >/dev/null
+          done
           rm -rf "$TMP_CHK"
+          # Verify .tar.xz also carries 512px icon and pre-baked sleeper plates
+          tar -tf dist/lull-*-linux-x86_64.tar.xz | grep -q "share/icons/hicolor/512x512/apps/lull.png"
+          tar -tf dist/lull-*-linux-x86_64.tar.xz | grep -q "lib/lull/worlds/sleeper/albedo.png"
           (cd dist && sha256sum lull-* lull_*.deb > SHA256SUMS-linux.txt)
 
       - name: Upload Linux release artifacts
@@ -75,6 +118,7 @@ jobs:
           path: dist/
 
   build-windows:
+    needs: [bake-plates]
     runs-on: windows-latest
     timeout-minutes: 25
     steps:
@@ -104,6 +148,12 @@ jobs:
           cmake --build build-win
           .\build-win\test_lull_core_and_shaders.exe .
 
+      - name: Download pre-baked 2.5D diorama plates
+        uses: actions/download-artifact@v4
+        with:
+          name: Lull-Baked-Plates
+          path: baked_plates
+
       - name: Package Windows portable .zip and Inno Setup .exe installer
         shell: pwsh
         run: |
@@ -115,6 +165,13 @@ jobs:
           Copy-Item "qt_studio\bin\lull-stage.exe"  "$Out\Lull.scr"
           Copy-Item "assets\icons\lull.ico"         "$Out\lull.ico"
           Copy-Item -Recurse "worlds" "$Out\worlds"
+          # Overlay pre-baked 2.5D PBR plates so Windows users need zero Python/Cairo/Pillow
+          Get-ChildItem "baked_plates" -Directory | ForEach-Object {
+            $dst = Join-Path "$Out\worlds" $_.Name
+            if (Test-Path $dst) {
+              Copy-Item (Join-Path $_.FullName "*.png") $dst -Force
+            }
+          }
           Copy-Item -Recurse "data" "$Out\data"
           Copy-Item -Recurse "lull_rhi\shaders" "$Out\lull_rhi\shaders"
           Copy-Item -Recurse "qt_studio\qml" "$Out\qt_studio\qml"
@@ -123,9 +180,33 @@ jobs:
           Copy-Item "VERSION" "$Out\VERSION"
           Copy-Item "LICENSE" "$Out\LICENSE"
           $QtRoot = if ($env:QT_ROOT_DIR) { $env:QT_ROOT_DIR } else { $env:Qt6_DIR }
-          & "$QtRoot\bin\windeployqt.exe" --release --no-translations --qmldir "$Out\qt_studio\qml" "$Out\qt_studio\bin\lull-studio.exe"
-          & "$QtRoot\bin\windeployqt.exe" --release --no-translations "$Out\qt_studio\bin\lull-stage.exe"
+          & "$QtRoot\bin\windeployqt.exe" --release --no-translations --no-compiler-runtime --qmldir "$Out\qt_studio\qml" "$Out\qt_studio\bin\lull-studio.exe"
+          & "$QtRoot\bin\windeployqt.exe" --release --no-translations --no-compiler-runtime "$Out\qt_studio\bin\lull-stage.exe"
+          # Bundle app-local MSVC CRT DLLs (vcruntime140.dll, msvcp140.dll, etc.) so clean Windows 11 systems launch without needing admin vc_redist
+          $CrtDir = Get-ChildItem -Path $env:VCToolsRedistDir -Recurse -Directory -Filter "Microsoft.VC*.CRT" -ErrorAction SilentlyContinue |
+                    Where-Object { $_.FullName -match '\\x64\\' -and $_.FullName -notmatch 'onecore' } |
+                    Select-Object -First 1
+          if (-not $CrtDir) { throw "Could not locate MSVC x64 CRT redist directory under $env:VCToolsRedistDir" }
+          Write-Host "Bundling app-local MSVC CRT DLLs from $($CrtDir.FullName)"
+          Copy-Item (Join-Path $CrtDir.FullName "*.dll") "$Out\qt_studio\bin\" -Force
           Copy-Item "$Out\qt_studio\bin\*.dll" "$Out\" -ErrorAction SilentlyContinue
+          # Ensure Lull.scr in root can locate Qt platform plugins under qt_studio/bin
+          "[Paths]`r`nPlugins = qt_studio/bin`r`n" | Set-Content -Encoding ascii "$Out\qt.conf"
+          # Verify critical runtime files before archiving
+          foreach ($req in @(
+            "$Out\qt_studio\bin\vcruntime140.dll",
+            "$Out\qt_studio\bin\msvcp140.dll",
+            "$Out\vcruntime140.dll",
+            "$Out\qt.conf",
+            "$Out\worlds\sleeper\albedo.png",
+            "$Out\worlds\greenhouse\albedo.png",
+            "$Out\worlds\rainroom\albedo.png"
+          )) {
+            if (-not (Test-Path $req)) { throw "Missing required Windows runtime asset: $req" }
+          }
+          if (Test-Path "$Out\qt_studio\bin\vc_redist.x64.exe") {
+            throw "Unexpected vc_redist.x64.exe found despite --no-compiler-runtime"
+          }
           Compress-Archive -Path "$Out\*" -DestinationPath "dist\Lull-$Ver-Windows-x64.zip" -Force
 
           # Build one-click Windows Setup .exe with Inno Setup
@@ -182,5 +263,7 @@ jobs:
           gh release create "${GITHUB_REF_NAME}" upload/* \
             --title "Lull ${GITHUB_REF_NAME}" \
             --notes "## What's New in Lull ${GITHUB_REF_NAME}
-          - **New world — Midnight Sleeper:** Look out the window of a warm mahogany night train gliding past snow-covered alpine peaks, a stone viaduct, a moonlit lake, and sleepy villages, with a glowing brass table lamp, steaming teacup, travel journal, and live railway clock.
-          - **Fixed auto-idle screensaver restart loop on Linux:** Background system speech services (like speech-dispatcher) no longer trick auto-idle into stopping and relaunching the screensaver when Lull's own ambient sound is playing."
+          - **Native Wayland Live Wallpaper (`zwlr_layer_shell_v1`):** Implemented a native Qt 6.8 `QWaylandShellIntegration` so live desktop wallpaper runs smoothly behind panels on KDE Plasma 6 and wlroots Wayland compositors without protocol crashes.
+          - **Windows 11 Clean-Install & 24H2–26H2 Fixes:** Bundled app-local MSVC CRT DLLs (fixes `0xC0000135` crash on fresh Windows 11 PCs), fixed Windows 11 24H2/25H2/26H2 `WorkerW` live wallpaper parenting + HiDPI scaling, fixed Windows Named Pipe IPC and `lull-stage.exe` discovery in Studio (restoring Live Wallpaper, Screensaver, Background Ambient Audio, and 4K PNG Export buttons), fixed `Lull.scr /c` & `/p`, and ensured clean upgrades/uninstalls stop running background daemons.
+          - **Pre-Baked 2.5D Diorama Plates Everywhere:** All 8 illustrated 2.5D diorama worlds (`Midnight Sleeper`, `Botanical Glasshouse`, `Rain Room`, `Hi-Fi`, `Observatory`, `Yukimi`, `Aerostat`, `Iris`) now ship with pre-baked 1080p PBR plates across both Windows and Linux packages — zero Python/Cairo/Pillow required at runtime and instant first launch.
+          - **Linux Packaging Polish:** Added `libopengl0` / `libglvnd-opengl` dependency, bundled 512×512 PNG app icons across `.deb`, `.tar.xz`, `.rpm`, and Windows, and eliminated Vulkan `apiVersion=0` validation warnings during headless export."

@@ -71,9 +71,30 @@ int main(int argc, char *argv[]) {
             qputenv("LULL_SOUNDFONT", sfPath.toUtf8());
         }
     }
-    const QString iconPath = repoRoot + QStringLiteral("/assets/icons/lull.svg");
-    if (QFileInfo::exists(iconPath)) {
-        app.setWindowIcon(QIcon(iconPath));
+    const QStringList iconCandidates = {
+        repoRoot + QStringLiteral("/lull.ico"),
+        repoRoot + QStringLiteral("/assets/icons/lull-512.png"),
+        QDir(repoRoot).filePath(QStringLiteral("../../share/icons/hicolor/512x512/apps/lull.png")),
+        QStringLiteral("/usr/share/icons/hicolor/512x512/apps/lull.png"),
+        repoRoot + QStringLiteral("/assets/icons/lull.svg"),
+        QDir(repoRoot).filePath(QStringLiteral("../../share/icons/hicolor/scalable/apps/lull.svg")),
+        QStringLiteral("/usr/share/icons/hicolor/scalable/apps/lull.svg"),
+    };
+    QIcon appIcon;
+    for (const QString &cand : iconCandidates) {
+        if (QFileInfo::exists(cand)) {
+            QIcon loaded(cand);
+            if (!loaded.isNull()) {
+                appIcon = loaded;
+                break;
+            }
+        }
+    }
+    if (appIcon.isNull()) {
+        appIcon = QIcon::fromTheme(QStringLiteral("lull"));
+    }
+    if (!appIcon.isNull()) {
+        app.setWindowIcon(appIcon);
     }
 
     QCommandLineParser parser;

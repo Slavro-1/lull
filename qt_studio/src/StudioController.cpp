@@ -91,9 +91,19 @@ QString safeRuntimeDir() {
 #endif
 }
 
+QString localSocketEndpoint(const QString &sockName) {
+#ifdef _WIN32
+    return sockName;
+#else
+    return QDir(safeRuntimeDir()).filePath(sockName);
+#endif
+}
+
 bool pingLocalSocket(const QString &sockName) {
-    const QString path = QDir(safeRuntimeDir()).filePath(sockName);
+    const QString path = localSocketEndpoint(sockName);
+#ifndef _WIN32
     if (!QFileInfo::exists(path)) return false;
+#endif
     QLocalSocket sock;
     sock.connectToServer(path);
     if (!sock.waitForConnected(150)) return false;
@@ -257,7 +267,7 @@ StudioController::~StudioController() {
     setCursorHidden(false);
     m_ipcServer.close();
     if (!m_ipcSocketPath.isEmpty()) {
-        QFile::remove(m_ipcSocketPath);
+        QLocalServer::removeServer(m_ipcSocketPath);
     }
 }
 
@@ -363,7 +373,7 @@ bool StudioController::startBridgeAndLoadSync() {
     m_ambientOnClose = m_desktop.value(QStringLiteral("ambient_active"), false).toBool();
     if (pingLocalSocket(QStringLiteral("lull-ambient.sock"))) {
         QLocalSocket sock;
-        sock.connectToServer(QDir(safeRuntimeDir()).filePath(QStringLiteral("lull-ambient.sock")));
+        sock.connectToServer(localSocketEndpoint(QStringLiteral("lull-ambient.sock")));
         if (sock.waitForConnected(250)) {
             sock.write("quit\n");
             sock.flush();
@@ -493,8 +503,8 @@ void StudioController::saveWindowGeometryAndShutdown() {
 }
 
 void StudioController::startIpcServer() {
-    m_ipcSocketPath = QDir(safeRuntimeDir()).filePath(QStringLiteral("lull-stage.sock"));
-    QFile::remove(m_ipcSocketPath);
+    m_ipcSocketPath = localSocketEndpoint(QStringLiteral("lull-stage.sock"));
+    QLocalServer::removeServer(m_ipcSocketPath);
     if (m_ipcServer.listen(m_ipcSocketPath)) {
 #ifndef _WIN32
         ::chmod(m_ipcSocketPath.toUtf8().constData(), 0600);
@@ -694,9 +704,14 @@ QJsonObject StudioController::handleIpcCommand(const QString &cmd) {
 }
 
 QString StudioController::nativeStageBinaryPath() const {
-    const QString beside = QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral("lull-stage"));
+#if defined(Q_OS_WIN)
+    const QString exeName = QStringLiteral("lull-stage.exe");
+#else
+    const QString exeName = QStringLiteral("lull-stage");
+#endif
+    const QString beside = QDir(QCoreApplication::applicationDirPath()).filePath(exeName);
     if (QFileInfo::exists(beside)) return beside;
-    const QString inRepo = QDir(m_repoRoot).filePath(QStringLiteral("qt_studio/bin/lull-stage"));
+    const QString inRepo = QDir(m_repoRoot).filePath(QStringLiteral("qt_studio/bin/") + exeName);
     if (QFileInfo::exists(inRepo)) return inRepo;
     return {};
 }
@@ -2017,7 +2032,7 @@ void StudioController::applySnooze(const QString &mode) {
 }
 
 static void stopStageDaemon(const QString &sockName, const QString &modeFlag) {
-    const QString sockPath = QDir(safeRuntimeDir()).filePath(sockName);
+    const QString sockPath = localSocketEndpoint(sockName);
     QLocalSocket sock;
     sock.connectToServer(sockPath);
     if (sock.waitForConnected(250)) {
@@ -2101,7 +2116,7 @@ void StudioController::startScreensaver() {
     // Close any already-running screensaver instance so we never stack duplicates
     {
         QLocalSocket sock;
-        sock.connectToServer(QDir(safeRuntimeDir()).filePath(QStringLiteral("lull-saver.sock")));
+        sock.connectToServer(localSocketEndpoint(QStringLiteral("lull-saver.sock")));
         if (sock.waitForConnected(150)) {
             sock.write("quit\n");
             sock.flush();

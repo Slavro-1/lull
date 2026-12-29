@@ -1,5 +1,5 @@
 Name:           lull
-Version:        2.0.4
+Version:        2.0.5
 Release:        1%{?dist}
 Summary:        Living Canvas — real-time ambient worlds, musical soundscapes, and live wallpapers
 License:        GPL-3.0-or-later AND CC-BY-NC-SA-4.0 AND HPND-sell-variant
@@ -79,12 +79,16 @@ python3 -I installer/install_files.py validate
 %{_prefix}/lib/lull/
 %{_datadir}/applications/lull.desktop
 %{_datadir}/icons/hicolor/scalable/apps/lull.svg
+%{_datadir}/icons/hicolor/512x512/apps/lull.png
 %{_datadir}/icons/hicolor/scalable/apps/lull-symbolic.svg
 %{_datadir}/icons/hicolor/scalable/status/lull-symbolic.svg
 %{_datadir}/metainfo/io.github.slavro_1.lull.metainfo.xml
 %{_datadir}/doc/lull/copyright
 
 %changelog
+* Tue Dec 29 2026 Slavro-1 <Slavro-1@users.noreply.github.com> - 2.0.5-1
+- Native Wayland zwlr_layer_shell_v1 wallpaper integration, pre-baked 2.5D diorama plates, 512px app icons, Vulkan export fix, and Windows 11 24H2-26H2 + CRT + IPC fixes
+
 * Tue Dec 29 2026 Slavro-1 <Slavro-1@users.noreply.github.com> - 2.0.4-1
 - Real moon phases across 4 sky worlds, full 24h cycle for Midnight Sleeper, fuller Open Swell clouds, X11 wallpaper fix, silent wallpaper default, and automatic fullscreen/screensaver pause
 

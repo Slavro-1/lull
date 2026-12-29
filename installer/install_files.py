@@ -450,6 +450,9 @@ def validate_sources():
         elif name.endswith('.sf2'):
             if not data.startswith(b'RIFF') or len(data) < 64:
                 raise ValueError(f'Invalid SoundFont2 bank at {name}')
+        elif name.endswith('.png'):
+            if not data.startswith(b'\x89PNG\r\n\x1a\n'):
+                raise ValueError(f'Invalid PNG image at {name}')
         else:
             data.decode('utf-8')
 

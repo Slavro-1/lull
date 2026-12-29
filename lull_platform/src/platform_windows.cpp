@@ -37,8 +37,10 @@ PlatformCaps probeCapabilities() {
 bool attachWallpaperWindow(QWindow *window) {
     if (!window) return false;
     window->setFlags(Qt::FramelessWindowHint | Qt::WindowDoesNotAcceptFocus);
+    QRect geom;
     if (QScreen *scr = window->screen() ? window->screen() : QGuiApplication::primaryScreen()) {
-        window->setGeometry(scr->geometry());
+        geom = scr->geometry();
+        window->setGeometry(geom);
     }
     window->show();
 
@@ -46,18 +48,36 @@ bool attachWallpaperWindow(QWindow *window) {
     HWND progman = FindWindowW(L"Progman", nullptr);
     if (!progman) return false;
     DWORD_PTR result = 0;
-    SendMessageTimeoutW(progman, 0x052C, 0, 0, SMTO_NORMAL, 1000, &result);
+    SendMessageTimeoutW(progman, 0x052C, 0xD, 0x1, SMTO_NORMAL, 1000, &result);
 
     HWND workerW = nullptr;
     EnumWindows(findWorkerWProc, reinterpret_cast<LPARAM>(&workerW));
-    if (!workerW) workerW = progman;
 
     HWND hwnd = reinterpret_cast<HWND>(window->winId());
     if (!hwnd) return false;
 
-    LONG_PTR exStyle = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
-    SetWindowLongPtrW(hwnd, GWL_EXSTYLE, exStyle | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW);
-    SetParent(hwnd, workerW);
+    const LONG_PTR style = GetWindowLongPtrW(hwnd, GWL_STYLE);
+    SetWindowLongPtrW(hwnd, GWL_STYLE, (style & ~WS_POPUP) | WS_CHILD);
+    const LONG_PTR exStyle = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+    SetWindowLongPtrW(hwnd, GWL_EXSTYLE,
+                      exStyle | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW);
+
+    const qreal dpr = window->devicePixelRatio() > 0.0 ? window->devicePixelRatio() : 1.0;
+    const int w = geom.width() > 0 ? static_cast<int>(geom.width() * dpr + 0.5) : GetSystemMetrics(SM_CXSCREEN);
+    const int h = geom.height() > 0 ? static_cast<int>(geom.height() * dpr + 0.5) : GetSystemMetrics(SM_CYSCREEN);
+
+    if (workerW) {
+        // Classic Win10 / Win11 <= 23H2: top-level WorkerW sibling behind SHELLDLL_DefView
+        SetParent(hwnd, workerW);
+        SetWindowPos(hwnd, HWND_TOP, 0, 0, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    } else {
+        // Windows 11 24H2 / 25H2 / 26H2 raised desktop: SHELLDLL_DefView and WorkerW are children of Progman.
+        // Place our window as a child of Progman immediately below SHELLDLL_DefView (icons) and above WorkerW.
+        HWND defView = FindWindowExW(progman, nullptr, L"SHELLDLL_DefView", nullptr);
+        SetParent(hwnd, progman);
+        SetWindowPos(hwnd, defView ? defView : HWND_BOTTOM, 0, 0, w, h,
+                     SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    }
     return true;
 #else
     return false;

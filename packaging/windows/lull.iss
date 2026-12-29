@@ -2,10 +2,10 @@
 ; Built automatically in GitHub Actions via: iscc /DAppVersion=2.0.0 /DStageDir=... packaging\windows\lull.iss
 
 #ifndef AppVersion
-  #define AppVersion "2.0.4"
+  #define AppVersion "2.0.5"
 #endif
 #ifndef StageDir
-  #define StageDir "..\..\dist\Lull-2.0.4-Windows-x64"
+  #define StageDir "..\..\dist\Lull-2.0.5-Windows-x64"
 #endif
 #ifndef OutDir
   #define OutDir "..\..\dist"
@@ -53,3 +53,23 @@ Name: "{autodesktop}\Lull Studio"; Filename: "{app}\qt_studio\bin\lull-studio.ex
 
 [Run]
 Filename: "{app}\qt_studio\bin\lull-studio.exe"; Description: "{cm:LaunchProgram,Lull Studio}"; Flags: nowait postinstall skipifsilent
+
+[Code]
+procedure StopRunningLull();
+var
+  ResultCode: Integer;
+begin
+  Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM lull-stage.exe /IM lull-studio.exe /IM Lull.scr', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+begin
+  StopRunningLull();
+  Result := '';
+end;
+
+function InitializeUninstall(): Boolean;
+begin
+  StopRunningLull();
+  Result := True;
+end;

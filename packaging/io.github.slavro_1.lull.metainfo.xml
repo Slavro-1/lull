@@ -47,6 +47,16 @@
     <binary>lull-tray</binary>
   </provides>
   <releases>
+    <release version="2.0.5" date="2026-12-29">
+      <description>
+        <p>Multi-OS VM-verified polish release: adds native Qt 6.8 Wayland layer-shell
+          live wallpaper on KDE Plasma 6 and wlroots, fixes clean Windows 11 startup
+          (app-local MSVC CRT DLLs), Windows 11 24H2–26H2 WorkerW wallpaper, Windows
+          Named Pipe IPC and Studio stage launcher, Lull.scr settings/preview flags,
+          pre-baked 2.5D diorama plates across all Linux and Windows packages, 512px app
+          icons across all installers, and Vulkan headless export validation.</p>
+      </description>
+    </release>
     <release version="2.0.4" date="2026-12-29">
       <description>
         <p>Adds real-location lunar phases across Midnight Sleeper, Open Swell, Botanical

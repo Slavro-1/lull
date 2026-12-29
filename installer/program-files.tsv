@@ -25,6 +25,7 @@ lull_app/version.py	lib/lull/lull_app/version.py
 data/lull_instruments.sf2	lib/lull/data/lull_instruments.sf2
 data/studio_metadata.json	lib/lull/data/studio_metadata.json
 assets/icons/lull.svg	share/icons/hicolor/scalable/apps/lull.svg
+assets/icons/lull-512.png	share/icons/hicolor/512x512/apps/lull.png
 assets/icons/lull-symbolic.svg	share/icons/hicolor/scalable/apps/lull-symbolic.svg
 qt_studio/bin/lull-studio	lib/lull/qt_studio/bin/lull-studio
 qt_studio/bin/lull-stage	lib/lull/qt_studio/bin/lull-stage

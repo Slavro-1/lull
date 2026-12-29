@@ -39,6 +39,7 @@
 #include <QSurfaceFormat>
 #include <QTime>
 #include <QTimer>
+#include <QVersionNumber>
 #include <QWindow>
 #include <rhi/qrhi.h>
 #if QT_CONFIG(vulkan) && !defined(Q_OS_WIN) && !defined(Q_OS_MACOS)
@@ -110,16 +111,17 @@ Paths resolvePaths(const QString &worldsArg) {
 }
 
 QString runtimeSocketPath(const QString &name) {
+#ifdef _WIN32
+    // QLocalServer on Windows creates \\.\pipe\<name>; full filesystem paths are invalid pipe names.
+    return name;
+#else
     if (qEnvironmentVariableIsSet("XDG_RUNTIME_DIR")) {
         return QDir(qEnvironmentVariable("XDG_RUNTIME_DIR")).filePath(name);
     }
-#ifndef _WIN32
     const QString fallback = QStringLiteral("/tmp/lull-%1").arg(static_cast<qulonglong>(::getuid()));
     QDir().mkpath(fallback);
     ::chmod(fallback.toUtf8().constData(), 0700);
     return QDir(fallback).filePath(name);
-#else
-    return QDir(QDir::tempPath()).filePath(name);
 #endif
 }
 
@@ -156,6 +158,7 @@ bool initRhi(RhiBundle &out, bool allowVulkan) {
 #if QT_CONFIG(vulkan) && !defined(Q_OS_WIN) && !defined(Q_OS_MACOS)
         if (!allowVulkan) return false;
         auto inst = std::make_unique<QVulkanInstance>();
+        inst->setApiVersion(QVersionNumber(1, 1));
         if (!inst->create()) return false;
         QRhiVulkanInitParams params;
         params.inst = inst.get();
@@ -463,7 +466,7 @@ int runAmbientDaemon(const Paths &paths, const QString &worldArg, lull::StudioSe
 
     QLocalServer server;
     const QString sockPath = runtimeSocketPath(QStringLiteral("lull-ambient.sock"));
-    QFile::remove(sockPath);
+    QLocalServer::removeServer(sockPath);
     if (server.listen(sockPath)) {
 #ifndef _WIN32
         ::chmod(sockPath.toUtf8().constData(), 0600);
@@ -521,13 +524,15 @@ int runAmbientDaemon(const Paths &paths, const QString &worldArg, lull::StudioSe
 
     const int rc = qApp->exec();
     server.close();
-    QFile::remove(sockPath);
+    QLocalServer::removeServer(sockPath);
     return rc;
 }
 
 static void notifyWallpaperSaverState(bool active) {
     const QString wpSock = runtimeSocketPath(QStringLiteral("lull-wallpaper.sock"));
+#ifndef _WIN32
     if (!QFileInfo::exists(wpSock)) return;
+#endif
     QLocalSocket sock;
     sock.connectToServer(wpSock);
     if (sock.waitForConnected(80)) {
@@ -540,7 +545,9 @@ static void notifyWallpaperSaverState(bool active) {
 
 static bool isSaverSocketActive() {
     const QString saverSock = runtimeSocketPath(QStringLiteral("lull-saver.sock"));
+#ifndef _WIN32
     if (!QFileInfo::exists(saverSock)) return false;
+#endif
     QLocalSocket sock;
     sock.connectToServer(saverSock);
     if (sock.waitForConnected(40)) {
@@ -621,7 +628,7 @@ public:
 
     ~StageWindow() override {
         m_ipcServer.close();
-        if (!m_ipcPath.isEmpty()) QFile::remove(m_ipcPath);
+        if (!m_ipcPath.isEmpty()) QLocalServer::removeServer(m_ipcPath);
         m_pipeline.releaseResources();
         m_scRpDesc.reset();
         m_swapChain.reset();
@@ -870,7 +877,7 @@ private:
                                : (m_mode == Mode::Wallpaper ? QStringLiteral("lull-wallpaper.sock")
                                                             : QStringLiteral("lull-stage.sock"));
         m_ipcPath = runtimeSocketPath(sockName);
-        QFile::remove(m_ipcPath);
+        QLocalServer::removeServer(m_ipcPath);
         if (m_ipcServer.listen(m_ipcPath)) {
 #ifndef _WIN32
             ::chmod(m_ipcPath.toUtf8().constData(), 0600);
@@ -1226,10 +1233,21 @@ int main(int argc, char *argv[]) {
         else if (a.toLower().startsWith(QStringLiteral("/c"))) {
             // Windows Screensaver Settings dialog (/c): open Lull Studio
             QGuiApplication tmpApp(argc, argv);
-            const QString studioBin = QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral("lull-studio.exe"));
-            if (QFileInfo::exists(studioBin)) {
-                QProcess::startDetached(studioBin, {});
+            const QDir appDir(QCoreApplication::applicationDirPath());
+            const QStringList candidates = {
+                appDir.filePath(QStringLiteral("lull-studio.exe")),
+                appDir.filePath(QStringLiteral("qt_studio/bin/lull-studio.exe")),
+            };
+            for (const QString &studioBin : candidates) {
+                if (QFileInfo::exists(studioBin)) {
+                    QProcess::startDetached(studioBin, {});
+                    break;
+                }
             }
+            return 0;
+        }
+        else if (a.toLower() == QStringLiteral("/p") || a.toLower().startsWith(QStringLiteral("/p:"))) {
+            // Windows Screen Saver Settings mini-preview (/p <hwnd>): exit cleanly instead of opening a stray window
             return 0;
         }
         else if (a == QStringLiteral("--wallpaper")) wantWallpaper = true;
@@ -1288,7 +1306,7 @@ int main(int argc, char *argv[]) {
 
     if (wantVersion) {
         QFile vf(QDir(paths.repoRoot).filePath(QStringLiteral("VERSION")));
-        QString ver = QStringLiteral("2.0.2");
+        QString ver = QStringLiteral("2.0.5");
         if (vf.open(QIODevice::ReadOnly)) ver = QString::fromUtf8(vf.readAll()).trimmed();
         std::printf("lull-stage (QRhi C++20) %s\n", ver.toUtf8().constData());
         return 0;

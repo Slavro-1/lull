@@ -17,6 +17,11 @@
 #include "wlr-layer-shell-unstable-v1-client-protocol.h"
 #undef namespace
 #include <qpa/qplatformnativeinterface.h>
+#if defined(LULL_HAS_QT_WAYLAND_PRIVATE)
+#include <QtWaylandClient/private/qwaylandshellintegration_p.h>
+#include <QtWaylandClient/private/qwaylandshellsurface_p.h>
+#include <QtWaylandClient/private/qwaylandwindow_p.h>
+#endif
 
 extern "C" {
 __attribute__((weak)) extern const struct wl_interface xdg_popup_interface = {
@@ -69,16 +74,122 @@ const wl_registry_listener kWlProbeListener = {
     wlProbeRemove,
 };
 
-void wlLayerConfigure(void *, zwlr_layer_surface_v1 *surface, uint32_t serial, uint32_t, uint32_t) {
-    zwlr_layer_surface_v1_ack_configure(surface, serial);
-}
+#if defined(LULL_HAS_QT_WAYLAND_PRIVATE)
+class LullLayerShellSurface : public QtWaylandClient::QWaylandShellSurface {
+public:
+    LullLayerShellSurface(QtWaylandClient::QWaylandWindow *ww,
+                          zwlr_layer_shell_v1 *layerShell,
+                          wl_compositor *compositor,
+                          wl_output *wlOut,
+                          uint32_t layer,
+                          const QSize &initialSize)
+        : QtWaylandClient::QWaylandShellSurface(ww),
+          m_layerShell(layerShell),
+          m_compositor(compositor),
+          m_pendingSize(initialSize) {
+        wl_surface *surf = wlSurface();
+        if (!surf || !m_layerShell) return;
+        m_layerSurf = zwlr_layer_shell_v1_get_layer_surface(
+            m_layerShell, surf, wlOut, layer, "lull-wallpaper");
+        if (!m_layerSurf) return;
 
-void wlLayerClosed(void *, zwlr_layer_surface_v1 *) {}
+        zwlr_layer_surface_v1_set_size(
+            m_layerSurf,
+            static_cast<uint32_t>(std::max(1, initialSize.width())),
+            static_cast<uint32_t>(std::max(1, initialSize.height())));
+        zwlr_layer_surface_v1_set_anchor(
+            m_layerSurf,
+            ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP | ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM |
+            ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT | ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT);
+        zwlr_layer_surface_v1_set_exclusive_zone(m_layerSurf, -1);
+        zwlr_layer_surface_v1_set_keyboard_interactivity(
+            m_layerSurf, ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_NONE);
+        zwlr_layer_surface_v1_add_listener(m_layerSurf, &kListener, this);
 
-const zwlr_layer_surface_v1_listener kWlLayerListener = {
-    wlLayerConfigure,
-    wlLayerClosed,
+        if (m_compositor) {
+            wl_region *emptyRegion = wl_compositor_create_region(m_compositor);
+            if (emptyRegion) {
+                wl_surface_set_input_region(surf, emptyRegion);
+                wl_region_destroy(emptyRegion);
+            }
+        }
+        wl_surface_commit(surf);
+    }
+
+    ~LullLayerShellSurface() override {
+        if (m_layerSurf) zwlr_layer_surface_v1_destroy(m_layerSurf);
+    }
+
+    bool isExposed() const override { return m_configured; }
+
+    void applyConfigure() override {
+        if (!m_pendingSize.isEmpty()) {
+            resizeFromApplyConfigure(m_pendingSize);
+        }
+    }
+
+private:
+    static void onConfigure(void *data, zwlr_layer_surface_v1 *surface,
+                            uint32_t serial, uint32_t width, uint32_t height) {
+        zwlr_layer_surface_v1_ack_configure(surface, serial);
+        auto *self = static_cast<LullLayerShellSurface *>(data);
+        if (!self) return;
+        if (width > 0 && height > 0) {
+            self->m_pendingSize = QSize(static_cast<int>(width), static_cast<int>(height));
+        }
+        self->m_configured = true;
+        self->applyConfigureWhenPossible();
+    }
+    static void onClosed(void *data, zwlr_layer_surface_v1 *) {
+        if (auto *self = static_cast<LullLayerShellSurface *>(data)) {
+            self->m_configured = false;
+        }
+    }
+
+    static constexpr zwlr_layer_surface_v1_listener kListener = {
+        &LullLayerShellSurface::onConfigure,
+        &LullLayerShellSurface::onClosed,
+    };
+
+    zwlr_layer_surface_v1 *m_layerSurf = nullptr;
+    zwlr_layer_shell_v1 *m_layerShell = nullptr;
+    wl_compositor *m_compositor = nullptr;
+    QSize m_pendingSize;
+    bool m_configured = false;
 };
+
+class LullLayerShellIntegration : public QtWaylandClient::QWaylandShellIntegration {
+public:
+    LullLayerShellIntegration(zwlr_layer_shell_v1 *layerShell,
+                              wl_compositor *compositor,
+                              wl_output *wlOut,
+                              uint32_t layer,
+                              const QSize &initialSize)
+        : m_layerShell(layerShell),
+          m_compositor(compositor),
+          m_wlOut(wlOut),
+          m_layer(layer),
+          m_initialSize(initialSize) {}
+
+    ~LullLayerShellIntegration() override {
+        if (m_layerShell) zwlr_layer_shell_v1_destroy(m_layerShell);
+        if (m_compositor) wl_compositor_destroy(m_compositor);
+    }
+
+    bool initialize(QtWaylandClient::QWaylandDisplay *) override { return m_layerShell != nullptr; }
+
+    QtWaylandClient::QWaylandShellSurface *createShellSurface(QtWaylandClient::QWaylandWindow *ww) override {
+        return new LullLayerShellSurface(ww, m_layerShell, m_compositor, m_wlOut, m_layer, m_initialSize);
+    }
+
+private:
+    zwlr_layer_shell_v1 *m_layerShell = nullptr;
+    wl_compositor *m_compositor = nullptr;
+    wl_output *m_wlOut = nullptr;
+    uint32_t m_layer = ZWLR_LAYER_SHELL_V1_LAYER_BACKGROUND;
+    QSize m_initialSize;
+};
+#endif
 
 bool probeWaylandLayerShell() {
     wl_display *dpy = wl_display_connect(nullptr);
@@ -102,13 +213,11 @@ bool attachWaylandLayerShell(QWindow *window) {
     if (!dpy) return false;
 
     window->setFlags(Qt::FramelessWindowHint | Qt::WindowDoesNotAcceptFocus);
-    if (QScreen *scr = window->screen() ? window->screen() : QGuiApplication::primaryScreen()) {
+    QScreen *scr = window->screen() ? window->screen() : QGuiApplication::primaryScreen();
+    if (scr) {
         window->setGeometry(scr->geometry());
     }
     window->create();
-
-    auto *surf = static_cast<wl_surface *>(pni->nativeResourceForWindow("surface", window));
-    if (!surf) return false;
 
     WlProbeState st{};
     wl_registry *reg = wl_display_get_registry(dpy);
@@ -121,34 +230,26 @@ bool attachWaylandLayerShell(QWindow *window) {
         return false;
     }
 
-    zwlr_layer_surface_v1 *layerSurf = zwlr_layer_shell_v1_get_layer_surface(
-        st.layerShell, surf, nullptr, ZWLR_LAYER_SHELL_V1_LAYER_BACKGROUND, "lull-wallpaper");
-    if (!layerSurf) {
-        zwlr_layer_shell_v1_destroy(st.layerShell);
-        if (st.compositor) wl_compositor_destroy(st.compositor);
-        return false;
+    auto *wlOut = scr ? static_cast<wl_output *>(pni->nativeResourceForScreen("output", scr)) : nullptr;
+    const char *desk = std::getenv("XDG_CURRENT_DESKTOP");
+    const bool isKde = desk && (std::strstr(desk, "KDE") != nullptr || std::strstr(desk, "kde") != nullptr);
+    const uint32_t layer = isKde ? ZWLR_LAYER_SHELL_V1_LAYER_BOTTOM : ZWLR_LAYER_SHELL_V1_LAYER_BACKGROUND;
+    const QSize sz = scr ? scr->geometry().size() : QSize(1920, 1080);
+
+#if defined(LULL_HAS_QT_WAYLAND_PRIVATE)
+    if (auto *ww = dynamic_cast<QtWaylandClient::QWaylandWindow *>(window->handle())) {
+        auto *integ = new LullLayerShellIntegration(st.layerShell, st.compositor, wlOut, layer, sz);
+        QObject::connect(window, &QObject::destroyed, [integ]() { delete integ; });
+        ww->setShellIntegration(integ);
+        window->show();
+        wl_display_roundtrip(dpy);
+        return true;
     }
+#endif
 
-    zwlr_layer_surface_v1_set_anchor(
-        layerSurf,
-        ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP | ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM |
-        ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT | ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT);
-    zwlr_layer_surface_v1_set_exclusive_zone(layerSurf, -1);
-    zwlr_layer_surface_v1_set_keyboard_interactivity(layerSurf, ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_NONE);
-    zwlr_layer_surface_v1_add_listener(layerSurf, &kWlLayerListener, nullptr);
-
-    if (st.compositor) {
-        wl_region *emptyRegion = wl_compositor_create_region(st.compositor);
-        if (emptyRegion) {
-            wl_surface_set_input_region(surf, emptyRegion);
-            wl_region_destroy(emptyRegion);
-        }
-    }
-
-    wl_surface_commit(surf);
-    wl_display_roundtrip(dpy);
-    window->show();
-    return true;
+    if (st.layerShell) zwlr_layer_shell_v1_destroy(st.layerShell);
+    if (st.compositor) wl_compositor_destroy(st.compositor);
+    return false;
 }
 #endif
 

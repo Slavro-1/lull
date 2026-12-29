@@ -26,6 +26,14 @@ PKG_ROOT="$STAGE/pkg"
 mkdir -p "$PKG_ROOT/DEBIAN"
 
 /usr/bin/python3 -I "$ROOT/packaging/stage_install.py" --destdir "$PKG_ROOT" --prefix /usr
+if [[ -n "${LULL_BAKED_PLATES_DIR:-}" && -d "${LULL_BAKED_PLATES_DIR}" ]]; then
+  for plate_dir in "${LULL_BAKED_PLATES_DIR}"/*; do
+    wid="$(basename "$plate_dir")"
+    if [[ -d "$plate_dir" && -d "$PKG_ROOT/usr/lib/lull/worlds/$wid" ]]; then
+      cp -f "$plate_dir"/*.png "$PKG_ROOT/usr/lib/lull/worlds/$wid/" 2>/dev/null || true
+    fi
+  done
+fi
 /usr/bin/python3 -I "$ROOT/packaging/bundle_qt_linux.py" --stage-root "$PKG_ROOT/usr/lib/lull/qt_studio"
 
 # Compute installed size in KiB

@@ -23,6 +23,14 @@ BUNDLE_DIR="$STAGE/$BUNDLE_NAME"
 mkdir -p "$BUNDLE_DIR"
 
 /usr/bin/python3 -I "$ROOT/packaging/stage_install.py" --destdir "$BUNDLE_DIR" --prefix "" --no-doc
+if [[ -n "${LULL_BAKED_PLATES_DIR:-}" && -d "${LULL_BAKED_PLATES_DIR}" ]]; then
+  for plate_dir in "${LULL_BAKED_PLATES_DIR}"/*; do
+    wid="$(basename "$plate_dir")"
+    if [[ -d "$plate_dir" && -d "$BUNDLE_DIR/lib/lull/worlds/$wid" ]]; then
+      cp -f "$plate_dir"/*.png "$BUNDLE_DIR/lib/lull/worlds/$wid/" 2>/dev/null || true
+    fi
+  done
+fi
 /usr/bin/python3 -I "$ROOT/packaging/bundle_qt_linux.py" --stage-root "$BUNDLE_DIR/lib/lull/qt_studio"
 cp -R "$ROOT/LICENSE" "$ROOT/LICENSES" "$BUNDLE_DIR/"
 
@@ -96,6 +104,7 @@ for line in desktop_src.splitlines():
         desktop_lines.append(line)
 plan.append((xdg_data / 'applications' / 'lull.desktop', None, ('\n'.join(desktop_lines) + '\n').encode('utf-8'), 0o644))
 for rel in (
+    'icons/hicolor/512x512/apps/lull.png',
     'icons/hicolor/scalable/apps/lull.svg',
     'icons/hicolor/scalable/apps/lull-symbolic.svg',
     'icons/hicolor/scalable/status/lull-symbolic.svg',
