@@ -27,6 +27,7 @@ BuildRequires:  qt6-qtshadertools-devel
 BuildRequires:  python3 >= 3.11
 
 Requires:       vulkan-loader
+Requires:       libglvnd-opengl
 Requires:       mesa-libGL
 Requires:       mesa-libEGL
 Requires:       mesa-dri-drivers
