@@ -1,5 +1,5 @@
 Name:           lull
-Version:        2.0.3
+Version:        2.0.4
 Release:        1%{?dist}
 Summary:        Living Canvas — real-time ambient worlds, musical soundscapes, and live wallpapers
 License:        GPL-3.0-or-later AND CC-BY-NC-SA-4.0 AND HPND-sell-variant
@@ -84,6 +84,9 @@ python3 -I installer/install_files.py validate
 %{_datadir}/doc/lull/copyright
 
 %changelog
+* Tue Dec 29 2026 Slavro-1 <Slavro-1@users.noreply.github.com> - 2.0.4-1
+- Real moon phases across 4 sky worlds, full 24h cycle for Midnight Sleeper, fuller Open Swell clouds, X11 wallpaper fix, silent wallpaper default, and automatic fullscreen/screensaver pause
+
 * Sun Dec 27 2026 Slavro-1 <Slavro-1@users.noreply.github.com> - 2.0.3-1
 - Add Midnight Sleeper alpine night train world and fix auto-idle audio blocker loop
 

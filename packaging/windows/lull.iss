@@ -2,10 +2,10 @@
 ; Built automatically in GitHub Actions via: iscc /DAppVersion=2.0.0 /DStageDir=... packaging\windows\lull.iss
 
 #ifndef AppVersion
-  #define AppVersion "2.0.3"
+  #define AppVersion "2.0.4"
 #endif
 #ifndef StageDir
-  #define StageDir "..\..\dist\Lull-2.0.3-Windows-x64"
+  #define StageDir "..\..\dist\Lull-2.0.4-Windows-x64"
 #endif
 #ifndef OutDir
   #define OutDir "..\..\dist"

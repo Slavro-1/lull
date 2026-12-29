@@ -47,6 +47,15 @@
     <binary>lull-tray</binary>
   </provides>
   <releases>
+    <release version="2.0.4" date="2026-12-29">
+      <description>
+        <p>Adds real-location lunar phases across Midnight Sleeper, Open Swell, Botanical
+          Glasshouse, and Above the Cloud Deck, a full 24-hour day-night cycle for Midnight
+          Sleeper, fuller moving clouds in Open Swell, larger crisper app icons, X11 live
+          wallpaper visibility and silent-by-default playback, cleaner background audio
+          handoff, and automatic pause when covered by fullscreen apps or the screensaver.</p>
+      </description>
+    </release>
     <release version="2.0.3" date="2026-12-27">
       <description>
         <p>Adds the new Midnight Sleeper world (a cozy alpine night train carriage) and
