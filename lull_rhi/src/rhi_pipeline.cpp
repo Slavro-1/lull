@@ -695,7 +695,8 @@ QRhiShaderResourceBindings *RhiPipeline::getOrCreatePassSrb(WorldGpuState &gpu, 
     const bool isCompute = (pr.spec.kind != PassKind::FragPingPong);
     const auto stages = isCompute ? QRhiShaderResourceBinding::ComputeStage
                                   : QRhiShaderResourceBinding::FragmentStage;
-    const int excludeSlot = (pr.spec.kind == PassKind::ComputeAgents) ? slot : -1;
+    const int excludeSlot = (pr.spec.kind == PassKind::ComputeAgents ||
+                             (pr.spec.kind == PassKind::ComputeImage && pr.meta.usesImage0)) ? slot : -1;
     QRhiBuffer *passUbo = m_globalsUbos[(passIdx + 1) % kMaxGlobalsUbos].get();
 
     QVector<QRhiShaderResourceBinding> list;
@@ -781,7 +782,11 @@ void RhiPipeline::buildWorldPipelines(WorldGpuState &gpu) {
         gpu.mainPipe->setCullMode(QRhiGraphicsPipeline::None);
         gpu.mainPipe->setShaderResourceBindings(mainLayout);
         gpu.mainPipe->setRenderPassDescriptor(m_hdrRpDesc.get());
-        gpu.mainPipe->create();
+        if (!gpu.mainPipe->create()) {
+            m_lastError = QStringLiteral("Failed to create main graphics pipeline for world %1")
+                              .arg(QString::fromStdString(gpu.worldId));
+            gpu.mainPipe.reset();
+        }
     }
 
     if (m_hasCompute && gpu.initComputeShader.isValid() && gpu.agentSsbo && !gpu.initComputePipe) {
@@ -807,7 +812,11 @@ void RhiPipeline::buildWorldPipelines(WorldGpuState &gpu) {
         gpu.initComputePipe.reset(m_rhi->newComputePipeline());
         gpu.initComputePipe->setShaderStage({QRhiShaderStage::Compute, gpu.initComputeShader});
         gpu.initComputePipe->setShaderResourceBindings(gpu.initComputeSrb.get());
-        gpu.initComputePipe->create();
+        if (!gpu.initComputePipe->create()) {
+            m_lastError = QStringLiteral("Failed to create init compute pipeline for world %1")
+                              .arg(QString::fromStdString(gpu.worldId));
+            gpu.initComputePipe.reset();
+        }
     }
 
     for (size_t i = 0; i < gpu.passes.size(); ++i) {
@@ -826,13 +835,23 @@ void RhiPipeline::buildWorldPipelines(WorldGpuState &gpu) {
                 pr.gfxPipe->setCullMode(QRhiGraphicsPipeline::None);
                 pr.gfxPipe->setShaderResourceBindings(layoutSrb);
                 pr.gfxPipe->setRenderPassDescriptor(m_sim[slot].rpDesc[0].get());
-                pr.gfxPipe->create();
+                if (!pr.gfxPipe->create()) {
+                    m_lastError = QStringLiteral("Failed to create pass pipeline %1 for world %2")
+                                      .arg(QString::fromStdString(pr.spec.shader),
+                                           QString::fromStdString(gpu.worldId));
+                    pr.gfxPipe.reset();
+                }
             }
         } else if (m_hasCompute && pr.shader.isValid() && !pr.compPipe) {
             pr.compPipe.reset(m_rhi->newComputePipeline());
             pr.compPipe->setShaderStage({QRhiShaderStage::Compute, pr.shader});
             pr.compPipe->setShaderResourceBindings(layoutSrb);
-            pr.compPipe->create();
+            if (!pr.compPipe->create()) {
+                m_lastError = QStringLiteral("Failed to create compute pipeline %1 for world %2")
+                                  .arg(QString::fromStdString(pr.spec.shader),
+                                       QString::fromStdString(gpu.worldId));
+                pr.compPipe.reset();
+            }
         }
     }
 }
@@ -1313,10 +1332,12 @@ void RhiPipeline::renderFrame(QRhiCommandBuffer *cb,
     QRhiShaderResourceBindings *mainSrb = getOrCreateMainSrb(*m_worldGpu, currentSimReadMask());
 
     cb->beginPass(m_hdrRt.get(), Qt::black, {1.0f, 0}, nullptr);
-    cb->setGraphicsPipeline(m_worldGpu->mainPipe.get());
-    cb->setViewport({0, 0, float(m_sceneSize.width()), float(m_sceneSize.height())});
-    cb->setShaderResources(mainSrb);
-    cb->draw(3);
+    if (m_worldGpu->mainPipe) {
+        cb->setGraphicsPipeline(m_worldGpu->mainPipe.get());
+        cb->setViewport({0, 0, float(m_sceneSize.width()), float(m_sceneSize.height())});
+        cb->setShaderResources(mainSrb);
+        cb->draw(3);
+    }
     cb->endPass();
 
     // 3. 6-Level Dual-Kawase HDR Bloom Pyramid

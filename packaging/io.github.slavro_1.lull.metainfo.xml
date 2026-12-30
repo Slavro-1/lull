@@ -47,6 +47,17 @@
     <binary>lull-tray</binary>
   </provides>
   <releases>
+    <release version="2.0.6" date="2026-12-30">
+      <description>
+        <p>Fixes Ferrofluid Study corruption on OpenGL (replaced GLSL 420 packHalf2x16
+          with pure GLSL 330 math and added shared memory barriers in horizon.comp),
+          moves compute SSBO/image bindings below OpenGL's 8-unit minimum so Ferrofluid,
+          Chladni, and Mycelium compile cleanly on every OpenGL GPU, fixes Mycelium's
+          QRhi texture hazard, adds permanent CI OpenGL shader guardrails, and fixes
+          the Linux auto-updater so in-app upgrades reliably install and relaunch the
+          new version.</p>
+      </description>
+    </release>
     <release version="2.0.5" date="2026-12-29">
       <description>
         <p>Multi-OS VM-verified polish release: adds native Qt 6.8 Wayland layer-shell

@@ -741,15 +741,43 @@ exec {shlex.quote(relaunch_bin)} --studio >/dev/null 2>&1 &
         subdirs = [p for p in stage_dir.iterdir() if p.is_dir()]
         extracted = subdirs[0] if len(subdirs) == 1 else stage_dir
         target_root = Path(root) if root is not None else ROOT
+        installer_sh = extracted / 'install-user.sh'
+        use_user_installer = (method == 'tarball_user' and installer_sh.is_file())
+
+        if not relaunch_studio:
+            # Synchronous atomic install (Linux os.replace cleanly swaps running binaries without ETXTBSY)
+            if use_user_installer:
+                res = subprocess.run(
+                    ['/bin/bash', str(installer_sh), '--upgrade'],
+                    capture_output=True, text=True, timeout=180.0, check=False,
+                )
+            else:
+                res = subprocess.run(
+                    ['cp', '-a', f'{extracted}/.', f'{target_root}/'],
+                    capture_output=True, text=True, timeout=180.0, check=False,
+                )
+            shutil.rmtree(stage_dir, ignore_errors=True)
+            if res.returncode != 0:
+                err = (res.stderr or res.stdout or f'Tarball installer exited with code {res.returncode}').strip()
+                first_err = err.splitlines()[0] if err else 'Tarball install failed'
+                return emit(state='error', busy=False, progress=0.0, error=first_err, message=first_err)
+            with suppress(OSError):
+                asset_path.unlink(missing_ok=True)
+                sums_path.unlink(missing_ok=True)
+                (cache_root / 'update_check.json').unlink(missing_ok=True)
+            return emit(state='done', available=False, busy=False, progress=1.0,
+                        message=f'Installed Lull v{state["latest_version"]}!')
+
         wait_pid = int(studio_pid or 0)
-        if method == 'tarball_user' and (extracted / 'install-user.sh').is_file():
-            swap_cmd = f'{shlex.quote(str(extracted / "install-user.sh"))}'
+        if use_user_installer:
+            swap_cmd = f'{shlex.quote(str(installer_sh))} --upgrade'
         else:
             swap_cmd = f'cp -a {shlex.quote(str(extracted))}/. {shlex.quote(str(target_root))}/'
 
-        relaunch_line = f'exec {shlex.quote(relaunch_bin)} --studio >/dev/null 2>&1 &' if relaunch_studio else ''
+        log_path = updates_dir / 'last_update.log'
         helper = f"""#!/usr/bin/env bash
 set -e
+exec >{shlex.quote(str(log_path))} 2>&1
 PID={wait_pid}
 if [ "$PID" -gt 0 ]; then
   for _ in $(seq 1 40); do
@@ -759,12 +787,12 @@ if [ "$PID" -gt 0 ]; then
 fi
 {swap_cmd}
 rm -rf {shlex.quote(str(stage_dir))} {shlex.quote(str(asset_path))} {shlex.quote(str(sums_path))} {shlex.quote(str(cache_root / "update_check.json"))}
-{relaunch_line}
+exec {shlex.quote(relaunch_bin)} --studio >/dev/null 2>&1 &
 """
         _spawn_detached_helper(helper, updates_dir)
-        return emit(state='relaunching' if relaunch_studio else 'done',
+        return emit(state='relaunching',
                     available=False, busy=False, progress=1.0,
-                    relaunching=bool(relaunch_studio),
+                    relaunching=True,
                     message=f'Installing Lull v{state["latest_version"]}…')
 
     return emit(state='error', busy=False, progress=0.0,
@@ -799,4 +827,6 @@ def cli(argv: list[str] | None = None) -> int:
         print(f'Status:          {result.get("message") or result["state"]}')
         if result.get('available') and not args.apply:
             print('Run `lull update --apply` (or click Download & Install in Settings → Tools) to update.')
+    if args.apply:
+        return 0 if result.get('state') in ('done', 'relaunching', 'up_to_date') else 1
     return 0 if result.get('state') != 'error' else 1

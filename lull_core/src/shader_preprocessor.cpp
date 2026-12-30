@@ -45,10 +45,11 @@ PreprocessedShader ShaderPreprocessor::assembleVulkanGlsl450(const std::string &
     std::string body = stripLeadingVersion(worldBody);
 
     if (stage == ShaderStageKind::Compute) {
-        // Remap OpenGL separate-namespace compute bindings into Vulkan unified set=0 bindings:
-        //   std430, binding = 0  -> std430, binding = 12
-        //   rgba16f, binding = 0 -> rgba16f, binding = 13
-        //   rgba16f, binding = 1 -> rgba16f, binding = 14
+        // Remap OpenGL separate-namespace compute bindings into Vulkan unified set=0 bindings
+        // while staying strictly < 8 for OpenGL 4.3+ minimum image/SSBO unit limits:
+        //   std430, binding = 0  -> std430, binding = 5
+        //   rgba16f, binding = 0 -> rgba16f, binding = 6
+        //   rgba16f, binding = 1 -> rgba16f, binding = 7
         static const std::regex kSsboRe(
             R"(layout\s*\(\s*std430\s*,\s*binding\s*=\s*0\s*\))");
         static const std::regex kImg0Re(
@@ -58,15 +59,15 @@ PreprocessedShader ShaderPreprocessor::assembleVulkanGlsl450(const std::string &
 
         if (std::regex_search(body, kSsboRe)) {
             out.usesAgentsSsbo = true;
-            body = std::regex_replace(body, kSsboRe, "layout(std430, binding = 12)");
+            body = std::regex_replace(body, kSsboRe, "layout(std430, binding = 5)");
         }
         if (std::regex_search(body, kImg0Re)) {
             out.usesImage0 = true;
-            body = std::regex_replace(body, kImg0Re, "layout(rgba16f, binding = 13)");
+            body = std::regex_replace(body, kImg0Re, "layout(rgba16f, binding = 6)");
         }
         if (std::regex_search(body, kImg1Re)) {
             out.usesImage1 = true;
-            body = std::regex_replace(body, kImg1Re, "layout(rgba16f, binding = 14)");
+            body = std::regex_replace(body, kImg1Re, "layout(rgba16f, binding = 7)");
         }
     }
 

@@ -58,13 +58,14 @@ layout(binding = 1) uniform sampler2D u_Pass0;        /* Ping-pong / sim pass 0 
 layout(binding = 2) uniform sampler2D u_Pass1;        /* Ping-pong / sim pass 1 */
 layout(binding = 3) uniform sampler2D u_Pass2;        /* Ping-pong / sim pass 2 */
 layout(binding = 4) uniform sampler2D u_Pass3;        /* Ping-pong / sim pass 3 */
-layout(binding = 5) uniform sampler2D u_AudioFFT;     /* 64x1 R32F log spectrum */
-layout(binding = 6) uniform sampler2D u_BlueNoise;    /* 64x64 tileable blue noise */
-layout(binding = 7) uniform sampler2D u_PlateAlbedo;  /* 2.5D PBR Albedo plate */
-layout(binding = 8) uniform sampler2D u_PlateNormal;  /* 2.5D PBR Normal plate */
-layout(binding = 9) uniform sampler2D u_PlateDepth;   /* 2.5D PBR Depth/Roughness plate */
-layout(binding = 10) uniform sampler2D u_PlateEmissive;/* 2.5D PBR Emissive/Mask plate */
-layout(binding = 11) uniform sampler2D u_AlbumArt;    /* Live MPRIS cover art */
+/* bindings 5, 6, 7 reserved for compute SSBO and rgba16f image2D slots (OpenGL < 8 limit) */
+layout(binding = 8) uniform sampler2D u_AudioFFT;     /* 64x1 R32F log spectrum */
+layout(binding = 9) uniform sampler2D u_BlueNoise;    /* 64x64 tileable blue noise */
+layout(binding = 10) uniform sampler2D u_PlateAlbedo; /* 2.5D PBR Albedo plate */
+layout(binding = 11) uniform sampler2D u_PlateNormal; /* 2.5D PBR Normal plate */
+layout(binding = 12) uniform sampler2D u_PlateDepth;  /* 2.5D PBR Depth/Roughness plate */
+layout(binding = 13) uniform sampler2D u_PlateEmissive;/* 2.5D PBR Emissive/Mask plate */
+layout(binding = 14) uniform sampler2D u_AlbumArt;    /* Live MPRIS cover art */
 
 float fun_fft(float norm_freq) {
     return texture(u_AudioFFT, vec2(clamp(norm_freq, 0.0, 1.0), 0.5)).r * u_AudioGain;

@@ -24,9 +24,9 @@ class TestWave3Release(unittest.TestCase):
     def test_canonical_version_file_and_module(self):
         ver_file = ROOT / 'VERSION'
         self.assertTrue(ver_file.is_file())
-        self.assertEqual(ver_file.read_text(encoding='utf-8').strip(), '2.0.5')
-        self.assertEqual(version.VERSION, '2.0.5')
-        self.assertEqual(version._FALLBACK_VERSION, '2.0.5')
+        self.assertEqual(ver_file.read_text(encoding='utf-8').strip(), '2.0.6')
+        self.assertEqual(version.VERSION, '2.0.6')
+        self.assertEqual(version._FALLBACK_VERSION, '2.0.6')
 
     def test_linux_package_identity(self):
         packaging = ROOT / 'packaging'

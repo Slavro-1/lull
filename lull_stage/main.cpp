@@ -1306,7 +1306,7 @@ int main(int argc, char *argv[]) {
 
     if (wantVersion) {
         QFile vf(QDir(paths.repoRoot).filePath(QStringLiteral("VERSION")));
-        QString ver = QStringLiteral("2.0.5");
+        QString ver = QStringLiteral("2.0.6");
         if (vf.open(QIODevice::ReadOnly)) ver = QString::fromUtf8(vf.readAll()).trimmed();
         std::printf("lull-stage (QRhi C++20) %s\n", ver.toUtf8().constData());
         return 0;

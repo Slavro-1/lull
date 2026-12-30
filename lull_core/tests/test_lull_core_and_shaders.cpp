@@ -186,13 +186,55 @@ int main(int argc, char **argv) {
     int bakedCount = 0;
     int failCount = 0;
 
+    auto validateOpenGlCompatibility = [&](const char *label, const QShader &sh, QShader::Stage stage) -> bool {
+        const QShaderDescription desc = sh.description();
+        for (const auto &img : desc.storageImages()) {
+            if (img.binding >= 8) {
+                std::fprintf(stderr, "FAIL OpenGL compat %s: storageImage '%s' binding=%d exceeds GL_MAX_IMAGE_UNITS minimum (8)\n",
+                             label, img.name.constData(), img.binding);
+                return false;
+            }
+        }
+        for (const auto &ssbo : desc.storageBlocks()) {
+            if (ssbo.binding >= 8) {
+                std::fprintf(stderr, "FAIL OpenGL compat %s: storageBlock '%s' binding=%d exceeds GL_MAX_SHADER_STORAGE_BUFFER_BINDINGS minimum (8)\n",
+                             label, ssbo.blockName.constData(), ssbo.binding);
+                return false;
+            }
+        }
+        for (const auto &samp : desc.combinedImageSamplers()) {
+            if (samp.binding >= 16) {
+                std::fprintf(stderr, "FAIL OpenGL compat %s: sampler '%s' binding=%d exceeds GL_MAX_TEXTURE_IMAGE_UNITS minimum (16)\n",
+                             label, samp.name.constData(), samp.binding);
+                return false;
+            }
+        }
+        if (stage == QShader::FragmentStage) {
+            const QByteArray glsl330 = sh.shader(QShaderKey(QShader::GlslShader, QShaderVersion(330))).shader();
+            if (glsl330.isEmpty()) {
+                std::fprintf(stderr, "FAIL OpenGL compat %s: missing GLSL 330 fragment variant\n", label);
+                return false;
+            }
+            for (const char *forbidden : {"packHalf2x16", "unpackHalf2x16", "packUnorm4x8", "unpackUnorm4x8",
+                                          "packSnorm4x8", "unpackSnorm4x8", "bitfieldExtract", "bitfieldInsert",
+                                          "imageLoad", "imageStore", "atomicAdd"}) {
+                if (glsl330.contains(forbidden)) {
+                    std::fprintf(stderr, "FAIL OpenGL compat %s: GLSL 330 fragment shader uses GLSL 400+/420+ builtin '%s'\n",
+                                 label, forbidden);
+                    return false;
+                }
+            }
+        }
+        return true;
+    };
+
     for (const auto &s : standalone) {
         QString qerr;
         QShader sh = cache.loadStandaloneFile(
             QString::fromStdString((shadersDir / s.file).string()),
             s.stage, &qerr, true);
-        if (!sh.isValid()) {
-            std::fprintf(stderr, "FAIL standalone %s: %s\n", s.file, qerr.toUtf8().constData());
+        if (!sh.isValid() || !validateOpenGlCompatibility(s.file, sh, s.stage)) {
+            if (!sh.isValid()) std::fprintf(stderr, "FAIL standalone %s: %s\n", s.file, qerr.toUtf8().constData());
             ++failCount;
         } else {
             ++bakedCount;
@@ -208,9 +250,13 @@ int main(int argc, char **argv) {
                 commonPrelude,
                 QString::fromStdString((wdir / rel).string()),
                 kind, &meta, &qerr, true);
-            if (!sh.isValid()) {
-                std::fprintf(stderr, "FAIL world %s/%s: %s\n",
-                             w.id.c_str(), rel.c_str(), qerr.toUtf8().constData());
+            const std::string label = w.id + "/" + rel;
+            const QShader::Stage qtStage = (kind == lull::ShaderStageKind::Compute)
+                                               ? QShader::ComputeStage : QShader::FragmentStage;
+            if (!sh.isValid() || !validateOpenGlCompatibility(label.c_str(), sh, qtStage)) {
+                if (!sh.isValid()) {
+                    std::fprintf(stderr, "FAIL world %s: %s\n", label.c_str(), qerr.toUtf8().constData());
+                }
                 ++failCount;
             } else {
                 ++bakedCount;

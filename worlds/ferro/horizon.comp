@@ -25,11 +25,14 @@ void main() {
         high = max(high,h+slope*((y+.5)*stepSize.y-2.1));
     }
     crest[lane] = high;
+    memoryBarrierShared();
     barrier();
     for (int k=1; k<256; k*=2) {
         if (lane>=k) high = max(high,crest[lane-k]);
+        memoryBarrierShared();
         barrier();
         crest[lane] = high;
+        memoryBarrierShared();
         barrier();
     }
     high = lane>0 ? crest[lane-1] : -3.;

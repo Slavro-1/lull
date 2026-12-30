@@ -37,16 +37,24 @@ cp -R "$ROOT/LICENSE" "$ROOT/LICENSES" "$BUNDLE_DIR/"
 cat > "$BUNDLE_DIR/install-user.sh" <<'EOF'
 #!/usr/bin/env bash
 # Manifest-verified, zero-sudo per-user installer for Lull (Living Canvas).
-# Never overwrites unowned existing files. Respects XDG_DATA_HOME.
+# Supports --upgrade / --force to cleanly replace an existing Lull install without touching unrelated files.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
-PREFIX="${1:-$HOME/.local}"
-exec /usr/bin/python3 -I - "$HERE" "$PREFIX" <<'PY'
+UPGRADE=0
+PREFIX="$HOME/.local"
+for arg in "$@"; do
+  case "$arg" in
+    --upgrade|--force) UPGRADE=1 ;;
+    *) PREFIX="$arg" ;;
+  esac
+done
+exec /usr/bin/python3 -I - "$HERE" "$PREFIX" "$UPGRADE" <<'PY'
 import hashlib, json, os, shutil, sys
 from pathlib import Path
 
 here = Path(sys.argv[1]).resolve()
 prefix = Path(sys.argv[2]).expanduser().resolve()
+upgrade = sys.argv[3] == '1'
 xdg_data = Path(os.environ.get('XDG_DATA_HOME') or (Path.home() / '.local' / 'share')).expanduser().resolve()
 manifest_path = prefix / 'lib' / 'lull' / '.portable-manifest.json'
 
@@ -63,12 +71,32 @@ def quote_desktop_exec(path_str: str) -> str:
         return f'"{esc}"'
     return path_str
 
+def is_lull_owned_path(dst: Path) -> bool:
+    s = str(dst)
+    lull_lib = str(prefix / 'lib' / 'lull') + os.sep
+    lull_lic = str(prefix / 'share' / 'licenses' / 'lull') + os.sep
+    if s.startswith(lull_lib) or s.startswith(lull_lic):
+        return True
+    if dst.parent == prefix / 'bin' and dst.name in ('lull', 'lull-config', 'lull-idle', 'lull-tray'):
+        return True
+    if dst in (
+        xdg_data / 'applications' / 'lull.desktop',
+        xdg_data / 'icons' / 'hicolor' / '512x512' / 'apps' / 'lull.png',
+        xdg_data / 'icons' / 'hicolor' / 'scalable' / 'apps' / 'lull.svg',
+        xdg_data / 'icons' / 'hicolor' / 'scalable' / 'apps' / 'lull-symbolic.svg',
+        xdg_data / 'icons' / 'hicolor' / 'scalable' / 'status' / 'lull-symbolic.svg',
+        xdg_data / 'metainfo' / 'io.github.slavro_1.lull.metainfo.xml',
+    ):
+        return True
+    return False
+
 old_owned: dict[str, str] = {}
 if manifest_path.is_file():
     try:
         old_owned = json.loads(manifest_path.read_text(encoding='utf-8')).get('files', {})
     except Exception as exc:
-        sys.exit(f'Refusing to proceed: unreadable manifest {manifest_path}: {exc}')
+        if not upgrade:
+            sys.exit(f'Refusing to proceed: unreadable manifest {manifest_path}: {exc}')
 
 # Build source -> destination plan (bytes or source file)
 plan: list[tuple[Path, Path | None, bytes | None, int]] = []
@@ -114,12 +142,14 @@ for rel in (
     if src.is_file():
         plan.append((xdg_data / rel, src, None, 0o644))
 
-# Preflight: refuse to overwrite unowned or externally modified files
+# Preflight: refuse to overwrite unowned or externally modified files unless upgrading Lull's own files
 conflicts = []
 for dst, _, _, _ in plan:
     if dst.exists() or dst.is_symlink():
         key = str(dst)
         if key not in old_owned or dst.is_symlink() or not dst.is_file() or sha256(dst) != old_owned[key]:
+            if upgrade and is_lull_owned_path(dst):
+                continue
             conflicts.append(key)
 if conflicts:
     sys.stderr.write('Refusing to overwrite unowned or modified files:\n')

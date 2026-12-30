@@ -2441,9 +2441,14 @@ void StudioController::installUpdate() {
                     emit updateStateChanged();
                     emit statusPillsChanged();
                     showToast(QStringLiteral("Update installed · Restarting Lull…"), 2200);
-                    const QString exe = QCoreApplication::applicationFilePath();
+                    const QString lullBin = resolveLullBinary(m_repoRoot);
                     m_suppressAmbientOnExit = true;
-                    QProcess::startDetached(exe, {QStringLiteral("--no-tour")});
+                    if (!lullBin.isEmpty()) {
+                        QProcess::startDetached(lullBin, {QStringLiteral("--studio"), QStringLiteral("--no-tour")});
+                    } else {
+                        const QString exe = QCoreApplication::applicationFilePath();
+                        QProcess::startDetached(exe, {QStringLiteral("--no-tour")});
+                    }
                     QTimer::singleShot(450, this, &StudioController::quitApp);
                 } else {
                     const QString errMsg = !stderrText.isEmpty() ? stderrText : stdoutText;

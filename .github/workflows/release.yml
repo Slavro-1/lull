@@ -88,6 +88,17 @@ jobs:
           /usr/bin/python3 installer/install_files.py validate
           QT_QPA_PLATFORM=xcb LIBGL_ALWAYS_SOFTWARE=1 MESA_GL_VERSION_OVERRIDE=4.6 MESA_GLSL_VERSION_OVERRIDE=460 \
             xvfb-run -a /usr/bin/python3 -m unittest discover -s tests -p 'test_*.py'
+          # Live OpenGL shader compilation & render sweep across compute & key worlds (must emit zero compile errors)
+          for w in ferro chladni mycelium sleeper pelagic; do
+            OUT="$(QT_QPA_PLATFORM=xcb LIBGL_ALWAYS_SOFTWARE=1 MESA_GL_VERSION_OVERRIDE=4.5 MESA_GLSL_VERSION_OVERRIDE=450 \
+              LULL_RHI_BACKEND=opengl xvfb-run -a ./qt_studio/bin/lull-stage --headless-capture "$w" --width 320 --height 180 --frames 3 --out "/tmp/ci_${w}.png" 2>&1)"
+            echo "$OUT"
+            if echo "$OUT" | grep -qiE "Failed to compile shader|error C|error: no function"; then
+              echo "ERROR: OpenGL shader compilation failed for world ${w}!" >&2
+              exit 1
+            fi
+            test -s "/tmp/ci_${w}.png"
+          done
 
       - name: Build Linux tarball and Debian/Ubuntu .deb
         run: |
@@ -263,7 +274,6 @@ jobs:
           gh release create "${GITHUB_REF_NAME}" upload/* \
             --title "Lull ${GITHUB_REF_NAME}" \
             --notes "## What's New in Lull ${GITHUB_REF_NAME}
-          - **Native Wayland Live Wallpaper (`zwlr_layer_shell_v1`):** Implemented a native Qt 6.8 `QWaylandShellIntegration` so live desktop wallpaper runs smoothly behind panels on KDE Plasma 6 and wlroots Wayland compositors without protocol crashes.
-          - **Windows 11 Clean-Install & 24H2–26H2 Fixes:** Bundled app-local MSVC CRT DLLs (fixes `0xC0000135` crash on fresh Windows 11 PCs), fixed Windows 11 24H2/25H2/26H2 `WorkerW` live wallpaper parenting + HiDPI scaling, fixed Windows Named Pipe IPC and `lull-stage.exe` discovery in Studio (restoring Live Wallpaper, Screensaver, Background Ambient Audio, and 4K PNG Export buttons), fixed `Lull.scr /c` & `/p`, and ensured clean upgrades/uninstalls stop running background daemons.
-          - **Pre-Baked 2.5D Diorama Plates Everywhere:** All 8 illustrated 2.5D diorama worlds (`Midnight Sleeper`, `Botanical Glasshouse`, `Rain Room`, `Hi-Fi`, `Observatory`, `Yukimi`, `Aerostat`, `Iris`) now ship with pre-baked 1080p PBR plates across both Windows and Linux packages — zero Python/Cairo/Pillow required at runtime and instant first launch.
-          - **Linux Packaging Polish:** Added `libopengl0` / `libglvnd-opengl` dependency, bundled 512×512 PNG app icons across `.deb`, `.tar.xz`, `.rpm`, and Windows, and eliminated Vulkan `apiVersion=0` validation warnings during headless export."
+          - **Fixed Ferrofluid Study corruption & OpenGL compute shader compatibility:** Replaced GLSL 420 `packHalf2x16`/`unpackHalf2x16` in `ferro/wave.frag` with exact pure-GLSL 330 math, added `memoryBarrierShared()` in `ferro/horizon.comp`, moved compute SSBO & storage-image bindings strictly below OpenGL's 8-unit minimum (`5/6/7`) so **Ferrofluid**, **Chladni**, and **Mycelium** compile and render cleanly on every OpenGL GPU (Intel, AMD, NVIDIA, Mesa), fixed `mycelium` QRhi texture access hazard, and guarded failed GPU pipeline creation against stale feedback draws.
+          - **Permanent OpenGL shader guardrails in CI & tests:** `test_lull_core_and_shaders` now enforces OpenGL binding limits (`< 8` for images/SSBOs, `< 16` for samplers) and rejects GLSL 400+/420+ builtins in GLSL 330 fragment shaders across all 49 shaders, plus CI runs a live OpenGL compile/render sweep on compute worlds.
+          - **Fixed Linux Auto-Updater:** Added `--upgrade` support to portable tarball `install-user.sh`, switched `lull update --apply` to synchronous atomic install with real error reporting (never silently exiting 0 on failure or cancelled auth), and relaunches the newly installed `lull` cleanly."

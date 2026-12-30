@@ -1,5 +1,5 @@
 Name:           lull
-Version:        2.0.5
+Version:        2.0.6
 Release:        1%{?dist}
 Summary:        Living Canvas — real-time ambient worlds, musical soundscapes, and live wallpapers
 License:        GPL-3.0-or-later AND CC-BY-NC-SA-4.0 AND HPND-sell-variant
@@ -86,6 +86,9 @@ python3 -I installer/install_files.py validate
 %{_datadir}/doc/lull/copyright
 
 %changelog
+* Wed Dec 30 2026 Slavro-1 <Slavro-1@users.noreply.github.com> - 2.0.6-1
+- Fix Ferrofluid OpenGL GLSL 330 compilation, fix compute image/SSBO bindings (<8) across all OpenGL GPUs, fix Mycelium QRhi texture access hazard, add permanent OpenGL shader CI guardrails, and fix tar.xz/deb auto-updater
+
 * Tue Dec 29 2026 Slavro-1 <Slavro-1@users.noreply.github.com> - 2.0.5-1
 - Native Wayland zwlr_layer_shell_v1 wallpaper integration, pre-baked 2.5D diorama plates, 512px app icons, Vulkan export fix, and Windows 11 24H2-26H2 + CRT + IPC fixes
 

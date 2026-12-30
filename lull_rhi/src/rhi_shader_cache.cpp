@@ -11,7 +11,7 @@ namespace lull {
 
 namespace {
 
-constexpr uint64_t kCacheSchemaSalt = 0x4C554C4C52484903ULL; // "LULLRHI\x03"
+constexpr uint64_t kCacheSchemaSalt = 0x4C554C4C52484904ULL; // "LULLRHI\x04"
 
 QShader::Stage toQtStage(ShaderStageKind k) {
     return (k == ShaderStageKind::Compute) ? QShader::ComputeStage : QShader::FragmentStage;

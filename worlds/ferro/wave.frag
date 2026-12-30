@@ -56,8 +56,9 @@ void main() {
     h += .46*ripple*exp(-4.3*field)*smoothstep(0.,.12,wall);
     h += .035*exp(-wall*22.);
 
-    // Carry the rounding residual through the half-float render target.
-    // Differencing half precision alone leaves stipple in the softboxes.
-    float hi = unpackHalf2x16(packHalf2x16(vec2(h,0.))).x;
-    FragColor = vec4(hi, (h-hi)*4096., 0., 1.);
+    // Carry the rounding residual through the half-float render target using
+    // pure GLSL 330 math (no GLSL 420 packHalf2x16 needed). Every multiple of
+    // 1/1024 with |h| <= 2.0 is bit-exact in IEEE-754 float16 (10 mantissa bits).
+    float hi = floor(h * 1024.0 + 0.5) / 1024.0;
+    FragColor = vec4(hi, (h - hi) * 4096.0, 0.0, 1.0);
 }
