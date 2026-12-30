@@ -271,9 +271,13 @@ jobs:
           cat release-artifacts/Lull-Linux-x64/SHA256SUMS-linux.txt \
               release-artifacts/Lull-Windows-x64/SHA256SUMS-windows.txt > upload/SHA256SUMS.txt
           ls -lh upload/
-          gh release create "${GITHUB_REF_NAME}" upload/* \
-            --title "Lull ${GITHUB_REF_NAME}" \
-            --notes "## What's New in Lull ${GITHUB_REF_NAME}
+          cat <<'EOF' > /tmp/release_notes.md
+          ## What's New in Lull
           - **Fixed Ferrofluid Study corruption & OpenGL compute shader compatibility:** Replaced GLSL 420 `packHalf2x16`/`unpackHalf2x16` in `ferro/wave.frag` with exact pure-GLSL 330 math, added `memoryBarrierShared()` in `ferro/horizon.comp`, moved compute SSBO & storage-image bindings strictly below OpenGL's 8-unit minimum (`5/6/7`) so **Ferrofluid**, **Chladni**, and **Mycelium** compile and render cleanly on every OpenGL GPU (Intel, AMD, NVIDIA, Mesa), fixed `mycelium` QRhi texture access hazard, and guarded failed GPU pipeline creation against stale feedback draws.
           - **Permanent OpenGL shader guardrails in CI & tests:** `test_lull_core_and_shaders` now enforces OpenGL binding limits (`< 8` for images/SSBOs, `< 16` for samplers) and rejects GLSL 400+/420+ builtins in GLSL 330 fragment shaders across all 49 shaders, plus CI runs a live OpenGL compile/render sweep on compute worlds.
-          - **Fixed Linux Auto-Updater:** Added `--upgrade` support to portable tarball `install-user.sh`, switched `lull update --apply` to synchronous atomic install with real error reporting (never silently exiting 0 on failure or cancelled auth), and relaunches the newly installed `lull` cleanly."
+          - **Fixed Linux Auto-Updater:** Added `--upgrade` support to portable tarball `install-user.sh`, switched `lull update --apply` to synchronous atomic install with real error reporting (never silently exiting 0 on failure or cancelled auth), and relaunches the newly installed `lull` cleanly.
+          EOF
+          sed -i 's/^          //' /tmp/release_notes.md
+          gh release create "${GITHUB_REF_NAME}" upload/* \
+            --title "Lull ${GITHUB_REF_NAME}" \
+            --notes-file /tmp/release_notes.md
