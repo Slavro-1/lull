@@ -51,10 +51,9 @@ Recommends:     wl-clipboard
 Recommends:     xclip
 
 %description
-Lull (Living Canvas) ships 25 real-time GPU ambient worlds (Vulkan / OpenGL),
-custom photo and video worlds, real-instrument generative musical soundscapes,
-bespoke clocks, live X11 and Wayland (zwlr_layer_shell_v1) wallpapers,
-graphical-session idle activation, and a StatusNotifierItem system tray.
+Lull brings 25 animated screensaver and live wallpaper scenes, custom photo and
+video scenes you can build without coding, ambient music soundscapes, built-in
+clocks, live desktop wallpapers, automatic idle activation, and a system tray.
 
 %prep
 %autosetup -n lull-%{version}
@@ -87,10 +86,10 @@ python3 -I installer/install_files.py validate
 
 %changelog
 * Wed Dec 30 2026 Slavro-1 <Slavro-1@users.noreply.github.com> - 2.0.6-1
-- Fix Ferrofluid OpenGL GLSL 330 compilation, fix compute image/SSBO bindings (<8) across all OpenGL GPUs, fix Mycelium QRhi texture access hazard, add permanent OpenGL shader CI guardrails, and fix tar.xz/deb auto-updater
+- Fix visual glitches in Ferrofluid Study, Chladni, and Gilded Physarum across Intel, AMD, and NVIDIA graphics, and fix Linux in-app updates
 
 * Tue Dec 29 2026 Slavro-1 <Slavro-1@users.noreply.github.com> - 2.0.5-1
-- Native Wayland zwlr_layer_shell_v1 wallpaper integration, pre-baked 2.5D diorama plates, 512px app icons, Vulkan export fix, and Windows 11 24H2-26H2 + CRT + IPC fixes
+- Smooth live wallpapers on KDE Plasma and Wayland, Windows 11 startup/wallpaper/scaling/Studio fixes, pre-built artwork for illustrated scenes, and upgraded app icons
 
 * Tue Dec 29 2026 Slavro-1 <Slavro-1@users.noreply.github.com> - 2.0.4-1
 - Real moon phases across 4 sky worlds, full 24h cycle for Midnight Sleeper, fuller Open Swell clouds, X11 wallpaper fix, silent wallpaper default, and automatic fullscreen/screensaver pause

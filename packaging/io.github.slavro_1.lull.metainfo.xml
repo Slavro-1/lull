@@ -4,14 +4,14 @@
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>GPL-3.0-or-later AND CC-BY-NC-SA-4.0</project_license>
   <name>Lull</name>
-  <summary>Real-time ambient worlds, musical soundscapes, and live wallpapers</summary>
+  <summary>Animated screensavers, ambient music, and live wallpapers</summary>
   <description>
     <p>
-      Lull (Living Canvas) brings 24 real-time GPU ambient worlds powered by Vulkan and
-      OpenGL, plus custom photo and video worlds you can create without coding. It includes
-      built-in clocks, real-instrument generative musical soundscapes (acoustic guitar,
-      felt piano, Rhodes jazz, Japanese koto, cello, kalimba, harp, and more), live X11
-      and Wayland wallpapers, automatic idle activation, and a system tray.
+      Lull brings 25 animated screensaver and live wallpaper scenes, plus custom photo
+      and video scenes you can create without coding. It includes built-in clocks,
+      ambient music soundscapes (acoustic guitar, felt piano, late-night jazz, Japanese
+      koto, cello, kalimba, harp, and more), live desktop wallpapers, automatic idle
+      activation, and a system tray.
     </p>
   </description>
   <launchable type="desktop-id">lull.desktop</launchable>
@@ -49,23 +49,19 @@
   <releases>
     <release version="2.0.6" date="2026-12-30">
       <description>
-        <p>Fixes Ferrofluid Study corruption on OpenGL (replaced GLSL 420 packHalf2x16
-          with pure GLSL 330 math and added shared memory barriers in horizon.comp),
-          moves compute SSBO/image bindings below OpenGL's 8-unit minimum so Ferrofluid,
-          Chladni, and Mycelium compile cleanly on every OpenGL GPU, fixes Mycelium's
-          QRhi texture hazard, adds permanent CI OpenGL shader guardrails, and fixes
-          the Linux auto-updater so in-app upgrades reliably install and relaunch the
-          new version.</p>
+        <p>Fixes visual glitches and compatibility issues in Ferrofluid Study, Chladni,
+          and Gilded Physarum across Intel, AMD, and NVIDIA graphics, and fixes Linux
+          in-app updates so upgrades install, relaunch cleanly, and show clear error
+          messages if something goes wrong.</p>
       </description>
     </release>
     <release version="2.0.5" date="2026-12-29">
       <description>
-        <p>Multi-OS VM-verified polish release: adds native Qt 6.8 Wayland layer-shell
-          live wallpaper on KDE Plasma 6 and wlroots, fixes clean Windows 11 startup
-          (app-local MSVC CRT DLLs), Windows 11 24H2–26H2 WorkerW wallpaper, Windows
-          Named Pipe IPC and Studio stage launcher, Lull.scr settings/preview flags,
-          pre-baked 2.5D diorama plates across all Linux and Windows packages, 512px app
-          icons across all installers, and Vulkan headless export validation.</p>
+        <p>Adds smooth live desktop wallpapers on KDE Plasma and Wayland desktops, fixes
+          fresh-install startup, live wallpapers, display scaling, Studio buttons, and
+          screensaver preview on Windows 11, includes pre-built artwork for illustrated
+          scenes for faster first launch, and upgrades app icons across Linux and Windows
+          installers.</p>
       </description>
     </release>
     <release version="2.0.4" date="2026-12-29">
@@ -101,9 +97,9 @@
     </release>
     <release version="2.0.0" date="2026-12-25">
       <description>
-        <p>Major rebuild on C++20 and Qt 6.8 QRhi (Vulkan, DirectX 12, OpenGL), adding
-          real-instrument generative musical soundscapes, non-coder custom photo and video
-          worlds, cross-distro auto-idle fixes, and a refreshed monochrome app icon.</p>
+        <p>Major rebuild for Windows and Linux, adding ambient music soundscapes, custom
+          photo and video scenes you can build without coding, improved automatic
+          screensaver activation, and a refreshed monochrome app icon.</p>
       </description>
     </release>
     <release version="1.1.1" date="2026-12-21">
