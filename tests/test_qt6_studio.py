@@ -51,13 +51,13 @@ class TestQt6Studio(unittest.TestCase):
 
     def test_native_catalog_clock_zones(self) -> None:
         catalog = _load_world_catalog()
-        self.assertEqual(len(catalog), 25)
+        self.assertEqual(len(catalog), 26)
         self.assertEqual(
             {world['id'] for world in catalog if world['clock_zone'] == 'diegetic'},
             {'hifi', 'rainroom', 'sleeper', 'observatory', 'alcove', 'cistern', 'greenhouse'},
         )
         overlays = [world for world in catalog if world['clock_zone'] != 'diegetic']
-        self.assertEqual(len(overlays), 18)
+        self.assertEqual(len(overlays), 19)
         for world in overlays:
             with self.subTest(world=world['id']):
                 self.assertIn(world['clock_zone'],
@@ -206,8 +206,8 @@ class TestQt6Studio(unittest.TestCase):
     def test_shared_studio_metadata_covers_worlds_and_sounds(self) -> None:
         meta = config_store.STUDIO_METADATA
         self.assertEqual(len(config_store.SOUND_PRESETS), 20)
-        self.assertEqual(len(meta['world_subtitles']), 25)
-        self.assertEqual(len(meta['world_clock_labels']), 26)
+        self.assertEqual(len(meta['world_subtitles']), 26)
+        self.assertEqual(len(meta['world_clock_labels']), 27)
         self.assertEqual(len(meta['clock_styles']), 6)
         mood_worlds = {
             wid

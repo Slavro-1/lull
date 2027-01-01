@@ -1,8 +1,9 @@
 // Stratos. The camera rides above a fully three-dimensional moving cloud bank.
 // Hash the four corners on both planes of a lattice cell in parallel.
 float billow(vec3 p) {
-    ivec3 v = ivec3(floor(p));
-    vec3 f = fract(p);
+    vec3 fl = floor(p);
+    ivec3 v = ivec3(fl);
+    vec3 f = p - fl;
     f = f*f*(3.0-2.0*f);
     uvec4 h = uint(v.x + 157*v.y + 11317*v.z) + uvec4(0,1,157,158);
     uvec4 k = h + 11317u;
@@ -19,10 +20,20 @@ float body(vec3 p) {
 float puff(vec3 p) {
     return abs(billow(p)-.51);
 }
-float detail(vec3 p) {
-    p.y -= .035*u_Time;
-    return .23 - .57*puff(3.4*p) - .28*puff(7.6*p+23.)
-          - .135*puff(17.1*p) - .068*puff(37.7*p-12.) - .026*puff(83.3*p);
+// Since puff() >= 0 and w > 0, each octave can only decrease d.
+// Exact upper bound of detail() is .23; once d <= 0 it cannot become > 0.
+float detailEarly(vec3 pd, float w, float b) {
+    float d = b + .23*w;
+    if (d <= 0.) return 0.;
+    d -= (.57*w)*puff(3.4*pd);
+    if (d <= 0.) return 0.;
+    d -= (.28*w)*puff(7.6*pd+23.);
+    if (d <= 0.) return 0.;
+    d -= (.135*w)*puff(17.1*pd);
+    if (d <= 0.) return 0.;
+    d -= (.068*w)*puff(37.7*pd-12.);
+    if (d <= 0.) return 0.;
+    return d - (.026*w)*puff(83.3*pd);
 }
 
 vec3 grade(vec3 night, vec3 gold, vec3 noon, vec2 cycle) {
@@ -148,27 +159,41 @@ void main() {
     float cell = fun_hash12(floor(gl_FragCoord.xy*.5));
     float jitter = fract(cell+.25*(offset+corner.y+2.*abs(corner.x-corner.y)));
     // Jitter every step so adaptive empty-space skips cannot reset the ray offset.
+    const float INV_LN2 = 1.4426950408889634;
+    vec3 timeOff = vec3(0., .035*u_Time, 0.);
+    vec3 sunNear = sun * .097;
+    vec3 sunFar  = sun * .34;
+    vec3 sunDeep = sun * 1.13;
+    float directK = .43 + .109*hg;
     float t = .67;
     for(int i=0;i<72;++i) {
+        if (trans<.008 || t>53.) break;
         float spacing = .026+.010*t;
         vec3 p = ro + (t + fract(jitter + float(i)*.381966)*spacing)*view;
-        if (trans<.008 || p.y>1.54 || t>53.) break;
+        if (p.y>1.54) break;
         float b = body(p);
         float dt = max(spacing, (-b-.13)*.51);
         if(b>-.195) {
-            float d = b+detail(p)*(.46+.54*exp(-.099*t));
+            float w = .46 + .54*exp2(t*(-.099*INV_LN2));
+            float d = detailEarly(p - timeOff, w, b);
             if(d>0.) {
-                float nearD = body(p+sun*.097) + .124 - .57*puff(3.4*(p+sun*.097-vec3(0.,.035*u_Time,0.)));
-                float farD = body(p+sun*.34);
-                float deep = body(p+sun*1.13);
-                float tau = 8.2*max(nearD,0.) + 5.3*max(farD,0.) + 4.2*max(deep-.02,0.);
-                float direct = exp(-tau);
+                vec3 pNear = p + sunNear;
+                float nearD = body(pNear) + .124;
+                if (nearD > 0.) {
+                    nearD = max(nearD - .57*puff(3.4*(pNear - timeOff)), 0.);
+                } else {
+                    nearD = 0.;
+                }
+                float farD = max(body(p + sunFar), 0.);
+                float deep = max(body(p + sunDeep) - .02, 0.);
+                float tau = 8.2*nearD + 5.3*farD + 4.2*deep;
+                float direct = exp2(-tau*INV_LN2);
                 float up = smoothstep(-1.45,.46,p.y-.5*d);
-                float bounce = exp(-.53*tau)*(.2+.8*up);
-                vec3 lighting = mix(shade,diffuse,up*exp(-2.4*d)) + solar*
-                    (direct*(.43+.109*hg)+bounce*.16)*(.88+.6*up);
-                float opacity = 1.-exp(-dt*13.*min(1.,d*5.5));
-                col += trans*opacity*mix(air,lighting,exp(-.011*t-.0021*t*t));
+                float bounce = exp2(tau*(-.53*INV_LN2))*(.2+.8*up);
+                vec3 lighting = mix(shade,diffuse,up*exp2(d*(-2.4*INV_LN2))) + solar*
+                    (direct*directK+bounce*.16)*(.88+.6*up);
+                float opacity = 1.-exp2(dt*(-13.*INV_LN2)*min(1.,d*5.5));
+                col += trans*opacity*mix(air,lighting,exp2(t*((-.011*INV_LN2)+(-.0021*INV_LN2)*t)));
                 trans *= 1.-opacity;
             }
         }

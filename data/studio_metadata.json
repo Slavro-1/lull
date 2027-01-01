@@ -24,7 +24,7 @@
     {
       "id": "focus",
       "label": "Focus",
-      "worlds": ["sumi", "counterform", "selvedge", "cistern", "carillon", "iris"]
+      "worlds": ["sumi", "counterform", "selvedge", "cistern", "carillon", "iris", "phosphor"]
     },
     {
       "id": "night",
@@ -40,7 +40,7 @@
   "day_arc": {
     "morning": ["sumi", "counterform", "cistern", "greenhouse", "carillon", "coral"],
     "afternoon": ["selvedge", "pelagic", "iris", "prism", "ferro", "chladni"],
-    "evening": ["stratos", "aerostat", "alcove", "calyx", "yukimi", "mycelium"],
+    "evening": ["stratos", "aerostat", "alcove", "calyx", "yukimi", "mycelium", "phosphor"],
     "night": ["observatory", "cydippe", "rainroom", "sleeper", "vesper", "aurora", "hifi"]
   },
   "playlists": [
@@ -50,17 +50,17 @@
     {
       "id": "deep_work",
       "label": "Deep Work",
-      "worlds": ["sumi", "counterform", "selvedge", "cistern", "chladni", "mycelium", "iris", "ferro"]
+      "worlds": ["sumi", "counterform", "selvedge", "cistern", "chladni", "mycelium", "iris", "ferro", "phosphor"]
     },
     {
       "id": "late_night",
       "label": "Late Night",
-      "worlds": ["rainroom", "sleeper", "hifi", "alcove", "observatory", "vesper", "aurora", "cydippe", "yukimi"]
+      "worlds": ["rainroom", "sleeper", "hifi", "alcove", "observatory", "vesper", "aurora", "cydippe", "yukimi", "phosphor"]
     },
     {
       "id": "calm_focus",
       "label": "Calm Focus",
-      "worlds": ["rainroom", "sleeper", "sumi", "alcove", "greenhouse", "carillon", "pelagic", "calyx", "stratos"]
+      "worlds": ["rainroom", "sleeper", "sumi", "alcove", "greenhouse", "carillon", "pelagic", "calyx", "stratos", "phosphor"]
     }
   ],
   "sound_preset_order": [
@@ -189,7 +189,11 @@
     "hearth": "alcove",
     "nebula": "observatory",
     "cosmos": "observatory",
-    "stars": "observatory"
+    "stars": "observatory",
+    "oscilloscope": "phosphor",
+    "crt": "phosphor",
+    "lissajous": "phosphor",
+    "scope": "phosphor"
   },
   "world_subtitles": {
     "rainroom": "Lamplight and city rain",
@@ -211,6 +215,7 @@
     "iris": "Precision aperture and light",
     "observatory": "Brass celestial planisphere",
     "pelagic": "Open-ocean twilight swell",
+    "phosphor": "Curved-glass CRT harmonics",
     "prism": "Refracted light through glass",
     "selvedge": "Woven linen and quiet rhythm",
     "sleeper": "Night train past moonlit alpine peaks",
@@ -236,6 +241,7 @@
     "mycelium": "Gilded Vascular Relief Dial",
     "observatory": "Celestial Solar Sub-Dial",
     "pelagic": "Submerged Plankton Shoal",
+    "phosphor": "Vector CRT Beam Readout",
     "prism": "Refracted Spectral Caustics",
     "rainroom": "Brass Studio Desk Clock",
     "selvedge": "Jacquard Gold-Bullion Sash",

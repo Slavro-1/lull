@@ -116,6 +116,9 @@ worlds/observatory/sweep.frag	lib/lull/worlds/observatory/sweep.frag
 worlds/observatory/world.toml	lib/lull/worlds/observatory/world.toml
 worlds/pelagic/main.frag	lib/lull/worlds/pelagic/main.frag
 worlds/pelagic/world.toml	lib/lull/worlds/pelagic/world.toml
+worlds/phosphor/curve.frag	lib/lull/worlds/phosphor/curve.frag
+worlds/phosphor/main.frag	lib/lull/worlds/phosphor/main.frag
+worlds/phosphor/world.toml	lib/lull/worlds/phosphor/world.toml
 worlds/prism/main.frag	lib/lull/worlds/prism/main.frag
 worlds/prism/world.toml	lib/lull/worlds/prism/world.toml
 worlds/rainroom/atelier.py	lib/lull/worlds/rainroom/atelier.py

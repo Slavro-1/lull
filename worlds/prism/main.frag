@@ -3,47 +3,56 @@
 mat3 cut[3];
 vec3 center[3];
 vec4 orb[4];
+float orbR2[4];
+float orbInvR[4];
+mat2 causticRot[3];
 float pulse;
 
 mat2 rot(float t) {
-    return mat2(cos(t),sin(t),-sin(t),cos(t));
+    float s = sin(t), c = cos(t);
+    return mat2(c,s,-s,c);
 }
 mat3 orient(float yaw, float roll, float pitch) {
-    vec3 x = vec3(1,0,0), y = vec3(0,1,0), z = vec3(0,0,1);
-    x.xz = rot(yaw)*x.xz;
-    z.xz = rot(yaw)*z.xz;
-    x.xy = rot(roll)*x.xy;
-    z.xy = rot(roll)*z.xy;
-    y.xy = rot(roll)*y.xy;
-    x.yz = rot(pitch)*x.yz;
-    y.yz = rot(pitch)*y.yz;
-    z.yz = rot(pitch)*z.yz;
-    return transpose(mat3(x,y,z));
+    float sy = sin(yaw), cy = cos(yaw);
+    float sr = sin(roll), cr = cos(roll);
+    float sp = sin(pitch), cp = cos(pitch);
+    float sry = sr*cp, srp = sr*sp;
+    return mat3(
+        cy*cr, -sr, -sy*cr,
+        cy*sry - sy*sp, cr*cp, -sy*sry - cy*sp,
+        cy*srp + sy*cp, cr*sp, -sy*srp + cy*cp
+    );
 }
 void arrange() {
     float t = u_Time*.19;
+    float st = sin(t), ct = cos(t);
     pulse = u_AudioActive*clamp(dot(u_Audio,vec4(.32,.19,.18,.31))*u_AudioGain,0.,1.);
-    center[0] = vec3(-.18,1.67+.076*sin(t)+pulse*.055,.36);
+    center[0] = vec3(-.18,1.67+.076*st+pulse*.055,.36);
     center[1] = vec3(-1.96,.945+.072*cos(t*1.21),-.36);
     center[2] = vec3(1.59,1.65+.117*cos(t*.81),.47);
-    cut[0] = orient(.56+.17*sin(.54*t),-.18+.053*sin(t),.088);
-    cut[1] = orient(-.48+.21*cos(.64*t),.14+.083*sin(t),-.159);
-    cut[2] = orient(-.54+.18*sin(.66*t),.29+.074*cos(t),-.205);
-    orb[0] = vec4(.69,.71+.086*cos(t),-.98,.565);
+    cut[0] = orient(.56+.17*sin(.54*t),-.18+.053*st,.088);
+    cut[1] = orient(-.48+.21*cos(.64*t),.14+.083*st,-.159);
+    cut[2] = orient(-.54+.18*sin(.66*t),.29+.074*ct,-.205);
+    for (int i=0;i<3;i++) causticRot[i] = rot(.49*float(i)-.68+.55*cut[i][0].z);
+    orb[0] = vec4(.69,.71+.086*ct,-.98,.565);
     orb[1] = vec4(-2.19,2.54+.119*sin(t*.71),.63,.433);
     orb[2] = vec4(2.36,.73+.11*sin(t*1.1),-.245,.235);
-    orb[3] = vec4(-.67,.426+.065*sin(t+1.1),-1.38,.174);
+    orb[3] = vec4(-.67,.426+.065*(st*cos(1.1)+ct*sin(1.1)),-1.38,.174);
+    for (int i=0;i<4;i++) {
+        orbR2[i] = orb[i].w*orb[i].w;
+        orbInvR[i] = 1./orb[i].w;
+    }
 }
 
-float softEdge(float a,float b,float r) {
+float softEdge(float a,float b,float r,float inv4r) {
     float h = max(0.,r-abs(a-b));
-    return max(a,b)+.25*h*h/r;
+    return max(a,b)+h*h*inv4r;
 }
 float glass(vec3 p,int id) {
     float sides;
     float depth;
     if (id==1) {
-        sides = softEdge(dot(vec2(abs(p.x),p.y),vec2(.8660254,.5))-.478,-p.y-.478,.046);
+        sides = softEdge(dot(vec2(abs(p.x),p.y),vec2(.8660254,.5))-.478,-p.y-.478,.046,5.4347826);
         depth = abs(p.z)-.38;
     } else {
         vec3 size = id==0 ? vec3(.528,1.29,.463) : vec3(.319,.994,.298);
@@ -51,41 +60,51 @@ float glass(vec3 p,int id) {
         // Two oblique lapidary cuts and polished corner facets.
         float cap = id==0 ? .913*p.y-.408*p.x-1.042 : .81*p.y+.586*p.x-.748;
         float bevel = .7071*(f.x+f.z)+.063;
-        sides = softEdge(softEdge(f.x,f.y,.024),cap,.024);
-        depth = softEdge(f.z,bevel,.022);
+        sides = softEdge(softEdge(f.x,f.y,.024,10.4166667),cap,.024,10.4166667);
+        depth = softEdge(f.z,bevel,.022,11.3636364);
     }
-    return softEdge(sides,depth,.026);
+    return softEdge(sides,depth,.026,9.6153846);
 }
 
 vec3 normalAt(vec3 p,int id) {
-    vec2 e = vec2(.00055,0.);
-    return normalize(vec3(glass(p+e.xyy,id)-glass(p-e.xyy,id),
-                          glass(p+e.yxy,id)-glass(p-e.yxy,id),
-                          glass(p+e.yyx,id)-glass(p-e.yyx,id)));
+    const vec2 k = vec2(1.,-1.);
+    const float h = .0003175;
+    return normalize(k.xyy*glass(p+k.xyy*h,id)+
+                     k.yyx*glass(p+k.yyx*h,id)+
+                     k.yxy*glass(p+k.yxy*h,id)+
+                     k.xxx*glass(p+k.xxx*h,id));
 }
 
 float scene(vec3 p,out int id) {
     float nearest = 99.;
     id = -1;
-    for (int i=0;i<3;i++) {
-        vec3 q = cut[i]*(p-center[i]);
-        vec3 size = i==0 ? vec3(.528,1.29,.463) : (i==1 ? vec3(.83,.956,.38) : vec3(.319,.994,.298));
-        vec3 box = abs(q)-size;
-        float d = max(box.x,max(box.y,box.z));
-        if (d<.11) d = glass(q,i);
-        if (d<nearest) { nearest=d; id=i; }
-    }
     for (int i=0;i<4;i++) {
         float d = length(p-orb[i].xyz)-orb[i].w;
         if (d<nearest) { nearest=d; id=i+3; }
+    }
+    for (int i=0;i<3;i++) {
+        vec3 dp = p-center[i];
+        float boundR = i==0 ? 1.4688 : (i==1 ? 1.3220 : 1.0858);
+        float lim = nearest+boundR;
+        if (lim>0. && dot(dp,dp)<lim*lim) {
+            vec3 q = cut[i]*dp;
+            vec3 size = i==0 ? vec3(.528,1.29,.463) : (i==1 ? vec3(.83,.956,.38) : vec3(.319,.994,.298));
+            vec3 box = abs(q)-size;
+            float d = max(box.x,max(box.y,box.z));
+            if (d<nearest) {
+                if (d<.11) d = glass(q,i);
+                if (d<nearest) { nearest=d; id=i; }
+            }
+        }
     }
     return nearest;
 }
 
 float sq(float n) { return n*n; }
-float panel(vec2 p,vec2 extent,float blur) {
-    vec2 g = smoothstep(extent-blur,extent+blur,abs(p));
-    return (1.-g.x)*(1.-g.y);
+float panel(vec2 p,vec2 edge1,float inv2b) {
+    vec2 t = clamp((edge1-abs(p))*inv2b,0.,1.);
+    vec2 g = t*t*(3.-2.*t);
+    return g.x*g.y;
 }
 vec3 studio(vec3 d) {
     vec3 c = mix(vec3(.004,.005,.011),vec3(.047,.062,.084),smoothstep(-.4,.82,d.y));
@@ -93,14 +112,14 @@ vec3 studio(vec3 d) {
     vec2 uv = vec2(atan(d.x,d.z),y);
     c += vec3(.19,.51,.82)*exp(-4.*sq(uv.x+.88)-5.*sq(y-.06));
     c += vec3(.47,.223,.079)*exp(-7.*sq(uv.x-1.09)-9.*sq(y-.15));
-    c += vec3(2.36,3.55,5.12)*panel(uv-vec2(-1.46,.27),vec2(.175,.62),.042);
-    c += vec3(3.8,4.2,5.5)*panel(uv-vec2(-1.76,.38),vec2(.026,.71),.014);
-    c += vec3(4.8,3.1,1.92)*panel(uv-vec2(1.56,.16),vec2(.059,.62),.024);
-    c += vec3(1.2,1.44,1.8)*panel(uv-vec2(2.37,.26),vec2(.36,.17),.055);
-    c += vec3(3.3,3.7,4.)*panel(d.xz-vec2(-.29,.12),vec2(.45,.18),.038)*smoothstep(.4,.73,y);
-    c += vec3(1.2,1.46,2.1)*panel(uv-vec2(-.13,.19),vec2(.48,.036),.029);
-    c += vec3(.72,1.1,1.62)*exp(-12.*sq(d.x)-29.*sq(d.y+.09))*smoothstep(.47,.9,d.z);
-    c += vec3(.72,.47,.28)*panel(uv-vec2(.39,-.15),vec2(.074,.51),.062);
+    c += vec3(2.36,3.55,5.12)*panel(uv-vec2(-1.46,.27),vec2(.217,.662),11.9047619);
+    c += vec3(3.8,4.2,5.5)*panel(uv-vec2(-1.76,.38),vec2(.040,.724),35.7142857);
+    c += vec3(4.8,3.1,1.92)*panel(uv-vec2(1.56,.16),vec2(.083,.644),20.8333333);
+    c += vec3(1.2,1.44,1.8)*panel(uv-vec2(2.37,.26),vec2(.415,.225),9.0909091);
+    if (y>.4) c += vec3(3.3,3.7,4.)*panel(d.xz-vec2(-.29,.12),vec2(.488,.218),13.1578947)*smoothstep(.4,.73,y);
+    c += vec3(1.2,1.46,2.1)*panel(uv-vec2(-.13,.19),vec2(.509,.065),17.2413793);
+    if (d.z>.47) c += vec3(.72,1.1,1.62)*exp(-12.*sq(d.x)-29.*sq(d.y+.09))*smoothstep(.47,.9,d.z);
+    c += vec3(.72,.47,.28)*panel(uv-vec2(.39,-.15),vec2(.136,.572),8.0645161);
     return c*(1.+pulse*.24);
 }
 
@@ -109,7 +128,7 @@ vec3 studio(vec3 d) {
 vec3 caustic(vec2 p, int i) {
     vec2 v = p-center[i].xz;
     float turn = cut[i][0].z;
-    vec2 q = rot(.49*float(i)-.68+.55*turn)*v;
+    vec2 q = causticRot[i]*v;
     q.x -= .43*turn;
     q.y += .245*center[i].y;
     float a = q.x;
@@ -206,20 +225,26 @@ vec3 mercury(vec3 o,vec3 d,vec3 n,int id) {
     // bounding slabs for these small, secondary images.
     float nearest=99.;
     for (int i=0;i<3;i++) {
-        vec3 a = cut[i]*(o-center[i]);
-        vec3 v = cut[i]*r;
-        vec3 size = i==0 ? vec3(.528,1.26,.463) : (i==1 ? vec3(.51,.57,.38) : vec3(.319,.97,.298));
-        vec3 split = -a/v;
-        vec3 span = size/abs(v);
-        vec3 enter = split-span, leave=split+span;
-        float hit = max(max(enter.x,enter.y),enter.z);
-        float far = min(min(leave.x,leave.y),leave.z);
-        if(hit>0. && hit<nearest && hit<far) {
-            nearest=hit;
-            float edge = 1.-smoothstep(.0,.24,far-hit);
-            vec3 image = mix(vec3(.017,.046,.081)+vec3(.073,.118,.16)*abs(v.y),
-                             vec3(.24,.36,.49),edge);
-            c = mix(c,image,.62*smoothstep(0.,.23,far-hit));
+        vec3 dp = center[i]-o;
+        float b = dot(dp,r);
+        float boundR = i==0 ? 1.4426 : (i==1 ? .8541 : 1.0638);
+        if (b>-boundR && b-boundR<nearest && dot(dp,dp)-b*b<boundR*boundR) {
+            vec3 a = cut[i]*(-dp);
+            vec3 v = cut[i]*r;
+            vec3 size = i==0 ? vec3(.528,1.26,.463) : (i==1 ? vec3(.51,.57,.38) : vec3(.319,.97,.298));
+            vec3 invV = 1./v;
+            vec3 split = -a*invV;
+            vec3 span = size*abs(invV);
+            vec3 enter = split-span, leave=split+span;
+            float hit = max(max(enter.x,enter.y),enter.z);
+            float far = min(min(leave.x,leave.y),leave.z);
+            if(hit>0. && hit<nearest && hit<far) {
+                nearest=hit;
+                float edge = 1.-smoothstep(.0,.24,far-hit);
+                vec3 image = mix(vec3(.017,.046,.081)+vec3(.073,.118,.16)*abs(v.y),
+                                 vec3(.24,.36,.49),edge);
+                c = mix(c,image,.62*smoothstep(0.,.23,far-hit));
+            }
         }
     }
     if(r.y<-.01) {
@@ -236,15 +261,17 @@ vec3 outside(vec3 o,vec3 d) {
     for(int i=0;i<4;i++) {
         vec3 a = o-orb[i].xyz;
         float b = dot(a,d);
-        float s = b*b-dot(a,a)+sq(orb[i].w);
-        if(s>0. && b<0.) {
-            float ti = -b-sqrt(s);
-            if(ti>.001 && ti<t){ t=ti; hit=i; }
+        if(b<0.) {
+            float s = b*b-dot(a,a)+orbR2[i];
+            if(s>0.) {
+                float ti = -b-sqrt(s);
+                if(ti>.001 && ti<t){ t=ti; hit=i; }
+            }
         }
     }
     if(hit>=0) {
         vec3 p = o+t*d;
-        return mercury(p,d,normalize(p-orb[hit].xyz),hit);
+        return mercury(p,d,(p-orb[hit].xyz)*orbInvR[hit],hit);
     }
     return room(o,d);
 }
@@ -253,8 +280,10 @@ vec3 outside(vec3 o,vec3 d) {
 // Selecting the first forward plane also handles rays nearly parallel to a face.
 void planeExit(vec3 p,vec3 d,vec3 n,float limit,inout float t,inout vec3 normal) {
     float rate = dot(n,d);
-    float dist = (limit-dot(n,p))/max(1e-7,rate);
-    if(rate>0. && dist>.0001 && dist<t) { normal=n; t=dist; }
+    if(rate>0.) {
+        float dist = (limit-dot(n,p))/max(1e-7,rate);
+        if(dist>.0001 && dist<t) { normal=n; t=dist; }
+    }
 }
 float exitPoint(vec3 p,vec3 d,int id,out vec3 normal) {
     float t=20.;
@@ -281,18 +310,21 @@ float exitPoint(vec3 p,vec3 d,int id,out vec3 normal) {
     return t;
 }
 
-float throughGlass(vec3 p,vec3 d,vec3 n,int id,int band) {
-    // Cauchy dispersion. Wavelengths are in micrometres.
-    const vec3 lambda = vec3(.6563,.5461,.4358);
-    float ior = 1.49+.0125/sq(lambda[band]);
-    vec3 beam = refract(d,n,1./ior);
-    float reflection = fresnel(max(0.,-dot(d,n)),max(0.,-dot(beam,n)),ior);
+float throughGlass(vec3 p,vec3 d,vec3 n,float ci,int id,int band) {
+    // Cauchy dispersion. Wavelengths are in micrometres (.6563,.5461,.4358).
+    const vec3 kIor = vec3(1.5190205,1.5319146,1.5558166);
+    const vec3 kInvIor = vec3(.6583190,.6527779,.6427493);
+    const vec3 kAbsorption = vec3(.32,.139,.069);
+    const vec3 kTail = vec3(.014,.055,.095);
+    float ior = kIor[band];
+    float absorption = kAbsorption[band];
+    vec3 beam = refract(d,n,kInvIor[band]);
+    float reflection = fresnel(ci,max(0.,-dot(beam,n)),ior);
     float energy = 1.-reflection;
     float light = 0.;
     for(int bounce=0;bounce<5;bounce++) {
         float travel = exitPoint(p,beam,id,n);
         p += travel*beam;
-        float absorption = vec3(.32,.139,.069)[band];
         energy *= exp(-absorption*travel);
         vec3 exitDir = refract(beam,-n,ior);
         if(dot(exitDir,exitDir)>.0) {
@@ -303,9 +335,9 @@ float throughGlass(vec3 p,vec3 d,vec3 n,int id,int band) {
             energy *= fr;
             if (energy<.042) break;
         }
-        beam = reflect(beam,n);
+        if (bounce<4) beam = reflect(beam,n);
     }
-    return light+energy*vec3(.014,.055,.095)[band];
+    return light+energy*kTail[band];
 }
 
 vec3 render(vec3 ro,vec3 rd) {
@@ -320,9 +352,9 @@ vec3 render(vec3 ro,vec3 rd) {
             vec3 n = normalAt(local,id);
             vec3 incoming = cut[id]*rd;
             vec3 r = reflect(rd,n*cut[id]);
-            vec3 color = vec3(0.);
-            for(int j=0;j<3;j++) color[j] = throughGlass(local,incoming,n,id,j);
             float ci = max(0.,-dot(incoming,n));
+            vec3 color = vec3(0.);
+            for(int j=0;j<3;j++) color[j] = throughGlass(local,incoming,n,ci,id,j);
             float ct = sqrt(1.-(1.-ci*ci)/sq(1.535));
             return color + fresnel(ci,ct,1.535)*outside(p,r);
         }

@@ -1,0 +1,49 @@
+name = "Phosphor"
+subtitle = "Curved-glass CRT harmonics in quiet studio light"
+category = "Instrument"
+tags = "oscilloscope, crt, phosphor, lissajous, wave, hardware, focus, calm, retro, audio"
+sound = "magnetic_lab"
+audio_reactive = true
+solar_reactive = true
+plasma_compatible = true
+main_shader = "main.frag"
+bloom_intensity = 0.28
+bloom_threshold = 0.62
+exposure = 1.0
+vignette = 0.18
+grain = 0.005
+clock_zone = "top_left"
+
+[[pass]]
+kind = "frag_pingpong"
+shader = "curve.frag"
+target = 0
+scale = 0.03125
+
+[[param]]
+name = "harmonic"
+label = "Harmonic drift"
+min = 0.0
+max = 1.0
+default = 0.42
+
+[[param]]
+name = "phosphor"
+label = "Phosphor tone"
+min = 0.0
+max = 1.0
+default = 0.38
+
+[[param]]
+name = "persistence"
+label = "Afterglow trail"
+min = 0.0
+max = 1.0
+default = 0.64
+
+[[param]]
+name = "graticule"
+label = "Graticule & glass"
+min = 0.0
+max = 1.0
+default = 0.52

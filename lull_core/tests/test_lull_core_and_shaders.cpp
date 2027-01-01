@@ -43,8 +43,13 @@ int main(int argc, char **argv) {
     for (const auto &w : catalog.worlds()) {
         if (!w.hidden) ++visibleCount;
     }
-    if (visibleCount < 24) {
-        std::fprintf(stderr, "FAIL: expected >= 24 visible worlds, got %d\n", visibleCount);
+    if (visibleCount < 26) {
+        std::fprintf(stderr, "FAIL: expected >= 26 visible worlds, got %d\n", visibleCount);
+        return 1;
+    }
+    const auto *phosphor = catalog.findById("phosphor");
+    if (!phosphor || phosphor->params.size() != 4) {
+        std::fprintf(stderr, "FAIL: expected phosphor world with 4 params in catalog\n");
         return 1;
     }
     std::printf("OK: Loaded %zu worlds (%d visible)\n", catalog.worlds().size(), visibleCount);

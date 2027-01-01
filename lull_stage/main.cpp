@@ -36,6 +36,7 @@
 #include <QOpenGLContext>
 #include <QProcess>
 #include <QScreen>
+#include <QStandardPaths>
 #include <QSurfaceFormat>
 #include <QTime>
 #include <QTimer>
@@ -384,6 +385,219 @@ int runHeadlessCapture(const Paths &paths,
     }
 
     return renderAndSave(0.0, outPath);
+}
+
+/* ── Offscreen Silent MP4 Export (--export-mp4) ────────────────────────────── */
+int runHeadlessMp4Export(const Paths &paths,
+                         const QString &worldId,
+                         const QString &outPath,
+                         int width,
+                         int height,
+                         double seconds,
+                         int fps,
+                         int warmupFrames,
+                         const lull::StudioSettings &cfg) {
+    const QString ffmpeg = QStandardPaths::findExecutable(QStringLiteral("ffmpeg"));
+    if (ffmpeg.isEmpty()) {
+        std::fprintf(stderr, "lull-stage: ffmpeg is required for MP4 export (install ffmpeg and retry)\n");
+        return 9;
+    }
+    if (!std::isfinite(seconds) || seconds <= 0.0 || fps <= 0) {
+        std::fprintf(stderr, "lull-stage: export duration and fps must be positive\n");
+        return 1;
+    }
+
+    const int evenW = std::max(64, std::clamp(width, 64, 7680) & ~1);
+    const int evenH = std::max(64, std::clamp(height, 64, 4320) & ~1);
+    const int clampedFps = std::clamp(fps, 1, 120);
+    const int totalFrames = std::max(1, static_cast<int>(std::lround(seconds * clampedFps)));
+    const double dtStep = 1.0 / static_cast<double>(clampedFps);
+
+    RhiBundle rb;
+    if (!initRhi(rb, true)) {
+        std::fprintf(stderr, "lull-stage: failed to initialize QRhi backend for MP4 export\n");
+        return 2;
+    }
+
+    const QSize sz(evenW, evenH);
+    std::unique_ptr<QRhiTexture> outTex(
+        rb.rhi->newTexture(QRhiTexture::RGBA8, sz, 1, QRhiTexture::RenderTarget | QRhiTexture::UsedAsTransferSource));
+    if (!outTex->create()) {
+        std::fprintf(stderr, "lull-stage: failed to allocate %dx%d offscreen render target\n", sz.width(), sz.height());
+        return 3;
+    }
+    std::unique_ptr<QRhiTextureRenderTarget> rt(rb.rhi->newTextureRenderTarget({outTex.get()}));
+    std::unique_ptr<QRhiRenderPassDescriptor> rpDesc(rt->newCompatibleRenderPassDescriptor());
+    rt->setRenderPassDescriptor(rpDesc.get());
+    if (!rt->create()) return 3;
+
+    lull::RhiPipeline pipeline(paths.worldsDir, paths.rhiShadersDir, paths.cacheDir);
+    if (!pipeline.initialize(rb.rhi.get(), rt.get())) {
+        std::fprintf(stderr, "lull-stage: RhiPipeline init failed: %s\n",
+                     pipeline.telemetry().lastError.c_str());
+        return 4;
+    }
+
+    const auto *manifest = pipeline.catalog().findById(worldId.toStdString());
+    if (!manifest) {
+        std::fprintf(stderr, "lull-stage: unknown world '%s'\n", worldId.toUtf8().constData());
+        return 5;
+    }
+    const bool hasCompute = rb.rhi->isFeatureSupported(QRhi::Compute);
+    if (manifest->usesCompute() && !hasCompute) {
+        const QString det = rb.glVersionStr.isEmpty() ? QStringLiteral("3.3") : rb.glVersionStr;
+        std::fprintf(stderr, "lull-stage: world '%s' requires OpenGL 4.3+ compute shaders (detected OpenGL %s)\n",
+                     worldId.toUtf8().constData(), det.toUtf8().constData());
+        return 1;
+    }
+
+    if (!pipeline.selectWorld(worldId.toStdString(), true)) {
+        std::fprintf(stderr, "lull-stage: failed to select world '%s'\n", worldId.toUtf8().constData());
+        return 5;
+    }
+
+    lull::LookSettings look;
+    look.clockMode = lull::clockModeFromString(cfg.clockMode);
+    look.showClock = (look.clockMode != lull::ClockMode::Off);
+    look.clock24h = cfg.clock24h;
+    look.clockSubtle = cfg.clockSubtle;
+    look.amberMode = lull::amberModeFromString(cfg.amberMode);
+    pipeline.setLook(look);
+
+    lull::SceneTuning tuning;
+    tuning.bloomMul = static_cast<float>(cfg.bloom);
+    pipeline.setSceneTuning(tuning);
+    pipeline.setRenderQuality(lull::RenderQuality::Native);
+
+    const lull::AudioSnapshot silentAudio{};
+    const int warm = std::max(2, warmupFrames);
+    for (int w = 0; w < warm; ++w) {
+        QRhiCommandBuffer *cb = nullptr;
+        if (rb.rhi->beginOffscreenFrame(&cb) != QRhi::FrameOpSuccess) {
+            std::fprintf(stderr, "lull-stage: beginOffscreenFrame failed during warmup\n");
+            return 6;
+        }
+        pipeline.renderFrame(cb, rt.get(), sz, dtStep, silentAudio);
+        rb.rhi->endOffscreenFrame();
+    }
+    rb.rhi->finish();
+
+    QFileInfo fi(outPath);
+    QDir().mkpath(fi.absolutePath());
+
+    QStringList ffArgs = {
+        QStringLiteral("-y"),
+        QStringLiteral("-hide_banner"),
+        QStringLiteral("-loglevel"), QStringLiteral("error"),
+        QStringLiteral("-f"), QStringLiteral("rawvideo"),
+        QStringLiteral("-pixel_format"), QStringLiteral("rgba"),
+        QStringLiteral("-video_size"), QStringLiteral("%1x%2").arg(evenW).arg(evenH),
+        QStringLiteral("-framerate"), QString::number(clampedFps),
+        QStringLiteral("-i"), QStringLiteral("pipe:0"),
+    };
+    if (rb.rhi->isYUpInFramebuffer()) {
+        ffArgs << QStringLiteral("-vf") << QStringLiteral("vflip");
+    }
+    ffArgs << QStringLiteral("-an")
+           << QStringLiteral("-c:v") << QStringLiteral("libx264")
+           << QStringLiteral("-pix_fmt") << QStringLiteral("yuv420p")
+           << QStringLiteral("-preset") << QStringLiteral("veryfast")
+           << QStringLiteral("-crf") << QStringLiteral("20")
+           << QStringLiteral("-movflags") << QStringLiteral("+faststart")
+           << QStringLiteral("-f") << QStringLiteral("mp4")
+           << outPath;
+
+    QProcess ff;
+    ff.setProcessChannelMode(QProcess::SeparateChannels);
+    ff.start(ffmpeg, ffArgs);
+    if (!ff.waitForStarted(5000)) {
+        std::fprintf(stderr, "lull-stage: failed to launch ffmpeg (%s)\n",
+                     ff.errorString().toUtf8().constData());
+        return 9;
+    }
+
+    const qint64 rowBytes = static_cast<qint64>(evenW) * 4;
+    const qint64 frameBytes = rowBytes * static_cast<qint64>(evenH);
+    bool writeFailed = false;
+
+    auto writeAll = [&](const char *data, qint64 len) -> bool {
+        qint64 off = 0;
+        while (off < len) {
+            const qint64 n = ff.write(data + off, len - off);
+            if (n < 0) return false;
+            off += n;
+            if (ff.bytesToWrite() > frameBytes * 2) {
+                if (!ff.waitForBytesWritten(30000)) return false;
+            }
+        }
+        return true;
+    };
+
+    for (int f = 0; f < totalFrames; ++f) {
+        if (ff.state() != QProcess::Running) {
+            writeFailed = true;
+            break;
+        }
+        QRhiReadbackResult readback;
+        QRhiCommandBuffer *cb = nullptr;
+        if (rb.rhi->beginOffscreenFrame(&cb) != QRhi::FrameOpSuccess) {
+            std::fprintf(stderr, "lull-stage: beginOffscreenFrame failed at frame %d\n", f);
+            ff.closeWriteChannel();
+            ff.kill();
+            ff.waitForFinished(3000);
+            return 6;
+        }
+        pipeline.renderFrame(cb, rt.get(), sz, dtStep, silentAudio);
+        QRhiResourceUpdateBatch *u = rb.rhi->nextResourceUpdateBatch();
+        u->readBackTexture({outTex.get()}, &readback);
+        cb->resourceUpdate(u);
+        rb.rhi->endOffscreenFrame();
+        rb.rhi->finish();
+
+        if (readback.data.size() < frameBytes ||
+            readback.pixelSize.width() != evenW ||
+            readback.pixelSize.height() != evenH) {
+            std::fprintf(stderr, "lull-stage: GPU readback returned unexpected frame %d (%dx%d, %lld bytes)\n",
+                         f, readback.pixelSize.width(), readback.pixelSize.height(),
+                         static_cast<long long>(readback.data.size()));
+            writeFailed = true;
+            break;
+        }
+
+        if (!writeAll(readback.data.constData(), frameBytes)) {
+            writeFailed = true;
+            break;
+        }
+    }
+
+    ff.closeWriteChannel();
+    if (!ff.waitForFinished(120000)) {
+        ff.kill();
+        ff.waitForFinished(3000);
+        std::fprintf(stderr, "lull-stage: ffmpeg timed out finalizing MP4\n");
+        return 9;
+    }
+
+    const QByteArray ffErr = ff.readAllStandardError().trimmed();
+    if (writeFailed || ff.exitStatus() != QProcess::NormalExit || ff.exitCode() != 0) {
+        std::fprintf(stderr, "lull-stage: ffmpeg failed (exit=%d): %s\n",
+                     ff.exitCode(), ffErr.constData());
+        return 9;
+    }
+
+    QFileInfo outInfo(outPath);
+    if (!outInfo.exists() || outInfo.size() <= 0) {
+        std::fprintf(stderr, "lull-stage: MP4 output missing or empty: %s\n",
+                     outPath.toUtf8().constData());
+        return 8;
+    }
+
+    std::printf("EXPORTED_MP4 world=%s res=%dx%d fps=%d frames=%d duration=%.2fs backend=%s out=%s\n",
+                worldId.toUtf8().constData(), evenW, evenH, clampedFps, totalFrames,
+                static_cast<double>(totalFrames) / static_cast<double>(clampedFps),
+                rb.rhi->backendName(), outPath.toUtf8().constData());
+    std::fflush(stdout);
+    return 0;
 }
 
 /* ── Offscreen Gallery Thumbnail Builder (--gen-thumbs) ───────────────────── */
@@ -1215,11 +1429,11 @@ int main(int argc, char *argv[]) {
     // Lightweight tolerant flag parser so legacy CLI passthrough flags never crash lull-stage
     bool wantHelp = false, wantVersion = false, wantList = false, wantProbeWp = false;
     bool wantSaver = false, wantWallpaper = false, wantAmbient = false, wantWindowed = false;
-    bool wantGenThumbs = false, wantForceThumbs = false, noAudio = false;
+    bool wantGenThumbs = false, wantForceThumbs = false, noAudio = false, wantExportMp4 = false;
     QString worldArg, worldsDirArg, qualityArg, clockModeArg, captureWorld, outPath = QStringLiteral("capture.png");
     QString timesCsv, multiMonArg, pairWorldArg, orderArg, playlistArg;
     int targetFps = 0, minutesArg = -1, capW = 1920, capH = 1080, capFrames = 10;
-    double benchSec = 0.0;
+    double benchSec = 0.0, exportSeconds = 15.0;
 
     for (int i = 1; i < argc; ++i) {
         const QString a = QString::fromLocal8Bit(argv[i]);
@@ -1269,6 +1483,8 @@ int main(int argc, char *argv[]) {
         else if (a == QStringLiteral("--bench")) benchSec = nextVal().toDouble();
         else if (a == QStringLiteral("--headless-capture")) captureWorld = nextVal();
         else if (a == QStringLiteral("--export-png")) { outPath = nextVal(); if (captureWorld.isEmpty()) captureWorld = worldArg.isEmpty() ? QStringLiteral("rainroom") : worldArg; }
+        else if (a == QStringLiteral("--export-mp4")) { wantExportMp4 = true; outPath = nextVal(); if (captureWorld.isEmpty()) captureWorld = worldArg.isEmpty() ? QStringLiteral("rainroom") : worldArg; }
+        else if (a == QStringLiteral("--seconds")) exportSeconds = nextVal().toDouble();
         else if (a == QStringLiteral("--out")) outPath = nextVal();
         else if (a == QStringLiteral("--times")) timesCsv = nextVal();
         else if (a == QStringLiteral("--width")) capW = nextVal().toInt();
@@ -1281,7 +1497,7 @@ int main(int argc, char *argv[]) {
     }
 
     if (wantHelp) {
-        std::printf("Usage: lull-stage [--saver|--wallpaper|--ambient|--windowed] [--world ID] [--headless-capture ID] [--gen-thumbs] [--probe-wallpaper] [--list] [--version]\n");
+        std::printf("Usage: lull-stage [--saver|--wallpaper|--ambient|--windowed] [--world ID] [--headless-capture ID] [--export-png PATH] [--export-mp4 PATH --seconds SEC --fps FPS] [--gen-thumbs] [--probe-wallpaper] [--list] [--version]\n");
         return 0;
     }
 
@@ -1331,6 +1547,13 @@ int main(int argc, char *argv[]) {
     if (!clockModeArg.isEmpty()) {
         cfg.clockMode = clockModeArg.toStdString();
         cfg.showClock = (cfg.clockMode != "off");
+    }
+
+    if (wantExportMp4) {
+        const QString mp4World = !captureWorld.isEmpty() ? captureWorld
+            : (!worldArg.isEmpty() ? worldArg : QStringLiteral("rainroom"));
+        return runHeadlessMp4Export(paths, mp4World, outPath, capW, capH, exportSeconds,
+                                    targetFps > 0 ? targetFps : 60, capFrames, cfg);
     }
 
     if (!captureWorld.isEmpty()) {
