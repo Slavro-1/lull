@@ -582,6 +582,7 @@ Window {
         ShaderEffectSource {
             id: sharpSceneTex
             sourceItem: lullCanvas
+            textureSize: Qt.size(Math.max(128, Math.round(win.width * 0.5)), Math.max(128, Math.round(win.height * 0.5)))
             live: win.anyGlassVisible && !win.reducedTrans && !springClock.paused
             hideSource: false
             smooth: true

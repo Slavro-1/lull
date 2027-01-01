@@ -406,16 +406,8 @@ float RhiPipeline::computeEffectiveScale(int vw, int vh) const {
             qualityMul = 1.50f;
             break;
         case RenderQuality::Auto:
-            if (m_gpuTier == GpuTier::Discrete) {
-                // On discrete GPUs, guarantee crisp >=1080p internal quality even on 1440x810 or 720p viewports!
-                if (vh > 0 && vh < 1080) {
-                    qualityMul = std::clamp(1080.0f / static_cast<float>(vh), 1.0f, 1.50f);
-                } else {
-                    qualityMul = 1.0f;
-                }
-            } else {
-                qualityMul = m_dynamicScale;
-            }
+            // Avoid wasteful supersampling on small preview viewports; baseScale applies m_dynamicScale on non-discrete GPUs.
+            qualityMul = 1.0f;
             break;
     }
 

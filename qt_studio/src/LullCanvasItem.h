@@ -46,6 +46,7 @@ public:
 
     QString pacingMode() const { return m_pacingMode; }
     void setPacingMode(const QString &mode);
+    void setFrameCap(int maxFps, int ecoFps, bool unfocused, bool forceNative);
 
     bool paused() const { return m_paused; }
     void setPaused(bool p);
@@ -90,6 +91,7 @@ public:
         double lon = 0.0;
         QString timeOfDay = QStringLiteral("auto");
         QString renderQuality = QStringLiteral("auto");
+        bool forceNative = false;
 
         bool labProfilePasses = false;
         bool labSplitAb = false;
@@ -202,6 +204,10 @@ private:
     QString m_worldId = QStringLiteral("rainroom");
     QString m_pacingMode = QStringLiteral("whisper");
     bool m_paused = false;
+    int m_maxFps = 60;
+    int m_ecoFps = 30;
+    bool m_unfocused = false;
+    bool m_forceNative = false;
 
     QVariantList m_catalog;
     QVariantMap m_status;

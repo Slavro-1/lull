@@ -400,6 +400,7 @@ void StudioController::attachRuntime(QQuickWindow *window, LullCanvasItem *canva
         connect(m_window, &QWindow::visibilityChanged, this, [this](QWindow::Visibility) {
             emit fullscreenChanged();
             checkStudioOcclusion();
+            updatePacing();
         });
         connect(m_window, &QWindow::activeChanged, this, [this]() {
             if (m_window && m_window->isActive() && m_clock) {
@@ -407,6 +408,7 @@ void StudioController::attachRuntime(QQuickWindow *window, LullCanvasItem *canva
             } else {
                 checkStudioOcclusion();
             }
+            updatePacing();
         });
     }
     if (m_clock) {
@@ -887,7 +889,12 @@ void StudioController::updatePacing() {
     if (!m_canvas) return;
     const bool eco = m_settings.value(QStringLiteral("battery_auto_eco"), true).toBool() &&
                      (m_onBattery || m_engineStatus.value(QStringLiteral("on_battery")).toBool());
-    m_canvas->setPacingMode(eco ? QStringLiteral("silent") :
+    const bool isFs = isFullscreen();
+    const bool unfocused = m_window && !m_window->isActive() && !isFs;
+    const int maxFps = qBound(15, m_settings.value(QStringLiteral("fps"), 60).toInt(), 240);
+    const int ecoFps = qBound(5, m_settings.value(QStringLiteral("eco_fps"), 30).toInt(), 60);
+    m_canvas->setFrameCap(maxFps, ecoFps, unfocused, !isFs || unfocused);
+    m_canvas->setPacingMode((eco || unfocused) ? QStringLiteral("silent") :
         m_settings.value(QStringLiteral("pacing"), QStringLiteral("whisper")).toString());
 }
 

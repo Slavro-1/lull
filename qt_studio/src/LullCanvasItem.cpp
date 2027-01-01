@@ -248,9 +248,12 @@ public:
             else if (st.timeOfDay == QStringLiteral("sunset")) { ts.sunOverride = true; ts.sunVal = 0.03f; }
             else if (st.timeOfDay == QStringLiteral("night")) { ts.sunOverride = true; ts.sunVal = -0.55f; }
             m_pipeline.setSceneTuning(ts);
-            m_pipeline.setRenderQuality(lull::renderQualityFromString(st.renderQuality.toStdString()));
             m_pipeline.setLocation(st.lat, st.lon);
         }
+        const QString effQuality = (st.forceNative && st.renderQuality == QStringLiteral("ultra"))
+                                       ? QStringLiteral("native")
+                                       : st.renderQuality;
+        m_pipeline.setRenderQuality(lull::renderQualityFromString(effQuality.toStdString()));
 
         if (m_payload.liveDirty) {
             m_live = m_payload.live;
@@ -487,6 +490,18 @@ void LullCanvasItem::setPacingMode(const QString &mode) {
     emit pacingModeChanged();
 }
 
+void LullCanvasItem::setFrameCap(int maxFps, int ecoFps, bool unfocused, bool forceNative) {
+    m_maxFps = qBound(10, maxFps, 240);
+    m_ecoFps = qBound(5, ecoFps, 60);
+    m_unfocused = unfocused;
+    if (m_forceNative != forceNative) {
+        m_forceNative = forceNative;
+        QMutexLocker lk(&m_mutex);
+        m_state.forceNative = forceNative;
+        m_tuningDirty = true;
+    }
+}
+
 void LullCanvasItem::setPaused(bool p) {
     {
         QMutexLocker lk(&m_mutex);
@@ -647,9 +662,21 @@ void LullCanvasItem::tickFrame(qint64 frameIndex) {
         m_softwareFrame.start();
     } else if (m_pacingMode == QStringLiteral("silent")) divisor = hz >= 80 ? 3 : 2;
     else if (m_pacingMode == QStringLiteral("whisper") && hz >= 80) divisor = 2;
+
+    if (m_status.value(QStringLiteral("gpu_tier")).toString() != QStringLiteral("software")) {
+        int capFps = m_maxFps;
+        if (m_unfocused) {
+            capFps = qMin(m_ecoFps, 15);
+        } else if (m_pacingMode == QStringLiteral("silent")) {
+            capFps = m_ecoFps;
+        }
+        const int minDivisor = qMax(1, (hz + qMax(1, capFps) - 1) / qMax(1, capFps));
+        divisor = qMax(divisor, minDivisor);
+    }
+
     if (frameIndex % divisor == 0) {
         QMutexLocker lk(&m_mutex);
-        m_state.targetHz = hz / divisor;
+        m_state.targetHz = qMax(1, hz / divisor);
         update();
     }
 }

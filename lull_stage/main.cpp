@@ -1068,6 +1068,9 @@ private:
         else if (m_cfg.timeOfDay == "day") { tuning.sunOverride = true; tuning.sunVal = 0.72f; }
         else if (m_cfg.timeOfDay == "sunset") { tuning.sunOverride = true; tuning.sunVal = 0.03f; }
         else if (m_cfg.timeOfDay == "night") { tuning.sunOverride = true; tuning.sunVal = -0.55f; }
+        const double screenHz = (m_targetScreen && m_targetScreen->refreshRate() > 10.0)
+            ? m_targetScreen->refreshRate() : 60.0;
+        m_pipeline.setTargetHz(m_targetFps > 0 ? static_cast<double>(m_targetFps) : screenHz);
         m_pipeline.setSceneTuning(tuning);
         m_pipeline.setRenderQuality(lull::renderQualityFromString(m_cfg.renderQuality));
         if (m_cfg.lat != 0.0 || m_cfg.lon != 0.0) {
@@ -1605,11 +1608,22 @@ int main(int argc, char *argv[]) {
     const bool allowMulti = (mode == StageWindow::Mode::Saver || mode == StageWindow::Mode::Wallpaper) &&
                             !wantWindowed && screens.size() > 1;
 
+    // Cap high-refresh-rate displays / silent pacing when --fps wasn't explicitly provided.
+    // On standard 60Hz monitors in active fullscreen/whisper mode, keep pure VSync (0) to avoid timer judder.
+    auto resolveEffectiveFps = [&](QScreen *scr) -> int {
+        if (targetFps > 0) return targetFps;
+        const int maxFps = std::clamp(cfg.fps > 0 ? cfg.fps : 60, 15, 240);
+        const int ecoFps = std::clamp(cfg.ecoFps > 0 ? cfg.ecoFps : 30, 5, 60);
+        const int cap = (cfg.pacing == "silent") ? ecoFps : maxFps;
+        const double hz = (scr && scr->refreshRate() > 10.0) ? scr->refreshRate() : 60.0;
+        return (hz > static_cast<double>(cap) + 5.0) ? cap : 0;
+    };
+
     if (allowMulti && cfg.multiMonitor == "span") {
         QRect spanRect;
         for (QScreen *s : screens) spanRect = spanRect.united(s->geometry());
         auto w = std::make_unique<StageWindow>(
-            paths, mode, wantWindowed, initialWorldArg, cfg, targetFps, enableAudio, true, primary, spanRect);
+            paths, mode, wantWindowed, initialWorldArg, cfg, resolveEffectiveFps(primary), enableAudio, true, primary, spanRect);
         if (w->initFailed()) return w->exitCode() != 0 ? w->exitCode() : 2;
         w->startPresentation();
         windows.push_back(std::move(w));
@@ -1627,7 +1641,7 @@ int main(int argc, char *argv[]) {
             const bool isPrimary = (s == primary);
             auto w = std::make_unique<StageWindow>(
                 paths, mode, wantWindowed, isPrimary ? primaryWorld : companionWorld,
-                cfg, targetFps, isPrimary && enableAudio, isPrimary, s);
+                cfg, resolveEffectiveFps(s), isPrimary && enableAudio, isPrimary, s);
             if (w->initFailed()) {
                 if (isPrimary) return w->exitCode() != 0 ? w->exitCode() : 2;
                 continue;
@@ -1637,7 +1651,7 @@ int main(int argc, char *argv[]) {
         }
     } else {
         auto w = std::make_unique<StageWindow>(
-            paths, mode, wantWindowed, initialWorldArg, cfg, targetFps, enableAudio, true, primary);
+            paths, mode, wantWindowed, initialWorldArg, cfg, resolveEffectiveFps(primary), enableAudio, true, primary);
         if (w->initFailed()) return w->exitCode() != 0 ? w->exitCode() : 2;
         w->startPresentation();
         windows.push_back(std::move(w));
